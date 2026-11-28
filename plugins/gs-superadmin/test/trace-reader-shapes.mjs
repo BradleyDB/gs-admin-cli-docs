@@ -254,6 +254,30 @@ const ENTRIES = [
     note: "The `_kb` composite under the template body is written by describe-batch (renderDesignerDoc) from the drilldown levels — plugin-authored, never CLI output; its reads are in pluginKeys. The drilldown's fourteen `_task*` tables are read by a prefix walk (see enumerated under `data.*`) and four of them by name (floor).",
   },
   {
+    // CP-7 (CLI 1.0.14 and later): a Data Design's describe — the same readers
+    // as `dd t describe` over the same three levels, with `configId` as the
+    // root id key. Its own row because it is its own CLI command: an upstream
+    // change to the design handler is diffed against THIS read surface.
+    command: "dd d describe",
+    readers: [
+      "tenant-deps.mjs extractDesignerUsages (the asset id through doc-lib DESIGNER_ID_KEYS; → parseSummaryObject; doc-lib designerDocProgress / designerTaskFieldLabels)",
+      "describe-batch.mjs designer doc-mode: the --task-id drilldown (the _task* prefix walk) and the --field detail (_taskFieldDetail) — spawn-traced with the fake CLI",
+      "doc-lib.mjs designerTaskFieldLabels (the drilldown's tables → field labels; describe-batch calls it)",
+    ],
+    modules: ["scripts/tenant-deps.mjs", "scripts/describe-batch.mjs"],
+    calls: [
+      { reader: "extractDesignerUsages", mode: "object", fn: extractDesignerUsages },
+      { reader: "designerTaskFieldLabels (drilldown body)", mode: "object", fn: (p) => designerTaskFieldLabels(p?.data ?? p) },
+    ],
+    fixtures: [FX.DESIGN_DRILLDOWN.template, FX.DESIGN_COMPOSITE, ...Object.values(FX.DESIGN_DRILLDOWN.tasks)],
+    floor: [
+      "data.configId", "data._tasks[].taskId", "data._tasks[].taskName", "data._tasks[].taskType", "data._tasks[]._object", "data._tasks[]._connType",
+      "data._taskDetailRows[]._key", "data._taskDetailRows[]._value", "data._taskShowFields[]._field", "data._taskFieldDetail",
+    ],
+    pluginAuthored: ["data._kb", "_kb"],
+    note: "Shape captured live on a sandbox at CLI 1.0.14 (2026-11-28) and fictionalized: `_fieldCount` / `_filterCount` arrive as the string \"?\" on every design task row (read by type only: a number or \"?\" marks a row whose field names are unknown) and `_index` is present and unread. The `_kb` composite is plugin-authored, as on the template row.",
+  },
+  {
     command: "cn jobs",
     readers: ["tenant-deps.mjs extractJobUsages"],
     modules: ["scripts/tenant-deps.mjs"],
@@ -421,6 +445,7 @@ readers: ["jo-report.mjs parseJourneyDoc (→ embedded, classicStep / nodeStep, 
 const RECOGNIZED = [
   { command: "*paginated-list", kind: "name-set", source: "scripts/doc-lib.mjs", consts: ["ROW_TOTAL_KEYS", "PAGE_SIGNAL_KEYS", "PAGEINFO_ONLY_KEYS"], where: "scanListEnvelope — totals and continuation signals anywhere on the spine; returned / limit / pageSize only inside a pageInfo object" },
   { command: "dd t describe", kind: "prefix", source: "scripts/describe-batch.mjs", literal: 'k.startsWith("_task")', prefix: "_task", where: "the --task-id level's top-level keys (Object.entries, minus _tasks and _taskCount) — a rename that keeps the prefix is read, one that drops it is not" },
+  { command: "dd d describe", kind: "prefix", source: "scripts/describe-batch.mjs", literal: 'k.startsWith("_task")', prefix: "_task", where: "the --task-id level's top-level keys of a Data Design — the same walk as the template describe's" },
   { command: "re c describe", kind: "value-predicate", source: "scripts/relationships-build.mjs", literal: 'type === "BIONIC_RULE"', where: "the chain walk names a task from `_ruleName`, else from `name` when `type` equals the literal" },
 ];
 /** Read a `const NAME = new Set([...])` literal off a source file; refuse loudly when it is not there (a renamed Set must fail, never read as empty). */
@@ -751,8 +776,14 @@ function traceRelationshipsBuild(out) {
 }
 
 // ── describe-batch.mjs (designer doc-mode) over a temp workspace + the fake CLI
-function traceDescribeBatch(out) {
-  const root = join(tmpdir(), `gs-superadmin-trace-db-${process.pid}`);
+// One spec per designer-shaped describe (doc-lib DESIGNER_DESCRIBES): the row's
+// command label, its corpus, the root id key and the describe template.
+const DESCRIBE_BATCH_SPECS = [
+  { command: "dd t describe", DD: FX.DESIGNER_DRILLDOWN, idKey: "templateId", domain: "data-designer", template: "gs-admin --json dd t describe --template-id {id}", tag: "t" },
+  { command: "dd d describe", DD: FX.DESIGN_DRILLDOWN, idKey: "configId", domain: "data-designer-designs", template: "gs-admin --json dd d describe --config-id {id}", tag: "d" },
+];
+function traceDescribeBatch(out, { command, DD, idKey, domain, template, tag }) {
+  const root = join(tmpdir(), `gs-superadmin-trace-db-${tag}-${process.pid}`);
   rmSync(root, { recursive: true, force: true });
   mkdirSync(join(root, ".gs-superadmin"), { recursive: true });
   copyFileSync(join(REPO, "data", "catalog.json"), join(root, ".gs-superadmin", "catalog.json"));
@@ -762,8 +793,6 @@ function traceDescribeBatch(out) {
     const r = spawnSync(process.execPath, [join(SCRIPTS, "manifest.mjs"), verb, "--manifest", manifestPath, ...args], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`manifest ${verb} failed: ${r.stderr}`);
   };
-  const command = "dd t describe";
-  const DD = FX.DESIGNER_DRILLDOWN;
   // the three levels, as paths inside the DESIGNER_DRILLDOWN object and as the payloads themselves
   const LEVEL_PATHS = ["template", ...Object.keys(DD.tasks).map((t) => `tasks.${t}`), ...Object.entries(DD.fields).flatMap(([t, m]) => Object.keys(m).map((f) => `fields.${t}.${f}`))];
   const levels = (dd) => [dd.template, ...Object.values(dd.tasks), ...Object.values(dd.fields).flatMap((m) => Object.values(m))];
@@ -778,8 +807,8 @@ function traceDescribeBatch(out) {
   rmSync(join(root, slug), { recursive: true, force: true });
   manifest("init", ["--slug", slug, "--base-url", "https://acme--sbx.gainsightcloud.com", "--environment", "sandbox"]);
   const list = join(root, "dd-list.json");
-  writeFileSync(list, JSON.stringify({ data: [{ templateId: DD.templateId, name: DD.template.data.name }] }), "utf8"); // the ORIGINAL's name: a variant may have lost its `data`
-  manifest("upsert-batch", ["--file", list, "--domain", "data-designer", "--id-field", "templateId", "--name-field", "name"]);
+  writeFileSync(list, JSON.stringify({ data: [{ [idKey]: DD[idKey], name: DD.template.data.name }] }), "utf8"); // the ORIGINAL's name: a variant may have lost its `data`
+  manifest("upsert-batch", ["--file", list, "--domain", domain, "--id-field", idKey, "--name-field", "name"]);
   const pristineManifest = readFileSync(manifestPath, "utf8");
   const runOnce = (dd) => {
     rmSync(join(root, slug), { recursive: true, force: true });
@@ -788,7 +817,7 @@ function traceDescribeBatch(out) {
     const override = join(root, "dd-override.json");
     writeFileSync(override, JSON.stringify(dd), "utf8");
     return runUnderPreload(root, labelsFor(dd), join(SCRIPTS, "describe-batch.mjs"),
-      ["--manifest", manifestPath, "--domain", "data-designer", "--out-dir", join(root, slug, "data-designer"), "--bin", FAKE_DD, "--command", "gs-admin --json dd t describe --template-id {id}", "--spawn-budget", "40"],
+      ["--manifest", manifestPath, "--domain", domain, "--out-dir", join(root, slug, domain), "--bin", FAKE_DD, "--command", template, "--spawn-budget", "40"],
       { FAKE_DD_OVERRIDE: override });
   };
   let runs = 0;
@@ -888,7 +917,7 @@ selfTests();
 
 const observations = traceInProcess();
 const rb = traceRelationshipsBuild(observations);
-const db = traceDescribeBatch(observations);
+const [db, dbDesign] = DESCRIBE_BATCH_SPECS.map((spec) => traceDescribeBatch(observations, spec));
 if (MUTATE_FLOOR) {
   const [cmd, ...rest] = MUTATE_FLOOR.split(":");
   const o = observations.get(cmd);
@@ -955,6 +984,12 @@ const result = {
   check("spawn: relationships-build.mjs traced every labelled doc (rules, chain, scorecard, program)",
     ["re r describe", "re c describe", "sc measures", "jo p describe"].every((c) => rb.observedLabels.includes(c)), rb);
   check(`spawn: describe-batch.mjs designer doc-mode traced the drilldown levels (${db.observed} paths on the dd t describe label)`, db.observed > 0 && (FAST || dd?.keys.includes("data._taskFieldDetail")), db);
+  const dsn = result.commands.find((o) => o.command === "dd d describe");
+  check(`dd d describe (CP-7): the Data Design row is MEASURED — in process over the design fixtures and through the real describe-batch spawn (${dbDesign.observed} paths) — reading configId, the task rows and the drilldown tables, with _kb in pluginKeys`,
+    dbDesign.observed > 0 && dsn?.keys.includes("data.configId") && dsn?.keys.includes("data._tasks[].taskId") && (FAST || dsn?.keys.includes("data._taskFieldDetail")) &&
+      (dsn?.pluginKeys.length ?? 0) > 0 && !dsn?.keys.some((k) => k.includes("_kb")), { keys: dsn?.keys, db: dbDesign });
+  check("dd d describe (CP-7): `_index` on the task rows is NOT read (position never keys anything), and the two count keys ARE — tenant-deps reads them to decide whether a row is blind, by type (a number or the string \"?\"), never as arithmetic",
+    !!dsn && !dsn.keys.includes("data._tasks[]._index") && dsn.keys.includes("data._tasks[]._fieldCount") && dsn.keys.includes("data._tasks[]._filterCount"), dsn?.keys.filter((k) => /Count|_index/.test(k)));
   const uncovered = enumeration.filter((f) => !covered.has(f));
   check(`enumeration: every script that parses JSON is a traced module or a named rule-out (${enumeration.length} files)`, uncovered.length === 0, { uncovered });
   const missingFiles = [...covered].filter((f) => !existsSync(join(PLUGIN, f)));

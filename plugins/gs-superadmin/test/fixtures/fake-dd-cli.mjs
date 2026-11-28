@@ -10,12 +10,18 @@
 // `dd t describe` label. Nothing here parses a label string. Anything else
 // (an unknown template, a field the fixture lacks) fails the way the CLI does.
 import { readFileSync } from "node:fs";
-import { DESIGNER_DRILLDOWN } from "./reader-payloads.mjs";
+import { DESIGNER_DRILLDOWN, DESIGN_DRILLDOWN } from "./reader-payloads.mjs";
 
 // FAKE_DD_OVERRIDE (the tracer's deletion probes): a JSON file holding a
 // variant of DESIGNER_DRILLDOWN with one path removed — printed instead of
 // the corpus so the reader is measured against the sparse shape.
-const DD = process.env.FAKE_DD_OVERRIDE ? JSON.parse(readFileSync(process.env.FAKE_DD_OVERRIDE, "utf8")) : DESIGNER_DRILLDOWN;
+//
+// `--json dd d describe --config-id <id> […]` (CLI 1.0.14 and later, CP-7) is
+// answered the same way from DESIGN_DRILLDOWN: the argv's own parent flag
+// picks the corpus, as the catalog command picks the handler. The override
+// file replaces whichever corpus the argv selected.
+const isDesign = process.argv.includes("--config-id");
+const DD = process.env.FAKE_DD_OVERRIDE ? JSON.parse(readFileSync(process.env.FAKE_DD_OVERRIDE, "utf8")) : isDesign ? DESIGN_DRILLDOWN : DESIGNER_DRILLDOWN;
 
 // FAKE_DD_REFUSAL (F-593): the `--field` not-found sentence to print, as a
 // template with {task} and {field} — the CLI reworded it at 1.0.14, so the
@@ -28,11 +34,10 @@ const at = (f) => { const i = a.indexOf(f); return i > -1 ? a[i + 1] : undefined
 const finish = (s) => { process.stdout.write(s + "\n", () => process.exit(0)); };
 const fail = (msg) => { process.stderr.write(msg + "\n"); process.exit(1); };
 
-if (!(a.includes("dd") && a.includes("describe"))) fail("fake-dd-cli: only dd t describe is faked");
-const tid = at("--template-id");
+if (!(a.includes("dd") && a.includes("describe"))) fail("fake-dd-cli: only dd t describe and dd d describe are faked");
 const task = at("--task-id");
 const field = at("--field");
-if (tid !== DD.templateId) fail("No template found");
+if (isDesign ? at("--config-id") !== DD.configId : at("--template-id") !== DD.templateId) fail(isDesign ? "No design found" : "No template found");
 if (!task) finish(JSON.stringify(DD.template));
 else if (!field) {
   const t = DD.tasks[task];

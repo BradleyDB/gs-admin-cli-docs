@@ -79,7 +79,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { parseDocJson, docMeta, normalizeText, listMdFiles, designerDocProgress, designerTaskFieldLabels, splitTrailingGroup, laneTable } from "./doc-lib.mjs";
+import { parseDocJson, docMeta, normalizeText, listMdFiles, designerDocProgress, designerTaskFieldLabels, splitTrailingGroup, laneTable, DESIGNER_ID_KEYS } from "./doc-lib.mjs";
 // Portability primitives (doc-lib): NFC fold on term dedup (F-127), the one
 // sq/shq/caveat copy (F-123), pinned comparators (F-128), junction-tolerant
 // CLI-entry test (F-117).
@@ -140,6 +140,7 @@ const { lanes: LANE_LIST_PATHS, defaults: DOMAINS } = laneTable({
   reports: "reports",
   jobs: "jobs",
   designers: "designers",
+  designs: "designs", // Data Designs (CLI 1.0.14 and later, CP-7) — the designer-shaped describe with configId
   datasets: "datasets",
   objects: "objects", // the Gainsight object registry (F-487 reopen) — read, never scanned as a dependent domain
   connections: "connections",
@@ -183,14 +184,20 @@ export const INTERNAL_CONNECTIONS = new Set(["MDA", "GAINSIGHT_API"]);
 // dm-deps-check dependency areas → the domain of THIS scan they reconcile
 // against. Areas absent here (connector areas, C360, …) render as-is in the
 // live section with no KB-side verdict — shown, never dropped.
-export const AREA_DOMAIN = {
-  RULE: "rules",
-  JOURNEY_ORCHESTRATOR: "journeys",
-  REPORT: "reports",
-  SC_REPORT: "reports",
-  DATA_DESIGNER: "designers",
-  SCORECARD: "scorecards",
-};
+// One area may reconcile against SEVERAL domains: the check's DATA_DESIGNER
+// area names Data Designs and design templates alike, by id (measured on a
+// sandbox 2026-11-28, CLI 1.0.14: of 102 DATA_DESIGNER dependents of one
+// object, 90 were ids of `dd d list`, 3 of `dd t list`, 9 of neither) — so a
+// dependent is "in the KB report" when EITHER lane matched its id.
+/** @type {Readonly<Record<string, readonly string[]>>} */
+export const AREA_DOMAIN = Object.freeze({
+  RULE: ["rules"],
+  JOURNEY_ORCHESTRATOR: ["journeys"],
+  REPORT: ["reports"],
+  SC_REPORT: ["reports"],
+  DATA_DESIGNER: ["designers", "designs"],
+  SCORECARD: ["scorecards"],
+});
 
 // ── shared row helpers ───────────────────────────────────────────────────────
 
@@ -791,7 +798,11 @@ const fieldSourceObject = (v, taskObjectName, taskObjectLabel) => {
 export function extractDesignerUsages(payload) {
   const outer = payload && typeof payload === "object" ? payload : {};
   const p = outer.data && typeof outer.data === "object" && !Array.isArray(outer.data) ? outer.data : outer;
-  const asset = { id: p.templateId ?? null, name: p.name ?? null, status: null };
+  // The asset id is the body's root id key, whichever designer-shaped describe
+  // produced it: `templateId` (a design template) or `configId` (a Data
+  // Design, CLI 1.0.14 and later) — doc-lib's DESIGNER_ID_KEYS, in table order.
+  const idKey = DESIGNER_ID_KEYS.find((k) => p[k] != null);
+  const asset = { id: idKey ? p[idKey] : null, name: p.name ?? null, status: null };
   /** @type {UsageRow[]} */
   const rows = [];
   // The W9 composite, when the doc carries one (null for summary-only /
@@ -965,7 +976,14 @@ export function extractDesignerUsages(payload) {
     // With a composite, the source-object row is blind only when the task's
     // drilldown produced NO system-named field row; the reason names the
     // level that is missing.
-    const summaryBlind = !show.length && !conds.length && (isCount(t._fieldCount) || isCount(t._filterCount));
+    // A count the summarizer could not compute is the string "?" — on a Data
+    // Design EVERY task row carries it (measured live at CLI 1.0.14: the
+    // design's task list has no field arrays behind it), where a template's
+    // extract rows carry numbers. Unknown-how-many is still "fields exist that
+    // this row cannot name": it is blind exactly like a counted row, never a
+    // row with nothing to say (CP-7 — before this, a design doc without its
+    // drilldowns read as "no field usage" with no caveat).
+    const summaryBlind = !show.length && !conds.length && [t._fieldCount, t._filterCount].some((c) => isCount(c) || c === "?");
     const fieldNamesUnavailable = summaryBlind && namedFieldRows === 0;
     const blindReason = !fieldNamesUnavailable ? null
       : !kb || !tid ? "summary-shape"
@@ -1273,7 +1291,13 @@ const DOMAIN_TABLE = {
   journeys: { dir: DOMAINS.journeys, title: "Journey programs", csv: "tenant-deps-journeys.csv", journeyDoc: true },
   reports: { dir: DOMAINS.reports, title: "Reports", csv: "tenant-deps-reports.csv", extract: extractReportUsages },
   jobs: { dir: DOMAINS.jobs, title: "Connector jobs", csv: "tenant-deps-connector-jobs.csv", extract: extractJobUsages },
-  designers: { dir: DOMAINS.designers, title: "Data designers", csv: "tenant-deps-data-designers.csv", extract: extractDesignerUsages },
+  designers: { dir: DOMAINS.designers, title: "Data designers", csv: "tenant-deps-data-designers.csv", extract: extractDesignerUsages, designerShaped: true },
+  // Data Designs (CLI 1.0.14 and later, CP-7): the same three-level describe,
+  // so the same extractor; the lane is resolved from the manifest's recorded
+  // `data-designer designs list`, never from the folder's name. `designers`
+  // above keeps its title — it holds design TEMPLATES (the title predates the
+  // split and is pinned by reports already written).
+  designs: { dir: DOMAINS.designs, title: "Data designs", csv: "tenant-deps-data-designs.csv", extract: extractDesignerUsages, designerShaped: true },
   datasets: { dir: DOMAINS.datasets, title: "Journey datasets (journey-data-designer)", csv: "tenant-deps-journey-datasets.csv", extract: extractDatasetUsages },
 };
 
@@ -1859,21 +1883,23 @@ export async function run(argv) {
       lines.push("**⚠ capture incomplete** — the check's progressStatus was not COMPLETED; this list may be partial. Re-capture and re-run.", "");
     const areaRows = [];
     for (const [area, deps] of Object.entries(live.areas)) {
-      const domainKey = AREA_DOMAIN[area] ?? null;
+      const domainKeys = Object.hasOwn(AREA_DOMAIN, area) ? AREA_DOMAIN[area] : [];
+      // the lanes of this area this scan actually holds a match set for
+      const scanned = domainKeys.filter((k) => matchedIds[k]);
       for (const dep of deps) {
         let verdict = "area not scanned by this tool";
-        if (domainKey === "scorecards")
+        if (domainKeys.includes("scorecards"))
           // per-dependent: THIS scorecard must be one a matching rule scores —
           // a coarse any-scoring-rule check would mark unrelated scorecards covered
           verdict =
             (dep.id != null && matchedScorecardIds.has(dep.id)) || (dep.name != null && matchedScorecardNames.has(dep.name))
               ? "yes — see the scorecard section"
               : "no — not set by any matching scoring rule";
-        else if (domainKey && matchedIds[domainKey])
+        else if (scanned.length)
           // the matchedIds guard keeps an AREA_DOMAIN value that drifts from
           // DOMAIN_TABLE's keys reading as unscanned, never as a false "no"
           verdict =
-            dep.id != null && matchedIds[domainKey].has(String(dep.id))
+            dep.id != null && scanned.some((k) => matchedIds[k].has(String(dep.id)))
               ? "yes"
               : "no — usage kind not visible in KB docs, or asset not documented";
         areaRows.push([area, `${dep.name ?? "(unnamed)"} (${dep.id ?? "id unknown"})`, verdict, dep.columns.join(", ") || "—"]);
@@ -1913,8 +1939,11 @@ export async function run(argv) {
   // reason vocabulary is DESIGNER_BLIND_REASONS) instead of letting a zero
   // under --field read as "no designer uses it". Label spellings still match
   // wherever a label is on the row.
-  if (results.designers.stats.blindFieldRows > 0 && terms.fieldTerms.length) {
-    const by = results.designers.stats.blindByReason;
+  // One caveat per designer-shaped domain (templates, and Data Designs from CLI
+  // 1.0.14), each under its own title.
+  for (const dk of domainKeys.filter((k) => DOMAIN_TABLE[k].designerShaped)) {
+    if (!(results[dk].stats.blindFieldRows > 0 && terms.fieldTerms.length)) continue;
+    const by = results[dk].stats.blindByReason;
     // Rendered from the OBSERVED keys, in the table's order, with anything
     // outside the table in an explicit "other" bucket — the parts always sum
     // to the total (W9 review round).
@@ -1925,7 +1954,7 @@ export async function run(argv) {
       ...(other ? [`${other} for an unlisted reason (a reader bug — report it)`] : []),
     ].join("; ");
     caveats.push(
-      `Data designers: ${results.designers.stats.blindFieldRows} row(s) carry no system field name — ${breakdown} — ` +
+      `${DOMAIN_TABLE[dk].title}: ${results[dk].stats.blindFieldRows} row(s) carry no system field name — ${breakdown} — ` +
         `a --field term spelled as a system name cannot match those rows (a label spelling still matches where the row carries one); ` +
         `source-object and connection-type rows still match --object / --connection terms.`
     );

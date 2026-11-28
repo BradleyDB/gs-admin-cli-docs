@@ -1885,6 +1885,116 @@ check("e2e: blank term → exit 1", emptyTerm.status === 1, emptyTerm.stderr?.sl
     c.s?.counts?.journeysMatched === 1 && c.md.includes("branch condition") && c.md.includes("dynamic field"), { counts: c.s?.counts });
 }
 
+// ── CP-7: the Data Designs lane (CLI 1.0.14 and later) ───────────────────────
+// A Data Design's doc is the designer-shaped composite with `configId` for
+// `templateId`. The lane is whatever domain RECORDED `data-designer designs
+// list` — here a folder called zz-dataspaces — and a folder that merely bears
+// the default name is not read once a recording exists.
+{
+  const { DESIGN_COMPOSITE, DESIGN_DRILLDOWN } = await import("./fixtures/reader-payloads.mjs");
+  const WS = join(ROOT, "cp7-ws");
+  const KB7 = join(WS, "acme-dsn");
+  const doc7 = (kb, domain, base, name, payload) => {
+    mkdirSync(join(kb, domain), { recursive: true });
+    writeFileSync(join(kb, domain, `${base}.md`), `# ${name}\n\n- key: ${domain}/${base}\n- id: ${base}\n- name: ${name}\n\n\`\`\`json\n${JSON.stringify(payload, null, 1)}\n\`\`\`\n`, "utf8");
+  };
+  const stamp = (listCommand) => ({ at: "2026-11-28T00:00:00.000Z", idField: "configId", itemsPath: null, describeCommand: "gs-admin --json dd d describe --config-id {id}", listCommand });
+  const manifest7 = (kb, slug, domains) => writeFileSync(join(kb, "_manifest.json"), JSON.stringify({ slug, baseUrl: "https://acme--dsn.gainsightcloud.com", inventory: {}, domains_indexed: domains }));
+  doc7(KB7, "zz-dataspaces", "dsn-1", "Acme Usage Rollup", DESIGN_COMPOSITE);
+  // the decoy: the default folder name, never recorded — a different design
+  doc7(KB7, "data-designer-designs", "dsn-decoy", "Acme Decoy", { result: true, data: { ...DESIGN_COMPOSITE.data, configId: "dsn-decoy", name: "Acme Decoy" } });
+  manifest7(KB7, "acme-dsn", { "zz-dataspaces": stamp("gs-admin --json dd d list --limit 200 --page 1") });
+  const run7 = (kb, tag, ...args) => {
+    const rep = join(ROOT, `rep-cp7-${tag}`);
+    const r = spawnSync(process.execPath, [SCRIPT, "--kb", kb, ...args, "--report", rep, "--csv-dir", rep], { encoding: "utf8" });
+    let s = null;
+    try { s = JSON.parse(r.stdout); } catch { /* usage path */ }
+    return { r, s, rep, md: s?.reportPath && existsSync(s.reportPath) ? readFileSync(s.reportPath, "utf8") : "" };
+  };
+  const a = run7(KB7, "obj", "--object", "company", "--connection", "SNOWFLAKE", "--field", "LAST_VISIT");
+  check(
+    "CP-7 lane: the designs lane is the domain that RECORDED `data-designer designs list` (zz-dataspaces, basis manifest recording) — one doc scanned, the default-named decoy folder not read",
+    a.r.status === 0 && a.s?.domainDirs?.designs === "zz-dataspaces" && a.s?.domainDirBasis?.designs === "manifest recording" && a.s?.counts?.designsScanned === 1 && !a.md.includes("Acme Decoy"),
+    a.s ? JSON.stringify({ dirs: a.s.domainDirs, basis: a.s.domainDirBasis, counts: a.s.counts }).slice(0, 500) : a.r.stderr.slice(0, 300)
+  );
+  check(
+    "CP-7 reader: the design fixture YIELDS usages and matches — its own section and rollup row (1/1 parsed, 1/1 yielding), the asset identified by configId",
+    a.s?.counts?.designsYielding === 1 && a.s?.counts?.designsMatched === 1 && a.s?.counts?.designsRows > 0 &&
+      a.md.includes("## Data designs — 1 matching asset(s)") && /\| Data designs \| 1\/1 \| 1\/1 \| 1 \|/.test(a.md) && a.md.includes(DESIGN_DRILLDOWN.configId),
+    { counts: a.s?.counts, row: a.md.match(/\| Data designs \|.*/)?.[0] }
+  );
+  check(
+    "CP-7 reader: the three term kinds each land on the design — the MDA extract's source object, the warehouse extract's connection type, and a field by its SYSTEM name from the --field detail",
+    /source object \| company\b/.test(a.md) && /SNOWFLAKE/.test(a.md) && /LAST_VISIT/.test(a.md) && existsSync(join(a.rep, "tenant-deps-data-designs.csv")) && readFileSync(join(a.rep, "tenant-deps-data-designs.csv"), "utf8").includes("dsn-1"),
+    a.md.split("\n").filter((l) => /Acme Usage Rollup/.test(l)).slice(0, 6)
+  );
+  check(
+    "CP-7 reader: the templates lane is untouched by the designs lane (0 template docs scanned; the design is not counted as a template)",
+    a.s?.counts?.designersScanned === 0 && a.s?.counts?.designersMatched === 0, a.s?.counts
+  );
+  // The object check's DATA_DESIGNER area names designs and templates alike:
+  // a dependent whose id is a matched design reads "yes".
+  const cap = join(ROOT, "cp7-deps-check.json");
+  writeFileSync(cap, JSON.stringify({ result: true, data: { objectName: "company", progressStatus: { overallStatus: "COMPLETED" },
+    dependents: { DATA_DESIGNER: [{ entityId: "dsn-1", entityName: "Acme Usage Rollup" }, { entityId: "dsn-absent", entityName: "Acme Not Documented" }] } } }));
+  const live = run7(KB7, "live", "--object", "company", "--live-deps", cap);
+  check(
+    "CP-7 live reconciliation: a DATA_DESIGNER dependent of the object check that is a matched Data Design reads `yes`; one the KB does not hold reads `no`, never `area not scanned`",
+    /\| DATA_DESIGNER \| Acme Usage Rollup \(dsn-1\) \| yes \|/.test(live.md) && /\| DATA_DESIGNER \| Acme Not Documented \(dsn-absent\) \| no — /.test(live.md),
+    live.md.split("\n").filter((l) => /DATA_DESIGNER/.test(l))
+  );
+  // Done-when: a designs doc that yields NOTHING is a counted, reported caveat.
+  const KB8 = join(WS, "acme-dsn-empty");
+  doc7(KB8, "zz-dataspaces", "dsn-odd", "Acme Odd Design", { result: true, data: { configId: "dsn-odd", name: "Acme Odd Design", _taskCount: 1, _tasks: [{ nodeKey: "n1", kind: "mystery" }] } });
+  manifest7(KB8, "acme-dsn-empty", { "zz-dataspaces": stamp("gs-admin --json dd d list") });
+  const z = run7(KB8, "zero", "--object", "company");
+  check(
+    "CP-7 yield honesty: a designs doc that parses and yields no usage row is COUNTED (1 scanned, 0 yielding, 0/1 in the rollup) and REPORTED (the yield caveat under the lane's own title)",
+    z.r.status === 0 && z.s?.counts?.designsScanned === 1 && z.s?.counts?.designsYielding === 0 && /\| Data designs \| 1\/1 \| 0\/1 \|/.test(z.md) &&
+      z.md.includes("Data designs: ALL 1 parsed doc(s) yielded ZERO usage rows before any term matching"),
+    { counts: z.s?.counts, line: z.md.match(/.*yielded ZERO usage rows.*/)?.[0]?.slice(0, 200) }
+  );
+  // A design doc WITHOUT its drilldowns (a raw-mode doc, or one indexed before
+  // this version): every task row's counts are the string "?", never a number.
+  // Its extract rows must still be flagged as carrying no field names.
+  const KB9 = join(WS, "acme-dsn-summary");
+  doc7(KB9, "zz-dataspaces", "dsn-1", "Acme Usage Rollup", DESIGN_DRILLDOWN.template);
+  manifest7(KB9, "acme-dsn-summary", { "zz-dataspaces": stamp("gs-admin --json dd d list") });
+  const sm = run7(KB9, "summary", "--object", "company", "--field", "LAST_VISIT");
+  check(
+    "CP-7 \"?\" counts: a summary-only design doc (counts \"?\", no drilldowns) still says its rows carry no system field name — the caveat under the lane's title counts both extract rows by the summary-shape reason, and the row prints the unknown counts",
+    sm.r.status === 0 && sm.s?.counts?.designsYielding === 1 &&
+      sm.md.includes("Data designs: 2 row(s) carry no system field name — 2 from the CLI's summary task shape (no drilldown ingested — counts only) —") &&
+      /\? field\(s\), \? filter\(s\); names not in this payload \(summary task shape\)/.test(sm.md),
+    { counts: sm.s?.counts, line: sm.md.match(/Data designs: .*carry no system field name.*/)?.[0]?.slice(0, 240) }
+  );
+  // A workspace whose catalog predates the list command: the lane is absent by
+  // construction — said in the basis, and no warning rides the report. The
+  // same catalog stamped 1.0.14 without the path is drift, and warns.
+  const bundled = JSON.parse(readFileSync(join(dirname(SCRIPT), "..", "reference", "catalog.json"), "utf8"));
+  const without = (version) => {
+    const c = JSON.parse(JSON.stringify(bundled));
+    c.meta.cliVersion = version;
+    c.commands = c.commands.filter((x) => !String(x.path).startsWith("data-designer designs "));
+    return c;
+  };
+  mkdirSync(join(WS, ".gs-superadmin"), { recursive: true });
+  writeFileSync(join(WS, ".gs-superadmin", "catalog.json"), JSON.stringify(without("1.0.12")));
+  const old = run7(KB7, "old", "--object", "company");
+  check(
+    "CP-7 older catalog: on a workspace catalog from before the designs list (1.0.12) the lane's basis names the CLI it needs and NO warning is raised — a 1.0.12 workspace's reports stay quiet",
+    old.r.status === 0 && old.s?.domainDirBasis?.designs === "default (list command needs CLI 1.0.14; the catalog is 1.0.12)" && !(old.s?.warnings ?? []).some((w) => /lane designs/.test(w)),
+    { basis: old.s?.domainDirBasis?.designs, warnings: old.s?.warnings }
+  );
+  writeFileSync(join(WS, ".gs-superadmin", "catalog.json"), JSON.stringify(without("1.0.14")));
+  const drift = run7(KB7, "drift", "--object", "company");
+  check(
+    "CP-7 older catalog (control): a catalog AT 1.0.14 that lacks the designs list is drift and still warns by lane name",
+    (drift.s?.warnings ?? []).some((w) => /lane designs: list path "data-designer designs list" is not in the installed catalog/.test(w)), drift.s?.warnings
+  );
+  rmSync(join(WS, ".gs-superadmin"), { recursive: true, force: true });
+}
+
 rmSync(ROOT, { recursive: true, force: true });
 console.log(failures ? `\n${failures} FAILURE(S)` : "\nALL PASS");
 process.exit(failures ? 1 : 0);

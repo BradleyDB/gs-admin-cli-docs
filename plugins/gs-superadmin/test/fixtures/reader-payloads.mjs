@@ -892,6 +892,95 @@ export const DESIGNER_DRILLDOWN = {
   },
 };
 
+// ── dd d describe (CLI 1.0.14 and later; CP-7) — a Data DESIGN's three levels,
+// the shape captured live on a sandbox 2026-11-28 through the real
+// describe-batch designer doc-mode (dev/VALIDATION.md, CP-7 first light); every
+// value here fictional, acme. What differs from a template's levels, and is
+// kept on purpose: the root id key is `configId`; `modifiedByName` and
+// `modifiedDateStr` arrive as empty strings; every `_tasks[]` row carries
+// `_fieldCount` and `_filterCount` as the STRING "?" (never a number on a
+// design) and the 1-based `_index`; an external-warehouse extract names its
+// connection type in `_connType` and its `Source` detail row. A freeForm
+// (transform) task reads the join's output and aggregates one field.
+const DSN_HEADER = { configId: "dsn-1", name: "Acme Usage Rollup", description: "Rolls usage up to the company", folderId: "207", modifiedByName: "", modifiedDateStr: "", _taskCount: 4 };
+const dsnLevel = (over) => ({ result: true, data: { ...DSN_HEADER, _tasks: [], ...DD_EMPTY_TABLES, ...over } });
+const dsnField = (kv) => dsnLevel({ _taskFieldDetail: fd(kv), _hideHeaderFields: true });
+export const DESIGN_DRILLDOWN = {
+  configId: "dsn-1",
+  template: {
+    result: true,
+    data: {
+      ...DSN_HEADER,
+      _tasks: [
+        { taskId: "t1", taskName: "Usage History", taskType: "snowflakeExtract", _object: "usage_history", _connType: "SNOWFLAKE", _parents: "", _fieldCount: "?", _filterCount: "?", _groupByCount: 0, _index: 1 },
+        { taskId: "t2", taskName: "Merge", taskType: "join", _object: "", _connType: "", _parents: "t1, t3", _fieldCount: "?", _filterCount: "?", _groupByCount: 0, _index: 2 },
+        { taskId: "t3", taskName: "Company", taskType: "mdaExtract", _object: "company", _connType: "MDA", _parents: "", _fieldCount: "?", _filterCount: "?", _groupByCount: 0, _index: 3 },
+        { taskId: "t4", taskName: "Transform", taskType: "freeForm", _object: "", _connType: "", _parents: "t2", _fieldCount: "?", _filterCount: "?", _groupByCount: 0, _index: 4 },
+      ],
+      ...DD_EMPTY_TABLES,
+    },
+  },
+  tasks: {
+    t1: dsnLevel({
+      _taskDetailRows: detailRows({ "Task ID": "t1", Name: "Usage History", Type: "snowflakeExtract", Parents: "—", Children: "t2", Source: "usage_history (SNOWFLAKE)", "Show Fields": "1", "Group By": "ACCOUNT_NAME" }),
+      _taskShowFields: [showRow(1, "LAST_VISIT (MAX)", "DATETIME")],
+    }),
+    t2: dsnLevel({
+      _taskDetailRows: detailRows({ "Task ID": "t2", Name: "Merge", Type: "join", Parents: "t1, t3", Children: "t4", "Join Type": "INNER", "Base Task": "t1 (Usage History)", "Joined Task": "t3 (Company)", "Fields (t1)": "Usage History: LAST_VISIT (1)", "Fields (t3)": "Company: GSID, Name (2)" }),
+      _taskJoinConditions: [{ _index: 1, _left: "Usage History.ACCOUNT_NAME", _op: "EQ_CIS", _right: "Company.Name" }],
+    }),
+    t3: dsnLevel({
+      _taskDetailRows: detailRows({ "Task ID": "t3", Name: "Company", Type: "mdaExtract", Parents: "—", Children: "t2", Source: "company (MDA)", "Show Fields": "2" }),
+      _taskShowFields: [showRow(1, "GSID", "GSID"), showRow(2, "Name")],
+    }),
+    t4: dsnLevel({
+      _taskDetailRows: detailRows({ "Task ID": "t4", Name: "Transform", Type: "freeForm", Parents: "t2", Children: "—", "Source Task": "t2 (Merge)", "Show Fields": "1", "Group By": "GSID, Name" }),
+      _taskShowFields: [showRow(1, "Last Visit (MAX)", "DATETIME")],
+    }),
+  },
+  fields: {
+    t1: {
+      LAST_VISIT: dsnField({ Task: "t1 (Usage History)", "Display Name": "Last Visit", "Field Name": "LAST_VISIT", "Field Alias (output header)": "LAST_VISIT", "Source Object": "usage_history", Connection: "SNOWFLAKE", "Data Type": "DATETIME", Aggregation: "MAX", "Group By": "No" }),
+    },
+    t2: {
+      LAST_VISIT: dsnField({ Task: "t2 (Merge)", "Display Name": "Last Visit", "Field Name": "LAST_VISIT", "Field Alias (output header)": "LAST_VISIT", "Source Object": "Usage History", Connection: "SNOWFLAKE", "Data Type": "DATETIME", "Group By": "No" }),
+      GSID: dsnField({ Task: "t2 (Merge)", "Display Name": "GSID", "Field Name": "GSID", "Field Alias (output header)": "GSID", "Source Object": "Company", Connection: "MDA", "Data Type": "GSID", "Group By": "No" }),
+      Name: dsnField({ Task: "t2 (Merge)", "Display Name": "Name", "Field Name": "Name", "Field Alias (output header)": "Name", "Source Object": "Company", Connection: "MDA", "Data Type": "STRING", "Group By": "No" }),
+    },
+    t3: {
+      GSID: dsnField({ Task: "t3 (Company)", "Display Name": "GSID", "Field Name": "GSID", "Field Alias (output header)": "GSID", "Source Object": "company", Connection: "MDA", "Data Type": "GSID", "Group By": "No" }),
+      Name: dsnField({ Task: "t3 (Company)", "Display Name": "Name", "Field Name": "Name", "Field Alias (output header)": "Name", "Source Object": "company", Connection: "MDA", "Data Type": "STRING", "Group By": "No" }),
+    },
+    t4: {
+      "Last Visit": dsnField({ Task: "t4 (Transform)", "Display Name": "MAX of Last Visit", "Field Name": "Last_Visit", "Field Alias (output header)": "MAX_of_Last_Visit", "Source Object": "Merge", Connection: "SNOWFLAKE", "Data Type": "DATETIME", Aggregation: "MAX", "Group By": "No" }),
+    },
+  },
+};
+// The composite describe-batch writes for that design (its `_kb` built the way
+// the script builds it: every task ok, every derived label ok) — the KB doc
+// body tenant-deps reads. Hand-assembled from the levels above so the reader
+// suites need no spawn; the describe-batch suite proves the real script writes
+// the same statuses over the same levels.
+const dsnTables = (lvl) => Object.fromEntries(Object.entries(lvl.data).filter(([k]) => k.startsWith("_task") && k !== "_tasks" && k !== "_taskCount"));
+export const DESIGN_COMPOSITE = {
+  result: true,
+  data: {
+    ...DESIGN_DRILLDOWN.template.data,
+    _kb: {
+      version: 1, templateFingerprint: "d".repeat(40), capturedAt: "2026-11-28T00:00:00.000Z", flags: { task: "--task-id", field: "--field" },
+      tasks: { t1: { status: "ok" }, t2: { status: "ok" }, t3: { status: "ok" }, t4: { status: "ok" } },
+      fields: {
+        t1: { LAST_VISIT: { status: "ok", source: "show", suffix: "MAX" } },
+        t2: { LAST_VISIT: { status: "ok", source: "join" }, GSID: { status: "ok", source: "join" }, Name: { status: "ok", source: "join" } },
+        t3: { GSID: { status: "ok", source: "show" }, Name: { status: "ok", source: "show" } },
+        t4: { "Last Visit": { status: "ok", source: "show", suffix: "MAX" } },
+      },
+      taskDetails: Object.fromEntries(Object.entries(DESIGN_DRILLDOWN.tasks).map(([t, lvl]) => [t, dsnTables(lvl)])),
+      fieldDetails: Object.fromEntries(Object.entries(DESIGN_DRILLDOWN.fields).map(([t, m]) => [t, Object.fromEntries(Object.entries(m).map(([f, lvl]) => [f, lvl.data._taskFieldDetail]))])),
+    },
+  },
+};
+
 // ── F-487: Power Lists — the hidden rule behind a QUERY_BUILDER source ───────
 // `re r describe --id <ruleId>` of an ADVANCED_OUTREACH_QUERY_BUILDER rule, the
 // shape measured live 2026-10-06 (CLI 1.0.10, seven rules on one production

@@ -123,6 +123,11 @@ writeFileSync(
       { path: "data-designer templates describe", shortPath: "dd t describe", mutating: false,
         flags: [{ flag: "--template-id" }, { flag: "--template-name" }, { flag: "--task-id" }, { flag: "--pivot-column" }, { flag: "--field" }],
         endpoints: [{ method: "GET", path: "/v1/bionicreporting/designTemplates/{{templateId}}" }, { method: "GET", path: "/v1/bionicreporting/designTemplates/{{templateId}}/tasks" }] },
+      // CP-7: the Data Design describe (CLI 1.0.14 and later) — flags and
+      // endpoints as the 1.0.14 manifest declares them (describe-design).
+      { path: "data-designer designs describe", shortPath: "dd d describe", mutating: false, actionKey: "describe-design",
+        flags: [{ flag: "--config-id" }, { flag: "--config-name" }, { flag: "--task-id" }, { flag: "--task-name" }, { flag: "--pivot-column" }, { flag: "--field" }],
+        endpoints: [{ method: "GET", path: "/v1/bionicreporting/config-ui/{{configId}}" }, { method: "GET", path: "/v1/bionicreporting/config-ui/{{configId}}/tasks" }, { method: "GET", path: "/v1/bionicreporting/config-ui/{{configId}}/task/{{taskId}}" }] },
       // F-456 (DB-2): a per-item read whose PATH ends in a noun — admitted on
       // its actionKey (the catalog's own statement of what the action is),
       // never on the trailing word. Shape from the 1.0.9 catalog.
@@ -1404,6 +1409,85 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     try { f = JSON.parse(readFileSync(join(out, `${DD.templateId}.md`), "utf8").split("```json")[1].split("```")[0]).data._kb.fields[goneTask][goneLabel]; } catch { /* asserted below */ }
     check(`F-593 corpus fake (${cli}): the tracer's fake CLI prints this wording for a field it lacks, and the real doc-mode records the gap PERMANENT with the entry documented`,
       rr.json?.documented === 1 && f?.status === "failed" && f.permanent === true && typeof f.error === "string" && f.error.includes(ddRefusalSaid(template.split("{field}")[0], goneTask, "")), { summary: rr.json, f });
+  });
+}
+
+// ── CP-7: the designer doc-mode keyed on BOTH describe commands ─────────────
+// A Data Design (`dd d describe --config-id`, CLI 1.0.14 and later) is the
+// same three-level describe with `configId` for `templateId`. Driven through
+// the real script with the tracer's fake over DESIGN_DRILLDOWN — the shape
+// captured live on a sandbox (reader-payloads.mjs says what is kept from it:
+// the "?" counts, `_index`, the empty modified fields, a warehouse extract).
+{
+  const FX = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "fixtures", "reader-payloads.mjs")).href);
+  const DSN = FX.DESIGN_DRILLDOWN;
+  const FAKE_DD_CLI = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-dd-cli.mjs");
+  const CMD = "gs-admin --json dd d describe --config-id {id}";
+  const list = join(ROOT, "dsn-list.json");
+  writeFileSync(list, JSON.stringify({ data: [{ configId: DSN.configId, name: DSN.template.data.name }] }));
+  // The domain is deliberately NOT named data-designer-designs: the mode is
+  // decided by the resolved command, never by the folder's name.
+  const register = (domain) => manifest("upsert-batch", ["--file", list, "--domain", domain, "--id-field", "configId", "--name-field", "name"]);
+  const kbOf = (out) => { try { return JSON.parse(readFileSync(join(out, `${DSN.configId}.md`), "utf8").split("```json")[1].split("```")[0]).data; } catch { return null; } };
+  register("zz-designs");
+  const OUT_D = join(ROOT, "acme-sbx", "zz-designs");
+  const r = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD]);
+  const taskN = Object.keys(DSN.tasks).length;
+  const fieldN = Object.values(DSN.fields).reduce((a, m) => a + Object.keys(m).length, 0);
+  check("CP-7 mode: a describe that resolves to `data-designer designs describe` gets the designer doc-mode by default (no --doc-mode, a domain of another name) and documents the design in one pass",
+    r.code === 0 && r.json?.docMode === "designer" && r.json?.documented === 1 && r.json?.drilldowns?.budgetExhausted === false &&
+      r.json?.drilldowns?.spawns?.template === 1 && r.json?.drilldowns?.spawns?.task === taskN && r.json?.drilldowns?.spawns?.field === fieldN, r.json ?? r.stderr);
+  const docText = existsSync(join(OUT_D, `${DSN.configId}.md`)) ? readFileSync(join(OUT_D, `${DSN.configId}.md`), "utf8") : "";
+  check("CP-7 doc: the composite says DESIGN describe in its provenance line, counts every task and field, and carries configId as a metadata bullet",
+    new RegExp(`^> Full describe doc \\(designer doc-mode: design describe \\+ task/field drilldowns — ${taskN}/${taskN} task\\(s\\), ${fieldN}/${fieldN} field\\(s\\) drilled\\)`, "m").test(docText) &&
+      docText.includes(`- configId: ${DSN.configId}\n`) && !/INCOMPLETE/.test(docText), docText.split("\n").slice(0, 8));
+  const body = kbOf(OUT_D);
+  const want = FX.DESIGN_COMPOSITE.data._kb;
+  check("CP-7 doc: the composite the real script writes over the corpus levels IS the committed DESIGN_COMPOSITE's (tasks, field work list, task tables, field details) — the fixture tenant-deps and the tracer read is what describe-batch produces",
+    !!body?._kb && isDeepStrictEqual(body._kb.tasks, want.tasks) && isDeepStrictEqual(body._kb.fields, want.fields) && isDeepStrictEqual(body._kb.taskDetails, want.taskDetails) && isDeepStrictEqual(body._kb.fieldDetails, want.fieldDetails),
+    { tasks: body?._kb?.tasks, fields: body?._kb?.fields });
+  check("CP-7 doc: the design's own payload is fenced verbatim — the \"?\" counts stay strings and `_index` stays on every task row (never coerced, never dropped)",
+    Array.isArray(body?._tasks) && body._tasks.length === taskN && body._tasks.every((t, i) => t._fieldCount === "?" && t._filterCount === "?" && t._index === i + 1), body?._tasks);
+  // The fingerprint is the template describe's, unchanged (bus F-598's ruling
+  // holds for designs): the modified keys are dropped, "?" and `_index` are
+  // hashed. An unchanged design is skipped on the next --if-changed run.
+  manifest("mark", ["--key", `zz-designs/${DSN.configId}`, "--status", "stale"]);
+  const again = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD, "--if-changed"]);
+  check("CP-7 fingerprint: an unchanged design with a complete composite is skipped by --if-changed (one design-level spawn, no drilldown re-spent)",
+    again.json?.skippedUnchanged === 1 && again.json?.documented === 0 && again.json?.drilldowns?.spawns?.task === 0 && again.json?.drilldowns?.spawns?.field === 0, again.json ?? again.stderr);
+  // The flag gate reads THIS command's catalog row, not the template's.
+  const catPath = join(ROOT, ".gs-superadmin", "catalog.json");
+  const catBackup = readFileSync(catPath, "utf8");
+  const cat = JSON.parse(catBackup);
+  cat.commands.find((c) => c.path === "data-designer designs describe").flags = [{ flag: "--config-id" }, { flag: "--task-id" }];
+  writeFileSync(catPath, JSON.stringify(cat));
+  register("zz-designs-gate");
+  const gated = batch(["--domain", "zz-designs-gate", "--out-dir", join(ROOT, "acme-sbx", "zz-designs-gate"), "--bin", FAKE_DD_CLI, "--command", CMD]);
+  writeFileSync(catPath, catBackup);
+  check("CP-7 gate: the drilldown flags are verified against the DESIGNS describe's own catalog row — without --field it refuses before any spawn, naming the command",
+    gated.code === 1 && /designer doc-mode needs the resolved command \(data-designer designs describe\) to declare --field/.test(gated.stderr) && !existsSync(join(ROOT, "acme-sbx", "zz-designs-gate", `${DSN.configId}.md`)), gated.stderr);
+  // The frozen split, on a design: a recognised refusal under every spelling
+  // is PERMANENT and the entry documents; anything else is retryable.
+  const [goneTask, goneFields] = Object.entries(DSN.fields).find(([, m]) => Object.keys(m).length > 1);
+  const goneLabel = Object.keys(goneFields)[0];
+  const sparse = JSON.parse(JSON.stringify(DSN));
+  delete sparse.fields[goneTask][goneLabel];
+  const sparsePath = join(ROOT, "dsn-sparse.json");
+  writeFileSync(sparsePath, JSON.stringify(sparse));
+  const refusal1014 = DD_FIELD_REFUSALS.find((x) => /1\.0\.14/.test(x.cli));
+  [["refused", refusal1014.template, true], ["control", 'Field lookup failed for "{field}"', false]].forEach(([name, template, permanent]) => {
+    const domain = `zz-designs-${name}`;
+    register(domain);
+    const out = join(ROOT, "acme-sbx", domain);
+    const rr = batch(["--domain", domain, "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_OVERRIDE: sparsePath, FAKE_DD_REFUSAL: template });
+    const f = kbOf(out)?._kb?.fields?.[goneTask]?.[goneLabel] ?? null;
+    check(permanent
+      ? "CP-7 split: on a design, the CLI's not-found sentence (1.0.14 and later) for a listed field is a PERMANENT gap and the entry is documented"
+      : "CP-7 split: on a design, a failure that is not the not-found sentence stays retryable — the field is not marked permanent and the entry is failed, doc kept",
+      permanent
+        ? rr.json?.documented === 1 && f?.status === "failed" && f.permanent === true
+        : rr.json?.documented === 0 && rr.json?.failed === 1 && f?.status === "failed" && f.permanent === undefined && existsSync(join(out, `${DSN.configId}.md`)),
+      { summary: rr.json, f });
   });
 }
 

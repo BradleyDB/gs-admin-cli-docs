@@ -29,7 +29,10 @@
 // of the domain.
 //
 // Designer doc-mode (GP-B5 W9 — the default whenever the describe command
-// resolves to the catalog's `data-designer templates describe`, whatever the
+// resolves to the catalog's `data-designer templates describe` or, on CLI
+// 1.0.14 and later, `data-designer designs describe` — a Data Design, the
+// same payload with `configId` where a template has `templateId`; "template"
+// below reads "template or design" — whatever the
 // domain is called): the template describe alone carries summary task rows
 // and no field names, so this mode describes in THREE levels per entry — the
 // template, then one `--task-id` drilldown per task, then one `--field`
@@ -193,7 +196,7 @@ import {
   renderDesignerDoc, designerDocProgress, designerDrilldownStats, designerTaskFieldLabels, splitTrailingGroup,
   parseDocJson, normalizeText, writeFileAtomicSync,
   readJsonFile, makeCliHelpers, findWorkspaceCatalog, makeCommandResolver,
-  assertReadOnlyCommand, assertPlainGsAdminCommand, resolveCliArgv, isDescribeRead, isAuthDeath, docPathFor, DESCRIBE_NONE, RECORDED_LANES } from "./doc-lib.mjs";
+  assertReadOnlyCommand, assertPlainGsAdminCommand, resolveCliArgv, isDescribeRead, isAuthDeath, docPathFor, DESCRIBE_NONE, RECORDED_LANES, DESIGNER_DESCRIBES } from "./doc-lib.mjs";
 // R18's link classification, the one home: the template doc's link-tracking
 // reading (R19, TPL-1) leaves system links out with it; doc-lib takes it as an
 // argument because it imports nothing local.
@@ -306,10 +309,13 @@ const TEMPLATE_DOMAIN = RECORDED_LANES.templates.folder; // the no-recording fal
 const PROGRAM_DOMAIN = RECORDED_LANES.journey.folder;
 // The designer composite (header comment) is keyed on the RESOLVED CATALOG
 // COMMAND, not on a workspace folder slug: whatever the domain is called, a
-// describe that resolves to `data-designer templates describe` is the
-// three-level template describe (tenet 6 — the catalog decides; W9 review
-// round). The default doc-mode is therefore settled after the gate below.
-const DESIGNER_COMMAND = "data-designer templates describe";
+// describe that resolves to one of doc-lib's DESIGNER_DESCRIBES paths —
+// `data-designer templates describe`, and from CLI 1.0.14 `data-designer
+// designs describe`, the same three-level describe with `configId` for
+// `templateId` (CP-7) — is the three-level describe (tenet 6 — the catalog
+// decides; W9 review round). The default doc-mode is therefore settled after
+// the gate below; the table's one home is doc-lib, so tenant-deps reads the
+// asset id through the same rows.
 const docModeOpt = opt("--doc-mode");
 if (docModeOpt !== undefined && !["raw", "template", "program", "designer"].includes(docModeOpt)) {
   fail('--doc-mode must be "raw", "template", "program", or "designer"');
@@ -383,13 +389,20 @@ try {
   const lc = readJsonFile(resolve(manifestPath)).domains_indexed?.[domain]?.listCommand;
   if (typeof lc === "string") recordedListPath = makeCommandResolver(catalog).resolveLine(lc)?.path ?? null;
 } catch { /* an unreadable manifest already failed above, or has no recording to read */ }
+// The resolved command's row of the designer table, or null. Object.hasOwn:
+// the path is catalog data, never a prototype key.
+const designerDescribe = typeof matched?.path === "string" && Object.hasOwn(DESIGNER_DESCRIBES, matched.path) ? DESIGNER_DESCRIBES[matched.path] : null;
+// What the provenance line and this mode's messages call the described asset.
+// An explicit --doc-mode designer on a command outside the table keeps the
+// original wording.
+const DESIGNER_NOUN = designerDescribe?.noun ?? "template";
 const docMode =
   docModeOpt ??
   (recordedListPath === RECORDED_LANES.templates.path || domain === TEMPLATE_DOMAIN
     ? "template"
     : recordedListPath === RECORDED_LANES.journey.path || domain === PROGRAM_DOMAIN
       ? "program"
-      : matched?.path === DESIGNER_COMMAND
+      : designerDescribe
         ? "designer"
         : "raw");
 // The per-invocation spawn budget is a designer-mode control only — in every
@@ -639,7 +652,7 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
   // W9 review round).
   const declared = typeof core._taskCount === "number" ? core._taskCount : null;
   if (declared !== null && declared !== taskIds.length)
-    return { outcome: "failed", error: `template declares _taskCount ${declared} but ${taskIds.length} task id(s) were readable from _tasks[] — the task-row shape changed at this CLI pin; re-derive it (MAINTAINERS.md "Designer drilldown grammar")` };
+    return { outcome: "failed", error: `${DESIGNER_NOUN} declares _taskCount ${declared} but ${taskIds.length} task id(s) were readable from _tasks[] — the task-row shape changed at this CLI pin; re-derive it (MAINTAINERS.md "Designer drilldown grammar")` };
   const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
   // Resume only when the prior composite belongs to THIS template content
   // (fingerprint) and names the same tasks — anything else starts over.
@@ -654,7 +667,7 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
   const write = () =>
     writeFileAtomicSync(
       target,
-      renderDesignerDoc({ name: entry.name ?? null, key: entry.key, id: String(entry.id), payload, envelope: core !== payload, kb, capturedAt: new Date().toISOString() })
+      renderDesignerDoc({ name: entry.name ?? null, key: entry.key, id: String(entry.id), payload, envelope: core !== payload, kb, capturedAt: new Date().toISOString(), noun: DESIGNER_NOUN })
     );
   write(); // the template level is captured even if the budget ends here
   // The token died mid-entry (F-458): set by drillSpawn, read by the loops

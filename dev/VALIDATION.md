@@ -4762,3 +4762,54 @@ it (the hook reads the event's cwd; a `cd` inside the command does not change it
 hb-20261127-02's Noticed item (1), the owner's ruling pending; (2) the session workspace's own
 catalog is 1.0.10 while the global CLI is 1.0.14, so from the workspace a dd d command would
 reach the guard as unknown to its primary catalog: a sample of F-595.
+
+## CP-7 / session E3 — builder first light on the sandbox (2026-11-28, branch data-designs-domain; plan: gs-fortress build-kickoffs-1.0.14.md CP-7, audit-1.0.14)
+
+CLI 1.0.14 (the global install, `--version` read), the sandbox, the owner's login, every call
+read-only, every output in the session scratchpad. Not the verdict of record (the tester's
+round is); written as the arms landed so the build's bars are set after seeing the shapes.
+
+CP-5 arm (e), `dd d dependencies --config-id <id>`, RUN (it was the one arm the F-593 tester
+round left): the first 20 rows of `dd d list`, one call each, every call exit 0, 2.7 to 13.2 s
+(a not-eligible design answers in 3 to 5 s, a checked one in 9 to 13 s). Root keys `result,
+data, configId, eligible, notMaterializedOrIneligible, references, _flatDependencies,
+dependencyCount, areaCount, _summaryMessage` (the handler spreads `data` at the root as well);
+`_flatDependencies` rows keyed `area, assetName, fields, entityId`; a raw `references` row
+keyed `createdDate, collectionId, entityType, entityId, entityName, columnReferences` (rows of
+`dbName, displayName`) plus the created / modified names, and `properties` on report rows.
+Three outcomes, each with its own sentence on stderr: 13 of 20 `eligible: false` with 0 rows
+("Not eligible for dependency check (design may not be materialized). Dependency status is
+unknown via this API."); 2 of 20 `eligible: true` with 0 rows ("No Dependencies Found ...");
+5 of 20 `eligible: true` with 1 to 9 rows, areas RULE and REPORT only on this sample. Every
+`references` row of one design carries the same `collectionId`: the design's output object,
+which the describe header does not name (arm (d)) and which is therefore readable only for a
+design that has at least one dependent.
+Independent source, the owner's read (asked with the CLI's rows in front of him): for one
+design with 9 rows (2 rules, 7 reports) the Data Management dependency checker on the sandbox
+"appears to match". The package's comments say the command copies a Check Dependencies dialog
+on the Data Designer list; the owner found no such item there on this sandbox (Delete asks
+only for confirmation), so that sentence of the package is unconfirmed and no plugin text may
+send a user to it.
+Arm (e) PASS on the bar as banked: rows name the known dependents; `eligible: false` seen on
+an unmaterialized design. What the bar did not anticipate: not-eligible is the common case
+(13 of 20), so an inbound-edge lane built on this command would be blind for most designs and
+would have to say so per design.
+
+Designer doc-mode over two designs, the real script on the branch's base (dev at 435c325,
+`--doc-mode designer` passed by hand since the default was still raw for this command), a
+scratch workspace on the bundled 1.0.14 catalog, domain `data-designer-designs`, id field
+`configId`, the recorded describe command `gs-admin --json dd d describe --config-id {id}`:
+run 1 budget 80, 194 s, 80 spawns (2 design, 7 task, 71 field), one design documented (5
+tasks) and one cut off by the budget; run 2 resumed it (`resumedEntries 1`), 25 spawns, 72 s,
+documented. 11 tasks and 93 fields in all, 0 failed, 0 refused. 2.4 to 2.9 s per spawn. The
+composite doc's payload keys: `configId, name, description, folderId, modifiedByName,
+modifiedDateStr, _taskCount, _tasks` and the fourteen `_task*` tables, as a template's with
+`configId` for `templateId`; `modifiedByName` and `modifiedDateStr` arrived as empty strings on
+both describes (the list rows carry them); `_tasks` rows carry `_fieldCount` and
+`_filterCount` as `"?"` and `_index` 1..n; task types seen: an MDA extract, an external
+warehouse extract (its `_connType` the connection type), join, freeForm. A field detail's rows
+are `_key` / `_value` pairs with the same `Field Name`, `Display Name`, `Field Alias (output
+header)`, `Source Object`, `Connection` keys the template reader consumes.
+Before the build, tenant-deps over that scratch KB: `designersScanned 0` (it reads the
+`data-designer` folder only) - the gap CP-7 (b) closes; re-run after the build, offline, over
+the same two docs.
