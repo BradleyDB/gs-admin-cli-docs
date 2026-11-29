@@ -1061,6 +1061,7 @@
         "data._kb.fields.t3.*.status",
         "data._kb.fields.t4",
         "data._kb.fields.t4.*",
+        "data._kb.inbound",
         "data._kb.taskDetails",
         "data._kb.taskDetails.*",
         "data._kb.taskDetails.t1",
@@ -1363,6 +1364,11 @@
         "data._kb.fields.t4.*",
         "data._kb.fields.t4.*.duplicates",
         "data._kb.fields.t4.*.status",
+        "data._kb.inbound",
+        "data._kb.inbound.dependents",
+        "data._kb.inbound.dependents[].fields",
+        "data._kb.inbound.eligible",
+        "data._kb.inbound.status",
         "data._kb.taskDetails",
         "data._kb.taskDetails.*",
         "data._kb.taskDetails.t1",
@@ -1437,7 +1443,71 @@
       "note": "Shape captured live on a sandbox at CLI 1.0.14 (2026-11-28) and fictionalized: `_fieldCount` / `_filterCount` arrive as the string \"?\" on every design task row (read by type only: a number or \"?\" marks a row whose field names are unknown) and `_index` is present and unread. The `_kb` composite is plugin-authored, as on the template row.",
       "probes": {
         "fixtures": 6,
-        "runs": 276,
+        "runs": 281,
+        "unprobed": 0
+      }
+    },
+    {
+      "command": "dd d dependencies",
+      "catalog": {
+        "id": "data-designer:designs:dependencies",
+        "actionKey": "check-design-dependencies",
+        "mcpTool": "data_designer_check_design_dependencies",
+        "endpoints": [
+          {
+            "name": "bootstrap",
+            "method": "GET",
+            "path": "/v1/bionicreporting/config-ui/bootstrap"
+          },
+          {
+            "name": "checkDependencyForConfig",
+            "method": "POST",
+            "path": "/v1/bionicreporting/config-ui/check-dependency-for-config"
+          }
+        ]
+      },
+      "readers": [
+        "doc-lib.mjs designInboundFromPayload (describe-batch's designer doc-mode calls it on the check's stdout; tenant-deps prints the stored record)"
+      ],
+      "modules": [
+        "scripts/describe-batch.mjs"
+      ],
+      "keys": [
+        "data",
+        "data.eligible",
+        "data.references",
+        "data.references[].collectionId",
+        "data.references[].columnReferences",
+        "data.references[].columnReferences[].dbName",
+        "data.references[].columnReferences[].displayName",
+        "data.references[].columnReferences[].name",
+        "data.references[].entityId",
+        "data.references[].entityName",
+        "data.references[].entityType"
+      ],
+      "walks": [],
+      "enumerated": {},
+      "alternates": {},
+      "alternatesUnmeasured": [
+        "data.references[].columnReferences[].name"
+      ],
+      "recognized": [],
+      "embedded": [],
+      "pluginAuthored": [],
+      "pluginKeys": [],
+      "floor": [
+        "data.eligible",
+        "data.references[].collectionId",
+        "data.references[].columnReferences[].displayName",
+        "data.references[].entityId",
+        "data.references[].entityName",
+        "data.references[].entityType"
+      ],
+      "floorMissing": [],
+      "note": "Shape captured live on a sandbox at CLI 1.0.14 (2026-11-28, 20 designs) and fictionalized. `data.eligible` false means the check could not run for the design — unknown, never none. A column is named displayName, then name, then dbName (the CLI's own flattening order).",
+      "probes": {
+        "fixtures": 3,
+        "runs": 25,
         "unprobed": 0
       }
     },

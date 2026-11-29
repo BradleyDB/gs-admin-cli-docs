@@ -162,6 +162,25 @@
  * @property {Object<string, Object<string, Array<{_key: string, _value: string}>>>} fieldDetails
  *                                          keyed taskId, then label — the
  *                                          `_taskFieldDetail` rows verbatim
+ * @property {KbDesignInbound} [inbound]    Data Designs only (CLI 1.0.14 and
+ *                                          later; additive, so `version` stays 1
+ *                                          and a composite without the key reads
+ *                                          as "never captured"): the design's
+ *                                          dependency check, one call per design
+ * @typedef {object} KbDesignInbound
+ * @property {"pending"|"ok"|"failed"} status  "failed" is retryable (the entry
+ *                                          stays failed and the call is made
+ *                                          again next run), like a failed task
+ * @property {string}  [error]
+ * @property {string}  [capturedAt]         ISO — WHEN the check answered: the
+ *                                          answer is live state and goes stale
+ *                                          without the design changing, so every
+ *                                          surface that prints it prints this
+ * @property {boolean} [eligible]           false = the check could not run for
+ *                                          this design (not materialized):
+ *                                          dependents UNKNOWN, never "none"
+ * @property {Array<{area: ?string, id: ?string, name: ?string, fields: string[],
+ *             collectionId: ?string}>} [dependents]  designInboundFromPayload's rows
  *
  * Envelope rule: describe payloads may wrap the asset in { data: {...} } —
  * unwrap exactly one level, object-shaped only. Read-side homes, complete as
@@ -955,7 +974,11 @@ export function designerDrilldownStats(kb) {
     tasksTotal: tasks.length, tasksOk: 0, tasksFailed: 0, tasksPending: 0,
     fieldsTotal: fields.length, fieldsOk: 0, fieldsFailed: 0, fieldsPermanentlyFailed: 0, fieldsPending: 0,
     duplicateLabels: 0, unparsedFieldLists: 0, complete: false,
+    // The design's dependency check (Data Designs only): "none" when the
+    // composite carries no `inbound` record — a template's never does.
+    /** @type {"none"|"pending"|"ok"|"failed"} */ inbound: "none",
   };
+  if (kb.inbound && typeof kb.inbound === "object" && typeof kb.inbound.status === "string" && STATUSES.has(kb.inbound.status)) s.inbound = kb.inbound.status;
   for (const t of tasks) {
     if (!t) continue;
     if (t.status === "ok") s.tasksOk++; else if (t.status === "failed") s.tasksFailed++; else if (t.status === "pending") s.tasksPending++;
@@ -968,7 +991,7 @@ export function designerDrilldownStats(kb) {
     else if (f.status === "pending") s.fieldsPending++;
     if (typeof f.duplicates === "number") s.duplicateLabels += f.duplicates;
   }
-  s.complete = s.tasksPending === 0 && s.tasksFailed === 0 && s.fieldsPending === 0 && s.fieldsFailed === 0;
+  s.complete = s.tasksPending === 0 && s.tasksFailed === 0 && s.fieldsPending === 0 && s.fieldsFailed === 0 && s.inbound !== "pending" && s.inbound !== "failed";
   return s;
 }
 
@@ -995,6 +1018,12 @@ export function renderDesignerDoc({ name, key, id, payload, envelope, kb, captur
     (s.fieldsPermanentlyFailed ? `, ${s.fieldsPermanentlyFailed} field(s) unresolvable by the CLI (recorded gap)` : "") +
     (s.duplicateLabels ? `, ${s.duplicateLabels} duplicate label(s)` : "") +
     (s.unparsedFieldLists ? `, ${s.unparsedFieldLists} field list(s) unparsed` : "") +
+    (s.inbound === "ok"
+      ? kb.inbound?.eligible === false
+        ? ", dependents unknown (the dependency check is not eligible for this design)"
+        : `, ${(kb.inbound?.dependents ?? []).length} dependent(s) as of ${kb.inbound?.capturedAt ?? "?"}`
+      : s.inbound === "failed" ? ", dependency check failed (retried next run)"
+        : s.inbound === "pending" ? ", dependency check not yet run" : "") +
     (s.complete ? "" : "; INCOMPLETE — resumes on the next describe-batch run");
   return renderRawDescribeDoc({
     name, key, id, core: body, fenceText: JSON.stringify(p, null, 2),
@@ -1024,6 +1053,13 @@ export function designerDocProgress(core) {
   for (const m of Object.values(kb.fieldDetails)) {
     if (!isRec(m)) return null;
     for (const rows of Object.values(m)) if (!Array.isArray(rows)) return null;
+  }
+  // The optional inbound record: absent is fine; present, it must be the
+  // typedef's shape, and an "ok" one must carry its answer.
+  if (kb.inbound !== undefined) {
+    const ib = kb.inbound;
+    if (!isRec(ib) || !STATUSES.has(ib.status)) return null;
+    if (ib.status === "ok" && (typeof ib.eligible !== "boolean" || !Array.isArray(ib.dependents) || ib.dependents.some((d) => !isRec(d) || !Array.isArray(d.fields)))) return null;
   }
   return { kb: /** @type {KbDesignerComposite} */ (kb), ...designerDrilldownStats(kb) };
 }
@@ -1814,8 +1850,50 @@ export const RECORDED_LANES = Object.freeze({
 // (dev/VALIDATION.md, CP-5 arm (d) and the CP-7 first light).
 export const DESIGNER_DESCRIBES = Object.freeze({
   "data-designer templates describe": Object.freeze({ idKey: "templateId", noun: "template" }),
-  "data-designer designs describe": Object.freeze({ idKey: "configId", noun: "design" }),
+  // `inbound` (the owner's ruling, 2026-11-28, CP-7 e: ingest per design): the
+  // sibling read that answers "which rules and reports read this design" —
+  // one call per design at documenting time, stored under `_kb.inbound`.
+  "data-designer designs describe": Object.freeze({
+    idKey: "configId", noun: "design",
+    inbound: Object.freeze({ path: "data-designer designs dependencies", idFlag: "--config-id" }),
+  }),
 });
+/**
+ * One `dd d dependencies` payload → the record the composite stores, or null
+ * when the payload is not the shape read at the 1.0.14 adoption (never a
+ * guessed "no dependents": a shape this reader does not know is a FAILED
+ * capture, said so). Read from the installed package
+ * (handlers/data-preparation/common/design-dependencies.js
+ * summarizeDesignDependencies) and measured on a sandbox 2026-11-28
+ * (dev/VALIDATION.md, CP-5 arm e): `data.eligible` is the CLI's fold of the
+ * server's per-chunk flag — FALSE means the check could not run for this
+ * design ("may not be materialized"), which is UNKNOWN, never "none";
+ * `data.references[]` are the server's rows, each naming the dependent
+ * (`entityType`, `entityId`, `entityName`), the columns it reads
+ * (`columnReferences[]`, named displayName → name → dbName as the CLI's own
+ * flattening does) and `collectionId` — the design's OUTPUT object, which the
+ * describe header never names. The handler spreads the same keys at the
+ * payload root; the `data` copy is the one read.
+ * @param {*} payload  the parsed stdout
+ * @returns {?{eligible: boolean, dependents: Array<{area: ?string, id: ?string, name: ?string, fields: string[], collectionId: ?string}>}}
+ */
+export function designInboundFromPayload(payload) {
+  const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const d = isObj(payload) && isObj(payload.data) ? payload.data : null;
+  if (!d || typeof d.eligible !== "boolean" || !Array.isArray(d.references)) return null;
+  const str = (v) => (typeof v === "string" && v !== "" ? v : null);
+  const dependents = [];
+  for (const r of d.references) {
+    if (!isObj(r)) return null; // a row that is not a row: the shape moved
+    const fields = [];
+    for (const c of Array.isArray(r.columnReferences) ? r.columnReferences : []) {
+      const n = isObj(c) ? str(c.displayName) ?? str(c.name) ?? str(c.dbName) : null;
+      if (n !== null) fields.push(n);
+    }
+    dependents.push({ area: str(r.entityType), id: str(r.entityId), name: str(r.entityName), fields, collectionId: str(r.collectionId) });
+  }
+  return { eligible: d.eligible, dependents };
+}
 /** The root id keys of a designer-shaped describe body, in table order. */
 export const DESIGNER_ID_KEYS = Object.freeze(Object.values(DESIGNER_DESCRIBES).map((d) => d.idKey));
 /** @param {string} path  a lane's list path  @returns {?string} the CLI version that lane's list command arrived at, when it is not in every supported catalog */
@@ -2033,14 +2111,25 @@ export function indexedElsewhere(inventory, ids, excludeDomain = null) {
 // DESCRIBE_SHAPE_RE on its verb and its actionKey (describe-design), so
 // neither needs an entry; `dd d preview` stays out, like `dd t preview` (it
 // starts a server-side preview job per task and polls it); `dd d
-// dependencies` stays out until a reader of the Data Designs domain consumes
-// it, and joins then with that reader's rationale. Every member still names a
+// dependencies` stayed out until a reader of the Data Designs domain consumed
+// it, and joined with that reader's rationale (the comment above the set).
+// Every member still names a
 // non-mutating command of the 1.0.14 catalog. Callers COMPOSE on it through isDescribeRead below:
 // describe-batch uses that predicate as its whole policy; capture adds list
 // shapes and `check`.
+// `dependencies` joined on 2026-11-28 (CP-7 e, the owner's ruling: ingest per
+// design), with its reader: describe-batch's designer doc-mode makes one `dd d
+// dependencies --config-id <id>` call per Data Design and stores the answer in
+// the design's doc (designInboundFromPayload above; tenant-deps prints it).
+// Why it is a read: the handler (common/design-dependencies.js, read in the
+// 1.0.14 package) GETs the dependency-area list and POSTs the design id with
+// five areas at a time to the check endpoint — a query body, no write verb;
+// run on a sandbox over 20 designs, every call exit 0 and nothing changed. The
+// only catalog command the word names at 1.0.14 is `dd d dependencies`.
 export const READ_VERB_EXACT = new Set([
   "template", "measures", "get", "list-and-describe",
   "schedules", "topics", "events", "s3-tasks", "event-curl",
+  "dependencies",
 ]);
 // The describe-shaped read predicate BOTH spawn-capable scripts compose on
 // (F-456). The gate hands it the resolved path's trailing word AND the

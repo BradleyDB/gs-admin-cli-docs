@@ -71,7 +71,7 @@ import { extractPowerList, extractObjectIdentity } from "../scripts/jo-report-de
 import { parseJourneyDoc } from "../scripts/jo-report.mjs";
 import {
   renderTemplateDoc, collectScorecardMeasures, parseLiveDepsAreas, depsCaptureReadiness,
-  findItemsArray, extractIds, decideEntryArray, renderProgramDoc, designerTaskFieldLabels,
+  findItemsArray, extractIds, decideEntryArray, renderProgramDoc, designerTaskFieldLabels, designInboundFromPayload,
 } from "../scripts/doc-lib.mjs";
 import { ROW_READERS, buildQuery, rpRunArgv, schemaTypes, listedPrograms, listHasMore, describedProgram } from "../scripts/engagement.mjs";
 import { NON_CONTENT_LINK_RULES } from "../scripts/engagement-query.mjs";
@@ -276,6 +276,23 @@ const ENTRIES = [
     ],
     pluginAuthored: ["data._kb", "_kb"],
     note: "Shape captured live on a sandbox at CLI 1.0.14 (2026-11-28) and fictionalized: `_fieldCount` / `_filterCount` arrive as the string \"?\" on every design task row (read by type only: a number or \"?\" marks a row whose field names are unknown) and `_index` is present and unread. The `_kb` composite is plugin-authored, as on the template row.",
+  },
+  {
+    // CP-7 e (the owner's ruling 2026-11-28: ingest per design): the design's
+    // dependency check, read once per design by describe-batch's designer
+    // doc-mode through doc-lib designInboundFromPayload and stored in the
+    // design's doc. Only the `data` copy is read; the handler's root spread
+    // and its `_flatDependencies` flattening are not.
+    command: "dd d dependencies",
+    readers: ["doc-lib.mjs designInboundFromPayload (describe-batch's designer doc-mode calls it on the check's stdout; tenant-deps prints the stored record)"],
+    modules: ["scripts/describe-batch.mjs"],
+    calls: [{ reader: "designInboundFromPayload", mode: "object", fn: designInboundFromPayload }],
+    fixtures: [FX.DESIGN_DEPS.withDependents, FX.DESIGN_DEPS.none, FX.DESIGN_DEPS.notEligible],
+    floor: [
+      "data.eligible", "data.references[].entityType", "data.references[].entityId", "data.references[].entityName",
+      "data.references[].collectionId", "data.references[].columnReferences[].displayName",
+    ],
+    note: "Shape captured live on a sandbox at CLI 1.0.14 (2026-11-28, 20 designs) and fictionalized. `data.eligible` false means the check could not run for the design — unknown, never none. A column is named displayName, then name, then dbName (the CLI's own flattening order).",
   },
   {
     command: "cn jobs",

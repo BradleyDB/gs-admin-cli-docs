@@ -795,6 +795,21 @@ const fieldSourceObject = (v, taskObjectName, taskObjectLabel) => {
   if (taskObjectName && bare.toLowerCase() === String(taskObjectName).toLowerCase()) return { name: taskObjectName, label: taskObjectLabel ?? null };
   return { name: null, label: bare };
 };
+// What a design's stored dependency check SAYS, as one of four states — the
+// one fold every surface (the markdown section, the CSV, the counts, the
+// caveat) reads, so "unknown" can never be printed as "none" on one of them:
+//   listed       — checked, and it names dependents
+//   none         — checked (eligible), and it names none
+//   unknown      — the check is not eligible for this design (not
+//                  materialized): Gainsight did not look, so nothing is known
+//   not-captured — no stored answer (the call failed or has not run, or the
+//                  doc predates the check): re-document the design
+/** @param {import("./doc-lib.mjs").KbDesignInbound | null | undefined} ib */
+export function designInboundState(ib) {
+  if (!ib || ib.status !== "ok") return { state: "not-captured", why: ib?.status === "failed" ? `the check failed: ${ib.error ?? "?"}` : "no dependency check on file" };
+  if (ib.eligible !== true) return { state: "unknown", why: "the dependency check is not eligible for this design (it may not be materialized)" };
+  return (ib.dependents ?? []).length ? { state: "listed", why: null } : { state: "none", why: null };
+}
 export function extractDesignerUsages(payload) {
   const outer = payload && typeof payload === "object" ? payload : {};
   const p = outer.data && typeof outer.data === "object" && !Array.isArray(outer.data) ? outer.data : outer;
@@ -802,12 +817,15 @@ export function extractDesignerUsages(payload) {
   // produced it: `templateId` (a design template) or `configId` (a Data
   // Design, CLI 1.0.14 and later) — doc-lib's DESIGNER_ID_KEYS, in table order.
   const idKey = DESIGNER_ID_KEYS.find((k) => p[k] != null);
-  const asset = { id: idKey ? p[idKey] : null, name: p.name ?? null, status: null };
   /** @type {UsageRow[]} */
   const rows = [];
   // The W9 composite, when the doc carries one (null for summary-only /
   // legacy docs — every row below then reads exactly as before W9).
   const kb = designerDocProgress(p)?.kb ?? null;
+  // `inbound` (Data Designs, CP-7 e): the composite's dependency-check record
+  // as written, or null when the doc carries none — the report decides what
+  // each state says (designInboundState below); nothing is inferred here.
+  const asset = { id: idKey ? p[idKey] : null, name: p.name ?? null, status: null, inbound: kb?.inbound ?? null };
   for (const raw of Array.isArray(p._tasks) ? p._tasks : []) {
     if (!raw || typeof raw !== "object") continue;
     const t = /** @type {DesignerTask} */ (raw);
@@ -1297,7 +1315,10 @@ const DOMAIN_TABLE = {
   // `data-designer designs list`, never from the folder's name. `designers`
   // above keeps its title — it holds design TEMPLATES (the title predates the
   // split and is pinned by reports already written).
-  designs: { dir: DOMAINS.designs, title: "Data designs", csv: "tenant-deps-data-designs.csv", extract: extractDesignerUsages, designerShaped: true },
+  designs: { dir: DOMAINS.designs, title: "Data designs", csv: "tenant-deps-data-designs.csv", extract: extractDesignerUsages, designerShaped: true,
+    // CP-7 e: each matching design's stored dependency check is reported as
+    // "read by" — its own section and CSV, with the date the tenant answered.
+    inbound: { csv: "tenant-deps-data-design-dependents.csv" } },
   datasets: { dir: DOMAINS.datasets, title: "Journey datasets (journey-data-designer)", csv: "tenant-deps-journey-datasets.csv", extract: extractDatasetUsages },
 };
 
@@ -1632,6 +1653,7 @@ export async function run(argv) {
           name: out.asset.name ?? meta.name ?? "(unnamed)",
           status: out.asset.status,
           docPath: path,
+          ...(spec.inbound ? { inbound: out.asset.inbound ?? null } : {}),
         };
         stats.matchedAssets++;
         stats.rows += matched.length;
@@ -1828,6 +1850,50 @@ export async function run(argv) {
     );
   }
 
+  // ── Read by: the dependents of each MATCHING Data Design (CP-7 e) ──────────
+  // A matching design reads the searched term; what reads the design's output
+  // is one hop further, and it is the tenant's own dependency check, stored
+  // when the design was documented. One row per dependent, or one row saying
+  // which of the other three states the design is in — never an empty cell.
+  /** @type {Array<{asset: *, state: string, why: ?string, checked: ?string, dep: ?{area: ?string, id: ?string, name: ?string, fields: string[]}}>} */
+  const inboundRows = [];
+  const inboundTally = { designs: 0, listed: 0, none: 0, unknown: 0, "not-captured": 0, dependents: 0 };
+  for (const k of domainKeys.filter((dk) => DOMAIN_TABLE[dk].inbound)) {
+    for (const { asset } of results[k].assets) {
+      const { state, why } = designInboundState(asset.inbound);
+      const checked = asset.inbound?.status === "ok" ? asset.inbound.capturedAt ?? null : null;
+      inboundTally.designs++;
+      inboundTally[state]++;
+      if (state === "listed") {
+        for (const dep of asset.inbound.dependents) { inboundRows.push({ asset, state, why, checked, dep }); inboundTally.dependents++; }
+      } else inboundRows.push({ asset, state, why, checked, dep: null });
+    }
+  }
+  const inboundCell = (r) =>
+    r.state === "listed" ? `${r.dep.name ?? "(unnamed)"} (${r.dep.id ?? "id unknown"})`
+      : r.state === "none" ? "none found by the check"
+        : r.state === "unknown" ? `UNKNOWN — ${r.why}`
+          : `NOT CAPTURED — ${r.why}; re-document the design`;
+  if (inboundRows.length)
+    sections.push(
+      [
+        `## Read by — dependents of the ${inboundTally.designs} matching Data design(s)`,
+        "",
+        "What reads each matching design's output, from Gainsight's own dependency check as stored when the design was documented (the `checked` column — the answer is not refreshed by this report).",
+        "",
+        mdTable(
+          ["design", "checked", "area", "dependent", "fields read"],
+          inboundRows.map((r) => [
+            `${r.asset.name} (${r.asset.id ?? "id unknown"})`,
+            r.checked ?? "—",
+            r.dep?.area ?? "—",
+            inboundCell(r),
+            r.dep ? r.dep.fields.join(", ") || "—" : "—",
+          ])
+        ),
+      ].join("\n")
+    );
+
   if (matchedConnections.length)
     sections.push(
       [
@@ -1959,6 +2025,18 @@ export async function run(argv) {
         `source-object and connection-type rows still match --object / --connection terms.`
     );
   }
+  // The "Read by" section's honesty line: how many matching designs the
+  // tenant actually answered for. Unknown and not-captured are NOT "none".
+  if (inboundTally.unknown + inboundTally["not-captured"] > 0)
+    caveats.push(
+      `Data designs — read by: of ${inboundTally.designs} matching design(s), ${inboundTally.listed} list dependents and ${inboundTally.none} were checked with none; ` +
+        `${inboundTally.unknown} are UNKNOWN (Gainsight's dependency check is not eligible for a design that is not materialized) and ` +
+        `${inboundTally["not-captured"]} have no check on file (re-document them) — for those ${inboundTally.unknown + inboundTally["not-captured"]}, what reads the design's output is NOT proven absent.`
+    );
+  if (inboundTally.designs > 0)
+    caveats.push(
+      "Data designs — read by: each design's dependents are the tenant's answer at that design's `checked` time, stored with its doc — a rule or report built on the design since then is not listed until the design is re-documented."
+    );
   if (journeyStubs > 0)
     caveats.push(`${journeyStubs} journey doc(s) are metadata-only stubs — participant sources unknown, not scannable.`);
   caveats.push(
@@ -2179,6 +2257,21 @@ export async function run(argv) {
   if (flags["csv-dir"]) {
     csvDir = resolve(flags["csv-dir"]);
     mkdirSync(csvDir, { recursive: true });
+    // CP-7 e: the "Read by" rows, one file per lane that reports them — the
+    // state column carries the four states verbatim, so a sheet filter on
+    // "listed" never sweeps an unknown design in as dependent-free.
+    for (const k of domainKeys.filter((dk) => DOMAIN_TABLE[dk].inbound)) {
+      const mine = inboundRows.filter((r) => r.asset.domain === k);
+      if (!mine.length) continue;
+      writeFileSync(
+        join(csvDir, DOMAIN_TABLE[k].inbound.csv),
+        toCsv(
+          ["design_id", "design_name", "state", "checked_at", "area", "dependent_id", "dependent_name", "fields_read", "note"],
+          mine.map((r) => [r.asset.id, r.asset.name, r.state, r.checked, r.dep?.area ?? null, r.dep?.id ?? null, r.dep?.name ?? null, r.dep ? r.dep.fields.join(", ") : null, r.why])
+        ),
+        "utf8"
+      );
+    }
     const HEAD = ["asset_id", "asset_name", "status", "usage_class", "object", "object_label", "field", "field_label", "connection", "connection_type", "matched", "detail"];
     for (const k of domainKeys) {
       if (!results[k].assets.length) continue;
@@ -2253,6 +2346,12 @@ export async function run(argv) {
         [`${k}Matched`, results[k].stats.matchedAssets],
         [`${k}Rows`, results[k].stats.rows],
       ]),
+      // CP-7 e: the "Read by" section on the JSON surface
+      ["designsInboundListed", inboundTally.listed],
+      ["designsInboundNone", inboundTally.none],
+      ["designsInboundUnknown", inboundTally.unknown],
+      ["designsInboundNotCaptured", inboundTally["not-captured"]],
+      ["designDependents", inboundTally.dependents],
       ["connectionsRegistry", registry.length],
       ["connectionsMatched", matchedConnections.length],
       // F-487: Power List resolution on the JSON surface too

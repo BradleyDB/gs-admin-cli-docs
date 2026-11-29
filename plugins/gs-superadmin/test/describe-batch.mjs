@@ -128,6 +128,11 @@ writeFileSync(
       { path: "data-designer designs describe", shortPath: "dd d describe", mutating: false, actionKey: "describe-design",
         flags: [{ flag: "--config-id" }, { flag: "--config-name" }, { flag: "--task-id" }, { flag: "--task-name" }, { flag: "--pivot-column" }, { flag: "--field" }],
         endpoints: [{ method: "GET", path: "/v1/bionicreporting/config-ui/{{configId}}" }, { method: "GET", path: "/v1/bionicreporting/config-ui/{{configId}}/tasks" }, { method: "GET", path: "/v1/bionicreporting/config-ui/{{configId}}/task/{{taskId}}" }] },
+      // CP-7 e: the design's dependency check, as the 1.0.14 manifest declares
+      // it (check-design-dependencies: a GET and a read-shaped POST).
+      { path: "data-designer designs dependencies", shortPath: "dd d dependencies", mutating: false, actionKey: "check-design-dependencies",
+        flags: [{ flag: "--config-id" }, { flag: "--config-name" }, { flag: "--areas" }],
+        endpoints: [{ method: "GET", path: "/v1/bionicreporting/config-ui/bootstrap" }, { method: "POST", path: "/v1/bionicreporting/config-ui/check-dependency-for-config" }] },
       // F-456 (DB-2): a per-item read whose PATH ends in a noun — admitted on
       // its actionKey (the catalog's own statement of what the action is),
       // never on the trailing word. Shape from the 1.0.9 catalog.
@@ -1174,10 +1179,13 @@ check(
   // baseline miss (F-456's provenance note); this list is the baseline.
   // 1.0.14 adoption: the set gains `dd d describe` (actionKey describe-design,
   // GET endpoints only) — the one per-item read that release adds; `dd d
-  // preview` and `dd d dependencies` are refused, as the READ_VERB_EXACT
-  // re-audit in doc-lib rules.
+  // preview` is refused, as the READ_VERB_EXACT re-audit in doc-lib rules.
+  // CP-7 e (the owner's ruling 2026-11-28, ingest per design): `dd d
+  // dependencies` joins, by its verb in READ_VERB_EXACT, with its reader —
+  // the designer doc-mode's per-design dependency check. The list moved by a
+  // decision recorded there, not by a pin; the assertion is unchanged.
   const ADMITTED_AT_PIN = [
-    "cn chain", "dd d describe", "dd t describe", "dm dd describe", "dm o describe", "dm o list-and-describe", "jo dd get", "jo e template",
+    "cn chain", "dd d dependencies", "dd d describe", "dd t describe", "dm dd describe", "dm o describe", "dm o list-and-describe", "jo dd get", "jo e template",
     "jo p describe", "jo p src describe", "jo s get", "re c describe", "re c event-curl", "re r describe",
     "re r describe-external-action", "re r event-curl", "re r events", "re r execution", "re r list-and-describe",
     "re r s3-tasks", "re r schedules", "re r topics", "rp describe", "runtime describe-asset-schema",
@@ -1436,16 +1444,75 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
   const fieldN = Object.values(DSN.fields).reduce((a, m) => a + Object.keys(m).length, 0);
   check("CP-7 mode: a describe that resolves to `data-designer designs describe` gets the designer doc-mode by default (no --doc-mode, a domain of another name) and documents the design in one pass",
     r.code === 0 && r.json?.docMode === "designer" && r.json?.documented === 1 && r.json?.drilldowns?.budgetExhausted === false &&
-      r.json?.drilldowns?.spawns?.template === 1 && r.json?.drilldowns?.spawns?.task === taskN && r.json?.drilldowns?.spawns?.field === fieldN, r.json ?? r.stderr);
+      r.json?.drilldowns?.spawns?.template === 1 && r.json?.drilldowns?.spawns?.task === taskN && r.json?.drilldowns?.spawns?.field === fieldN &&
+      r.json?.drilldowns?.spawns?.inbound === 1 && r.json?.drilldowns?.thisRun?.inboundOk === 1, r.json ?? r.stderr);
   const docText = existsSync(join(OUT_D, `${DSN.configId}.md`)) ? readFileSync(join(OUT_D, `${DSN.configId}.md`), "utf8") : "";
   check("CP-7 doc: the composite says DESIGN describe in its provenance line, counts every task and field, and carries configId as a metadata bullet",
-    new RegExp(`^> Full describe doc \\(designer doc-mode: design describe \\+ task/field drilldowns — ${taskN}/${taskN} task\\(s\\), ${fieldN}/${fieldN} field\\(s\\) drilled\\)`, "m").test(docText) &&
+    new RegExp(`^> Full describe doc \\(designer doc-mode: design describe \\+ task/field drilldowns — ${taskN}/${taskN} task\\(s\\), ${fieldN}/${fieldN} field\\(s\\) drilled, 2 dependent\\(s\\) as of \\d{4}-\\d\\d-\\d\\dT[^)]*\\)`, "m").test(docText) &&
       docText.includes(`- configId: ${DSN.configId}\n`) && !/INCOMPLETE/.test(docText), docText.split("\n").slice(0, 8));
   const body = kbOf(OUT_D);
   const want = FX.DESIGN_COMPOSITE.data._kb;
   check("CP-7 doc: the composite the real script writes over the corpus levels IS the committed DESIGN_COMPOSITE's (tasks, field work list, task tables, field details) — the fixture tenant-deps and the tracer read is what describe-batch produces",
     !!body?._kb && isDeepStrictEqual(body._kb.tasks, want.tasks) && isDeepStrictEqual(body._kb.fields, want.fields) && isDeepStrictEqual(body._kb.taskDetails, want.taskDetails) && isDeepStrictEqual(body._kb.fieldDetails, want.fieldDetails),
     { tasks: body?._kb?.tasks, fields: body?._kb?.fields });
+  // ── CP-7 e: the dependency check, one call per design ────────────────────
+  {
+    const { capturedAt, ...got } = body?._kb?.inbound ?? {};
+    const { capturedAt: _fixtureClock, ...wantInbound } = want.inbound;
+    check("CP-7 e inbound: the design's dependency check is stored under _kb.inbound exactly as the committed fixture has it (status ok, eligible, each dependent's area, id, name, the fields it reads by displayName then dbName, the output collectionId), stamped with when it answered",
+      isDeepStrictEqual(got, wantInbound) && /^\d{4}-\d\d-\d\dT/.test(capturedAt ?? ""), body?._kb?.inbound);
+  }
+  const inboundRun = (name, env, extra = []) => {
+    const domain = `zz-designs-ib-${name}`;
+    register(domain);
+    const out = join(ROOT, "acme-sbx", domain);
+    const rr = batch(["--domain", domain, "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", CMD, ...extra], env);
+    return { rr, out, domain, kb: kbOf(out)?._kb ?? null, text: existsSync(join(out, `${DSN.configId}.md`)) ? readFileSync(join(out, `${DSN.configId}.md`), "utf8") : "" };
+  };
+  {
+    const ne = inboundRun("noteligible", { FAKE_DD_DEPS: "notEligible" });
+    check("CP-7 e inbound: a design the check calls NOT ELIGIBLE is documented with eligible false and no dependents, and its doc says dependents are UNKNOWN — never \"0 dependent(s)\"",
+      ne.rr.json?.documented === 1 && ne.kb?.inbound?.status === "ok" && ne.kb.inbound.eligible === false && ne.kb.inbound.dependents.length === 0 &&
+        /dependents unknown \(the dependency check is not eligible for this design\)/.test(ne.text) && !/0 dependent\(s\)/.test(ne.text), { inbound: ne.kb?.inbound, line: ne.text.split("\n")[2] });
+    const none = inboundRun("none", { FAKE_DD_DEPS: "none" });
+    check("CP-7 e inbound: a design that was checked and has none says 0 dependent(s) with its date (eligible true) — distinct from the not-eligible wording",
+      none.rr.json?.documented === 1 && none.kb?.inbound?.eligible === true && /, 0 dependent\(s\) as of \d{4}/.test(none.text) && !/dependents unknown/.test(none.text), { inbound: none.kb?.inbound, line: none.text.split("\n")[2] });
+    for (const [name, why] of [["fail", /boom: simulated dependency-check failure/], ["garbage", /dependency check output is not the expected JSON shape/]]) {
+      const f = inboundRun(name, { FAKE_DD_DEPS: name });
+      const entry = JSON.parse(readFileSync(M, "utf8")).inventory[`${f.domain}/${DSN.configId}`];
+      check(`CP-7 e inbound (${name}): a dependency check that ${name === "fail" ? "exits non-zero" : "answers with another shape"} is a RETRYABLE failure — recorded failed with its reason and no answer, the drilldowns still captured, the entry FAILED (doc kept) and counted, never a design documented without its check`,
+        f.rr.json?.documented === 0 && f.rr.json?.failed === 1 && f.kb?.inbound?.status === "failed" && why.test(f.kb.inbound.error ?? "") && f.kb.inbound.eligible === undefined &&
+          Object.values(f.kb.tasks).every((t) => t.status === "ok") && f.rr.json?.drilldowns?.thisRun?.inboundFailed === 1 && entry?.status === "failed" &&
+          /1 of \d+ drilldown\(s\) failed \(retryable\); doc kept/.test(entry.error ?? "") && /dependency check failed \(retried next run\)/.test(f.text) && /INCOMPLETE/.test(f.text),
+        { summary: f.rr.json, inbound: f.kb?.inbound, entry });
+      // …and the next run asks again and completes, re-spending nothing else.
+      const again2 = batch(["--domain", f.domain, "--out-dir", f.out, "--bin", FAKE_DD_CLI, "--command", CMD]);
+      check(`CP-7 e inbound (${name}): the next run retries ONLY the dependency check (one design describe, one check, no task or field call) and the entry documents`,
+        again2.json?.documented === 1 && again2.json?.drilldowns?.spawns?.inbound === 1 && again2.json?.drilldowns?.spawns?.task === 0 && again2.json?.drilldowns?.spawns?.field === 0 && kbOf(f.out)?._kb?.inbound?.status === "ok", again2.json ?? again2.stderr);
+    }
+    // The budget: the check is charged like any spawn and comes first.
+    const cut = inboundRun("budget", {}, ["--spawn-budget", "2"]);
+    check("CP-7 e inbound: the check is charged to the spawn budget and runs FIRST — a budget of 2 spends the design describe and the check, leaves every task pending, marks nothing, and the cut-off doc already carries the dependents",
+      cut.rr.json?.drilldowns?.budgetExhausted === true && cut.rr.json?.drilldowns?.spawns?.inbound === 1 && cut.rr.json?.drilldowns?.spawns?.task === 0 && cut.rr.json?.documented === 0 &&
+        cut.kb?.inbound?.status === "ok" && Object.values(cut.kb.tasks).every((t) => t.status === "pending"), { summary: cut.rr.json, tasks: cut.kb?.tasks });
+    // The catalog decides: without the dependencies command, nothing spawns.
+    const catPath2 = join(ROOT, ".gs-superadmin", "catalog.json");
+    const backup2 = readFileSync(catPath2, "utf8");
+    const cat2 = JSON.parse(backup2);
+    cat2.commands = cat2.commands.filter((c) => c.path !== "data-designer designs dependencies");
+    writeFileSync(catPath2, JSON.stringify(cat2));
+    const nocmd = inboundRun("nocmd", {});
+    cat2.commands.push({ path: "data-designer designs dependencies", shortPath: "dd d dependencies", mutating: true, flags: [{ flag: "--config-id" }], endpoints: [{ method: "POST", path: "/x" }] });
+    writeFileSync(catPath2, JSON.stringify(cat2));
+    const mutating = inboundRun("mutating", {});
+    writeFileSync(catPath2, backup2);
+    check("CP-7 e gate: the dependency check passes the read-only gate on its OWN catalog row before any spawn — a catalog that does not carry the command, or marks it mutating, refuses the run and documents nothing",
+      nocmd.rr.code === 1 && /data-designer designs dependencies.*not in the catalog/.test(nocmd.rr.stderr) && nocmd.text === "" &&
+        mutating.rr.code === 1 && /mutating/i.test(mutating.rr.stderr) && mutating.text === "", { nocmd: nocmd.rr.stderr, mutating: mutating.rr.stderr });
+    // A template owes no check: its composite carries no inbound record.
+    const tplDoc = JSON.parse(readFileSync(join(ROOT, "acme-sbx", "data-designer-corpus", `${FX.DESIGNER_DRILLDOWN.templateId}.md`), "utf8").split("```json")[1].split("```")[0]).data._kb;
+    check("CP-7 e inbound: a design TEMPLATE's composite carries no inbound record and made no dependency call (the check belongs to the designs describe's row alone)", tplDoc.inbound === undefined, Object.keys(tplDoc));
+  }
   check("CP-7 doc: the design's own payload is fenced verbatim — the \"?\" counts stay strings and `_index` stays on every task row (never coerced, never dropped)",
     Array.isArray(body?._tasks) && body._tasks.length === taskN && body._tasks.every((t, i) => t._fieldCount === "?" && t._filterCount === "?" && t._index === i + 1), body?._tasks);
   // The fingerprint is the template describe's, unchanged (bus F-598's ruling

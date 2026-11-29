@@ -196,7 +196,7 @@ import {
   renderDesignerDoc, designerDocProgress, designerDrilldownStats, designerTaskFieldLabels, splitTrailingGroup,
   parseDocJson, normalizeText, writeFileAtomicSync,
   readJsonFile, makeCliHelpers, findWorkspaceCatalog, makeCommandResolver,
-  assertReadOnlyCommand, assertPlainGsAdminCommand, resolveCliArgv, isDescribeRead, isAuthDeath, docPathFor, DESCRIBE_NONE, RECORDED_LANES, DESIGNER_DESCRIBES } from "./doc-lib.mjs";
+  assertReadOnlyCommand, assertPlainGsAdminCommand, resolveCliArgv, isDescribeRead, isAuthDeath, docPathFor, DESCRIBE_NONE, RECORDED_LANES, DESIGNER_DESCRIBES, designInboundFromPayload } from "./doc-lib.mjs";
 // R18's link classification, the one home: the template doc's link-tracking
 // reading (R19, TPL-1) leaves system links out with it; doc-lib takes it as an
 // argument because it imports nothing local.
@@ -429,6 +429,35 @@ if (docMode === "designer") {
         `pin: re-derive it from the routed handler (MAINTAINERS.md "Designer drilldown grammar") before documenting data designers.`
     );
 }
+// A Data Design's dependency check (CP-7 e, the owner's ruling 2026-11-28:
+// ingest per design): the designer table names the sibling read for this
+// command, and it is a DIFFERENT catalog command — so it passes the same
+// read-only gate on its own resolution before any spawn (admitted by doc-lib's
+// READ_VERB_EXACT, where its rationale lives), and its id flag is verified
+// against the catalog like the drilldown flags. A catalog that cannot resolve
+// it refuses here, loudly — never a design documented with the check silently
+// left out.
+/** @type {((id: string) => string[]) | null} */
+let inboundArgv = null;
+if (docMode === "designer" && designerDescribe && "inbound" in designerDescribe) {
+  const ib = designerDescribe.inbound;
+  const pathTokens = ib.path.split(" ");
+  const res = makeCommandResolver(catalog).resolveTokens(["--json", ...pathTokens, ib.idFlag, "{id}"]);
+  assertReadOnlyCommand({
+    matched: res.cmd, rest: res.rest, hooksDir: join(here, "..", "hooks"), fail, printable,
+    isRead: isDescribeRead,
+    shapeNoun: "a describe-shaped read",
+    runsNoun: "read-only describes",
+  });
+  const declaredIb = new Set((Array.isArray(res.cmd?.flags) ? res.cmd.flags : []).map((f) => String(f?.flag ?? "").split(/\s+/)[0]));
+  if (res.cmd?.path !== ib.path || !declaredIb.has(ib.idFlag))
+    fail(
+      `designer doc-mode reads a design's dependents through "${ib.path} ${ib.idFlag} <id>", and the catalog ` +
+        `${res.cmd?.path !== ib.path ? `resolves that to ${res.cmd?.path ?? "nothing"}` : `declares [${[...declaredIb].join(", ")}] for it`} — ` +
+        `the command changed at this CLI pin: re-derive it (MAINTAINERS.md "Designer drilldown grammar") before documenting Data Designs.`
+    );
+  inboundArgv = (id) => ["--json", ...pathTokens, ib.idFlag, id];
+}
 
 // ── Resolve how to run the CLI (no shell — argv is passed verbatim) ─────────
 // The resolution rule (JS-entry via npm root -g; shim refusals F-119/F-150;
@@ -545,8 +574,8 @@ let lastProgress = null; // final tick's snapshot doubles as the summary value �
 let budgetLeft = spawnBudget;
 let budgetExhausted = false;
 const drill = {
-  spawns: { template: 0, task: 0, field: 0 },
-  thisRun: { tasksOk: 0, tasksFailed: 0, fieldsOk: 0, fieldsFailed: 0, fieldsUnresolvable: 0, fieldsSkippedUnresolvable: 0 },
+  spawns: { template: 0, task: 0, field: 0, inbound: 0 }, // inbound: a Data Design's dependency check, one per design
+  thisRun: { tasksOk: 0, tasksFailed: 0, fieldsOk: 0, fieldsFailed: 0, fieldsUnresolvable: 0, fieldsSkippedUnresolvable: 0, inboundOk: 0, inboundFailed: 0 },
   resumedEntries: 0,
   entries: { documented: 0, failed: 0, cutOff: 0 },
 };
@@ -663,6 +692,9 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
     ? prior.kb
     : { version: 1, templateFingerprint: fp, capturedAt: new Date().toISOString(), flags: { ...DESIGNER_FLAGS }, tasks: {}, fields: {}, taskDetails: {}, fieldDetails: {} };
   for (const tid of taskIds) if (!kb.tasks[tid]) kb.tasks[tid] = { status: "pending" };
+  // A design owes its dependency check: pending until it answered, so a doc
+  // cut off before the call says so and the entry is not complete without it.
+  if (inboundArgv && !kb.inbound) kb.inbound = { status: "pending" };
   const target = resolve(outDir, `${base}.md`);
   const write = () =>
     writeFileAtomicSync(
@@ -688,7 +720,28 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
     return value === null ? { value: null, why: `${level} output is not the expected JSON shape`, notFound: false } : { value, why: null, notFound: false };
   };
   let stopped = false;
+  // The dependency check first: one call, and every budget-cut doc then
+  // already carries it. Any failure but the token's death is RETRYABLE (the
+  // frozen split: only the CLI's not-found sentence for a field is permanent)
+  // — the record says failed, the entry stays failed, the next run asks again.
+  // The answer is stamped with WHEN it was given: it is live state.
+  if (inboundArgv && kb.inbound && kb.inbound.status !== "ok") {
+    if (budgetLeft <= 0) stopped = true;
+    else {
+      budgetLeft--; drill.spawns.inbound++;
+      const r = spawnCli(inboundArgv(String(entry.id)));
+      if (!r.ok && isAuthDeath(r)) { authDead = printable(r.why, 200); stopped = true; }
+      else {
+        let rec = null;
+        if (r.ok) { try { rec = designInboundFromPayload(JSON.parse(r.stdout)); } catch { /* non-JSON: a failed capture, below */ } }
+        if (rec) { kb.inbound = { status: "ok", capturedAt: new Date().toISOString(), ...rec }; drill.thisRun.inboundOk++; }
+        else { kb.inbound = { status: "failed", error: r.ok ? "dependency check output is not the expected JSON shape" : printable(r.why, 200) }; drill.thisRun.inboundFailed++; }
+        write();
+      }
+    }
+  }
   for (const tid of taskIds) {
+    if (stopped) break;
     if (kb.tasks[tid].status !== "ok") {
       if (budgetLeft <= 0) { stopped = true; break; }
       const r = drillSpawn("task", [DESIGNER_FLAGS.task, tid], (d) => (isRecord(d) ? d : null));
@@ -762,9 +815,10 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
   if (authDead !== null) return { outcome: "auth", error: authDead, stats: s };
   if (stopped) return { outcome: "budget", stats: s };
   if (s.complete) return { outcome: "documented", stats: s };
-  const n = s.tasksFailed + s.fieldsFailed;
+  // The dependency check counts as one more drilldown where a design owes one.
+  const n = s.tasksFailed + s.fieldsFailed + (s.inbound === "failed" ? 1 : 0);
   // ASCII only: the mark's error text is clamped to printable characters.
-  return { outcome: "failed", stats: s, error: `${n} of ${s.tasksTotal + s.fieldsTotal} drilldown(s) failed (retryable); doc kept, re-run to retry` };
+  return { outcome: "failed", stats: s, error: `${n} of ${s.tasksTotal + s.fieldsTotal + (s.inbound === "none" ? 0 : 1)} drilldown(s) failed (retryable); doc kept, re-run to retry` };
 }
 
 for (const entry of batch.entries) {
@@ -844,7 +898,7 @@ for (const entry of batch.entries) {
   if (
     ifChanged && fp && typeof entry.fingerprint === "string" && entry.fingerprint.toLowerCase() === fp &&
     typeof entry.doc_path === "string" && existsSync(resolve(entry.doc_path)) &&
-    (docMode !== "designer" || (prior !== null && prior.complete && prior.kb.templateFingerprint === fp))
+    (docMode !== "designer" || (prior !== null && prior.complete && prior.kb.templateFingerprint === fp && (!inboundArgv || prior.inbound === "ok")))
   ) {
     // Unchanged content (only volatile modified/updated fields moved): skip
     // the doc write; mark documented with NO --depth and NO --doc-path (mark

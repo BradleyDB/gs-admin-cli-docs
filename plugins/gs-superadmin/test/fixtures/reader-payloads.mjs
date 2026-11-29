@@ -956,6 +956,40 @@ export const DESIGN_DRILLDOWN = {
     },
   },
 };
+// ── dd d dependencies (CLI 1.0.14 and later; CP-7 e) — the design's dependency
+// check, the three outcomes captured live on a sandbox 2026-11-28 (20 designs;
+// dev/VALIDATION.md, CP-5 arm e), values fictional. The handler returns the
+// record under `data` AND spread at the root; a raw `references` row carries
+// the dependent's type, id and name, the columns it reads (a column may lack
+// displayName), the design's output `collectionId`, null created/modified
+// fields, and `properties` on report rows only.
+const depsPayload = (eligible, references, message) => {
+  const flat = references.map((r) => ({ area: r.entityType, assetName: r.entityName, fields: (r.columnReferences ?? []).map((c) => c.displayName || c.name || c.dbName).join(", "), entityId: r.entityId }));
+  const rec = { configId: "dsn-1", eligible, notMaterializedOrIneligible: !eligible, references, _flatDependencies: flat, dependencyCount: flat.length, areaCount: new Set(flat.map((f) => f.area)).size, _summaryMessage: message };
+  return { result: true, data: rec, ...rec };
+};
+const depRef = (entityType, entityId, entityName, columnReferences, extra = {}) => ({
+  createdDate: null, collectionId: "c0ffee00-0000-4000-8000-00000000d5a1", entityType, entityId, entityName, columnReferences, ...extra,
+  createdBy: null, createdByName: null, modifiedBy: null, modifiedByName: null,
+});
+export const DESIGN_DEPS = {
+  withDependents: depsPayload(true, [
+    depRef("RULE", "rule-usage-1", "Acme Usage Health", [{ dbName: "GSID", displayName: "GSID" }, { dbName: "LAST_VISIT" }]),
+    depRef("REPORT", "rep-usage-1", "Acme Days Since Last Visit", [{ dbName: "Name", displayName: "Name" }], { properties: {} }),
+  ], "This dataspace has dependencies and is used in the product areas below. Deleting it might break things elsewhere. (2 dependencies across 2 areas)"),
+  none: depsPayload(true, [], "No Dependencies Found — deleting this dataspace won't affect any other areas."),
+  notEligible: depsPayload(false, [], "Not eligible for dependency check (design may not be materialized). Dependency status is unknown via this API."),
+};
+// What designInboundFromPayload makes of the first one (capturedAt is the
+// writer's clock, added by describe-batch).
+export const DESIGN_INBOUND = {
+  eligible: true,
+  dependents: [
+    { area: "RULE", id: "rule-usage-1", name: "Acme Usage Health", fields: ["GSID", "LAST_VISIT"], collectionId: "c0ffee00-0000-4000-8000-00000000d5a1" },
+    { area: "REPORT", id: "rep-usage-1", name: "Acme Days Since Last Visit", fields: ["Name"], collectionId: "c0ffee00-0000-4000-8000-00000000d5a1" },
+  ],
+};
+
 // The composite describe-batch writes for that design (its `_kb` built the way
 // the script builds it: every task ok, every derived label ok) — the KB doc
 // body tenant-deps reads. Hand-assembled from the levels above so the reader
@@ -977,6 +1011,7 @@ export const DESIGN_COMPOSITE = {
       },
       taskDetails: Object.fromEntries(Object.entries(DESIGN_DRILLDOWN.tasks).map(([t, lvl]) => [t, dsnTables(lvl)])),
       fieldDetails: Object.fromEntries(Object.entries(DESIGN_DRILLDOWN.fields).map(([t, m]) => [t, Object.fromEntries(Object.entries(m).map(([f, lvl]) => [f, lvl.data._taskFieldDetail]))])),
+      inbound: { status: "ok", capturedAt: "2026-11-28T00:00:00.000Z", ...DESIGN_INBOUND },
     },
   },
 };

@@ -1954,6 +1954,50 @@ check("e2e: blank term → exit 1", emptyTerm.status === 1, emptyTerm.stderr?.sl
       z.md.includes("Data designs: ALL 1 parsed doc(s) yielded ZERO usage rows before any term matching"),
     { counts: z.s?.counts, line: z.md.match(/.*yielded ZERO usage rows.*/)?.[0]?.slice(0, 200) }
   );
+  // ── CP-7 e: "Read by" — each matching design's stored dependency check ────
+  check(
+    "CP-7 e read-by: a matching design whose check lists dependents gets a `Read by` section — one row per dependent with its area, name and id, the fields it reads, and WHEN the tenant answered — plus its CSV and counts",
+    a.md.includes("## Read by — dependents of the 1 matching Data design(s)") &&
+      /\| Acme Usage Rollup \(dsn-1\) \| 2026-11-28T00:00:00\.000Z \| RULE \| Acme Usage Health \(rule-usage-1\) \| GSID, LAST_VISIT \|/.test(a.md) &&
+      /\| Acme Usage Rollup \(dsn-1\) \| 2026-11-28T00:00:00\.000Z \| REPORT \| Acme Days Since Last Visit \(rep-usage-1\) \| Name \|/.test(a.md) &&
+      a.s?.counts?.designsInboundListed === 1 && a.s?.counts?.designDependents === 2 && a.s?.counts?.designsInboundUnknown === 0 &&
+      readFileSync(join(a.rep, "tenant-deps-data-design-dependents.csv"), "utf8").includes("dsn-1,Acme Usage Rollup,listed,2026-11-28T00:00:00.000Z,RULE,rule-usage-1,Acme Usage Health"),
+    a.md.split("\n").filter((l) => /Read by|rule-usage-1|rep-usage-1/.test(l))
+  );
+  check(
+    "CP-7 e read-by: with every matching design answered, the staleness caveat is stated and the not-proven-absent one is NOT (nothing is unknown)",
+    /Data designs — read by: each design's dependents are the tenant's answer at that design's `checked` time/.test(a.md) && !a.md.includes("what reads the design's output is NOT proven absent"),
+    a.md.split("\n").filter((l) => /read by/.test(l)).map((l) => l.slice(0, 160))
+  );
+  // The other three states, one design each, in one KB.
+  const KB10 = join(WS, "acme-dsn-states");
+  const withInbound = (id, name, inbound) => {
+    const { inbound: _drop, ...kbRest } = DESIGN_COMPOSITE.data._kb;
+    return { result: true, data: { ...DESIGN_COMPOSITE.data, configId: id, name, _kb: inbound === undefined ? kbRest : { ...kbRest, inbound } } };
+  };
+  doc7(KB10, "zz-dataspaces", "dsn-ne", "Acme Not Eligible", withInbound("dsn-ne", "Acme Not Eligible", { status: "ok", capturedAt: "2026-11-28T01:00:00.000Z", eligible: false, dependents: [] }));
+  doc7(KB10, "zz-dataspaces", "dsn-none", "Acme Checked None", withInbound("dsn-none", "Acme Checked None", { status: "ok", capturedAt: "2026-11-28T02:00:00.000Z", eligible: true, dependents: [] }));
+  doc7(KB10, "zz-dataspaces", "dsn-fail", "Acme Check Failed", withInbound("dsn-fail", "Acme Check Failed", { status: "failed", error: "exit 1: boom" }));
+  doc7(KB10, "zz-dataspaces", "dsn-old", "Acme No Check", withInbound("dsn-old", "Acme No Check", undefined));
+  manifest7(KB10, "acme-dsn-states", { "zz-dataspaces": stamp("gs-admin --json dd d list") });
+  const st = run7(KB10, "states", "--object", "company");
+  const stLine = (name) => st.md.split("\n").find((l) => l.startsWith(`| ${name} (`) && !/source object|join|show field|filter/.test(l)) ?? "";
+  check(
+    "CP-7 e read-by: the four states are four different sentences — not eligible reads UNKNOWN (never none), checked-with-none reads `none found by the check` with its date, a failed check and a doc with no check read NOT CAPTURED with the reason and the remedy",
+    st.r.status === 0 && st.s?.counts?.designsMatched === 4 &&
+      /\| 2026-11-28T01:00:00\.000Z \| — \| UNKNOWN — the dependency check is not eligible for this design \(it may not be materialized\) \|/.test(stLine("Acme Not Eligible")) &&
+      /\| 2026-11-28T02:00:00\.000Z \| — \| none found by the check \|/.test(stLine("Acme Checked None")) &&
+      /\| — \| — \| NOT CAPTURED — the check failed: exit 1: boom; re-document the design \|/.test(stLine("Acme Check Failed")) &&
+      /\| — \| — \| NOT CAPTURED — no dependency check on file; re-document the design \|/.test(stLine("Acme No Check")),
+    ["Acme Not Eligible", "Acme Checked None", "Acme Check Failed", "Acme No Check"].map(stLine)
+  );
+  check(
+    "CP-7 e read-by: the counts and the caveat say how many matching designs the tenant did NOT answer for (1 unknown + 2 not captured of 4) and that their dependents are not proven absent; the CSV carries the state per row",
+    st.s?.counts?.designsInboundListed === 0 && st.s?.counts?.designsInboundNone === 1 && st.s?.counts?.designsInboundUnknown === 1 && st.s?.counts?.designsInboundNotCaptured === 2 &&
+      st.md.includes("Data designs — read by: of 4 matching design(s), 0 list dependents and 1 were checked with none; 1 are UNKNOWN") && /2 have no check on file \(re-document them\) — for those 3, what reads the design's output is NOT proven absent\./.test(st.md) &&
+      ["dsn-ne,Acme Not Eligible,unknown,", "dsn-none,Acme Checked None,none,", "dsn-fail,Acme Check Failed,not-captured,", "dsn-old,Acme No Check,not-captured,"].every((frag) => readFileSync(join(st.rep, "tenant-deps-data-design-dependents.csv"), "utf8").includes(frag)),
+    { counts: st.s?.counts, caveat: st.md.match(/Data designs — read by: of.*/)?.[0]?.slice(0, 300) }
+  );
   // A design doc WITHOUT its drilldowns (a raw-mode doc, or one indexed before
   // this version): every task row's counts are the string "?", never a number.
   // Its extract rows must still be flagged as carrying no field names.

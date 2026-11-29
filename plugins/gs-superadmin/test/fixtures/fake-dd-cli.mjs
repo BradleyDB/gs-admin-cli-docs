@@ -10,7 +10,7 @@
 // `dd t describe` label. Nothing here parses a label string. Anything else
 // (an unknown template, a field the fixture lacks) fails the way the CLI does.
 import { readFileSync } from "node:fs";
-import { DESIGNER_DRILLDOWN, DESIGN_DRILLDOWN } from "./reader-payloads.mjs";
+import { DESIGNER_DRILLDOWN, DESIGN_DRILLDOWN, DESIGN_DEPS } from "./reader-payloads.mjs";
 
 // FAKE_DD_OVERRIDE (the tracer's deletion probes): a JSON file holding a
 // variant of DESIGNER_DRILLDOWN with one path removed — printed instead of
@@ -34,17 +34,29 @@ const at = (f) => { const i = a.indexOf(f); return i > -1 ? a[i + 1] : undefined
 const finish = (s) => { process.stdout.write(s + "\n", () => process.exit(0)); };
 const fail = (msg) => { process.stderr.write(msg + "\n"); process.exit(1); };
 
-if (!(a.includes("dd") && a.includes("describe"))) fail("fake-dd-cli: only dd t describe and dd d describe are faked");
-const task = at("--task-id");
-const field = at("--field");
-if (isDesign ? at("--config-id") !== DD.configId : at("--template-id") !== DD.templateId) fail(isDesign ? "No design found" : "No template found");
-if (!task) finish(JSON.stringify(DD.template));
-else if (!field) {
-  const t = DD.tasks[task];
-  if (!t) fail("boom: simulated drilldown failure");
-  finish(JSON.stringify(t));
+// `--json data-designer designs dependencies --config-id <id>` (CP-7 e): the
+// design's dependency check. FAKE_DD_DEPS picks the outcome — a key of
+// DESIGN_DEPS (default withDependents), `fail` for a transport-style failure,
+// or `garbage` for output that is not the payload.
+if (a.includes("dependencies")) {
+  const which = process.env.FAKE_DD_DEPS ?? "withDependents";
+  if (at("--config-id") !== DESIGN_DRILLDOWN.configId) fail("No design found");
+  if (which === "fail") fail("boom: simulated dependency-check failure");
+  if (which === "garbage") finish(JSON.stringify({ result: true, data: { unexpected: true } }));
+  else finish(JSON.stringify(DESIGN_DEPS[which]));
 } else {
-  const rows = (DD.fields[task] ?? {})[field];
-  if (!rows) fail(REFUSAL.replace("{task}", () => task).replace("{field}", () => field));
-  finish(JSON.stringify(rows));
+  if (!(a.includes("dd") && a.includes("describe"))) fail("fake-dd-cli: only dd t describe, dd d describe and dd d dependencies are faked");
+  const task = at("--task-id");
+  const field = at("--field");
+  if (isDesign ? at("--config-id") !== DD.configId : at("--template-id") !== DD.templateId) fail(isDesign ? "No design found" : "No template found");
+  if (!task) finish(JSON.stringify(DD.template));
+  else if (!field) {
+    const t = DD.tasks[task];
+    if (!t) fail("boom: simulated drilldown failure");
+    finish(JSON.stringify(t));
+  } else {
+    const rows = (DD.fields[task] ?? {})[field];
+    if (!rows) fail(REFUSAL.replace("{task}", () => task).replace("{field}", () => field));
+    finish(JSON.stringify(rows));
+  }
 }
