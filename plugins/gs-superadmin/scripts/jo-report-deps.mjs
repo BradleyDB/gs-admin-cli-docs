@@ -93,7 +93,10 @@
 //   from the index (docPaths are recorded slug-relative, so index.slug
 //   resolved against the CWD is the KB dir when it exists — the same
 //   assumption kbDocDisplayPath already makes). The external-connection hop
-//   is OUT OF REACH and the report says so: DD designs have no CLI describe,
+//   is OUT OF REACH and the report says so: a dataset cannot be traced to the
+//   design that produces it (CLI 1.0.12 and earlier have no design describe;
+//   on 1.0.14 and later `dd d describe` exists but its header names no output
+//   object — measured on a sandbox, 2026-11-27 — so the link is still absent),
 //   dataset columns carry no lookup provenance, and the feeding system is
 //   NEVER inferred from payload text (payloads mention connector names in
 //   unrelated UI metadata — a known red herring). The index stays a faithful
@@ -2240,7 +2243,8 @@ function buildCaveats(index, opts, result, provenance) {
     ];
     if (kinds.has("data-designer"))
       parts.push(
-        `A Data Designer *design* has no describe surface (only its produced dataset does) and dataset columns carry ` +
+        `A dataset cannot be traced to the Data Designer *design* that produces it (CLI 1.0.12 and earlier cannot describe a design; ` +
+          `on CLI 1.0.14 and later a design's describe does not name its output object) and dataset columns carry ` +
           `no lookup provenance, so which external system feeds a Data Designer is stated only when the DD's own ` +
           `name/label/description says it, and is never inferred from payload text (payloads mention connector names ` +
           `in unrelated UI metadata).`

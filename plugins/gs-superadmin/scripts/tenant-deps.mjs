@@ -2029,9 +2029,9 @@ export async function run(argv) {
   // tenant actually answered for. Unknown and not-captured are NOT "none".
   if (inboundTally.unknown + inboundTally["not-captured"] > 0)
     caveats.push(
-      `Data designs — read by: of ${inboundTally.designs} matching design(s), ${inboundTally.listed} list dependents and ${inboundTally.none} were checked with none; ` +
-        `${inboundTally.unknown} are UNKNOWN (Gainsight's dependency check is not eligible for a design that is not materialized) and ` +
-        `${inboundTally["not-captured"]} have no check on file (re-document them) — for those ${inboundTally.unknown + inboundTally["not-captured"]}, what reads the design's output is NOT proven absent.`
+      `Data designs — read by: of ${inboundTally.designs} matching design(s): dependents listed for ${inboundTally.listed}; checked with none for ${inboundTally.none}; ` +
+        `UNKNOWN for ${inboundTally.unknown} (Gainsight's dependency check is not eligible for a design that is not materialized); ` +
+        `no check on file for ${inboundTally["not-captured"]} (re-document to capture it) — for the ${inboundTally.unknown + inboundTally["not-captured"]} not answered, what reads the design's output is NOT proven absent.`
     );
   if (inboundTally.designs > 0)
     caveats.push(

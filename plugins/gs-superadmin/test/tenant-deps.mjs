@@ -1900,7 +1900,9 @@ check("e2e: blank term → exit 1", emptyTerm.status === 1, emptyTerm.stderr?.sl
   };
   const stamp = (listCommand) => ({ at: "2026-11-28T00:00:00.000Z", idField: "configId", itemsPath: null, describeCommand: "gs-admin --json dd d describe --config-id {id}", listCommand });
   const manifest7 = (kb, slug, domains) => writeFileSync(join(kb, "_manifest.json"), JSON.stringify({ slug, baseUrl: "https://acme--dsn.gainsightcloud.com", inventory: {}, domains_indexed: domains }));
-  doc7(KB7, "zz-dataspaces", "dsn-1", "Acme Usage Rollup", DESIGN_COMPOSITE);
+  // The doc's file name and `id` bullet deliberately differ from the design's
+  // configId: the asset id must come from the PAYLOAD's root id key.
+  doc7(KB7, "zz-dataspaces", "zz-file-7", "Acme Usage Rollup", DESIGN_COMPOSITE);
   // the decoy: the default folder name, never recorded — a different design
   doc7(KB7, "data-designer-designs", "dsn-decoy", "Acme Decoy", { result: true, data: { ...DESIGN_COMPOSITE.data, configId: "dsn-decoy", name: "Acme Decoy" } });
   manifest7(KB7, "acme-dsn", { "zz-dataspaces": stamp("gs-admin --json dd d list --limit 200 --page 1") });
@@ -1994,7 +1996,7 @@ check("e2e: blank term → exit 1", emptyTerm.status === 1, emptyTerm.stderr?.sl
   check(
     "CP-7 e read-by: the counts and the caveat say how many matching designs the tenant did NOT answer for (1 unknown + 2 not captured of 4) and that their dependents are not proven absent; the CSV carries the state per row",
     st.s?.counts?.designsInboundListed === 0 && st.s?.counts?.designsInboundNone === 1 && st.s?.counts?.designsInboundUnknown === 1 && st.s?.counts?.designsInboundNotCaptured === 2 &&
-      st.md.includes("Data designs — read by: of 4 matching design(s), 0 list dependents and 1 were checked with none; 1 are UNKNOWN") && /2 have no check on file \(re-document them\) — for those 3, what reads the design's output is NOT proven absent\./.test(st.md) &&
+      st.md.includes("Data designs — read by: of 4 matching design(s): dependents listed for 0; checked with none for 1; UNKNOWN for 1 (") && /no check on file for 2 \(re-document to capture it\) — for the 3 not answered, what reads the design's output is NOT proven absent\./.test(st.md) &&
       ["dsn-ne,Acme Not Eligible,unknown,", "dsn-none,Acme Checked None,none,", "dsn-fail,Acme Check Failed,not-captured,", "dsn-old,Acme No Check,not-captured,"].every((frag) => readFileSync(join(st.rep, "tenant-deps-data-design-dependents.csv"), "utf8").includes(frag)),
     { counts: st.s?.counts, caveat: st.md.match(/Data designs — read by: of.*/)?.[0]?.slice(0, 300) }
   );

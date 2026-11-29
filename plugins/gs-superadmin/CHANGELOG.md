@@ -5,6 +5,48 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.60.0 — 2026-11-28
+
+Data Designs become a documented KB domain (gs-fortress audit-1.0.14, CP-7). Needs CLI
+1.0.14 or later; on 1.0.12 and earlier nothing changes, because that CLI cannot list or
+describe a design.
+
+- **Designs are documented with field names.** When setup has indexed the designs list
+  (`dd d list`, the domain the candidate gate proposes as `data-designer-designs`), the
+  documenting run now reads each design at three levels — the design, each task, each
+  field — the way it already reads design templates, and writes one doc per design that
+  names fields by system name. The mode is chosen from the recorded describe command,
+  whatever the domain is called.
+- **deps-report lists designs.** A search for an object, field or connection now has a
+  "Data designs" section beside "Data designers" (design templates): which designs read
+  the object, which fields, through which connection. The report finds the domain from
+  the manifest's recorded list command, never from the folder's name.
+- **And what reads each matching design.** Each design's doc stores Gainsight's own
+  dependency check for it (`dd d dependencies`, one more call per design), and
+  deps-report prints it as "Read by": the rules and reports that read the design's
+  output, the fields each reads, and the date the tenant answered. The check does not
+  run for a design that is not materialized; the report says **unknown** for those,
+  never "none" (on the sandbox it was measured on, 13 of 20 designs). The stored answer
+  is as old as the design's doc: a report built on a design afterwards appears once the
+  design is re-documented.
+- **What your first run after updating does.** A workspace that indexed the designs list
+  under 0.58.1 or 0.59.0 holds summary docs for it; the next documenting run
+  re-documents each design once, at 2 + tasks + fields calls per design (about 2.5 to 3
+  seconds a call, measured). Design template docs are not touched by this version.
+  Workspaces that never indexed the list see it as an undecided candidate at setup, as
+  before.
+- **A design doc without its field detail no longer reads as "no field usage".** A
+  design's task rows show their counts as "?", and deps-report used to flag a row as
+  carrying no field names only when a count was a number. It now flags both.
+- **The object dependency check's Data Designer entries are matched against designs
+  too.** With `--live-deps`, a Data Designer dependent used to be looked up among design
+  templates only; most of them are designs (90 of 102 on one sandbox).
+- **deprecate** resolves a design by name and reads its dependents on CLI 1.0.14 and
+  later, and still asks for the schedule; on 1.0.12 and earlier it asks for everything,
+  as before. The email-report caveat about tracing a dataset to its design now says what
+  each CLI version can and cannot read.
+- The helper scripts accept `dd d dependencies` as a read (it sends a query, no write).
+
 ## 0.59.0 — 2026-11-27
 
 CLI pin 1.0.12 → 1.0.14 (gs-fortress audit-1.0.14, CP-1 and CP-6). There is no 1.0.13 to

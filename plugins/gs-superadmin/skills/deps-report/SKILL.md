@@ -16,7 +16,11 @@ filter conditions, write targets, action-mapping connections, External Action
 callouts), Journey programs
 (participant-source mappings/conditions — the email-report parsers), Reports (source
 object + connection, show/group/order fields, where/having filters), Connector jobs
-(connection, target object, per-field mappings), Data designers + journey datasets, and
+(connection, target object, per-field mappings), Data designers (design templates) +
+journey datasets, Data designs (CLI 1.0.14 and later, where setup indexed the designs
+list — the objects, fields and connections each design's tasks read, plus a "Read by"
+section: the rules and reports that read each MATCHING design's output, from the
+dependency check stored in its doc), and
 Scorecards (measures set by matching rules' scoring actions).
 
 ## Ground rules (restated from the build plan — non-negotiable)
@@ -152,7 +156,13 @@ node .gs-superadmin/plugin/scripts/tenant-deps.mjs --kb <slug> --terms-file .gs-
   finished report and carry the trust-relevant ones into step 5. If the freshness line
   shows stale capture dates, recommend `/gs-superadmin:refresh` (or a deep crawl of the
   stale domains) and offer to re-run after.
-- Data designers match `--field` terms by system name only where their KB doc carries
+- "Read by" (Data designs) has four states and they are never merged when you relay
+  them: dependents **listed**; checked, **none found**; **UNKNOWN** — Gainsight's check
+  does not run for a design that is not materialized; **NOT CAPTURED** — no check in the
+  doc (re-document the design). Only the first two are answers. Every row carries the
+  date the tenant answered; the report does not refresh it — say that date when a
+  decision rests on the list.
+- Data designers and Data designs match `--field` terms by system name only where their KB doc carries
   the per-field drilldown (setup's designer doc-mode; `references/document-domain-notes.md`
   in the setup skill is the canon). A "carry no system field name" caveat breaks the
   blind rows down by reason — summary-only doc (re-run setup on the domain to upgrade),

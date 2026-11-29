@@ -106,6 +106,31 @@ At 1.0.14 the route gains two shared files, which the Data Designs describe
 The bodies of the five functions named above are unchanged from 1.0.12; what
 `buildFieldDetail` resolves did change, through `findField` (item 3).
 
+**Data Designs (CLI 1.0.14 and later).** `dd d describe --config-id <id>` is the same
+three levels through the same functions (`designs/describe/index.js` calls
+`loadDataPrepTasks`, `buildTaskOverviewRows`, `attachTaskDrilldown`), so items 1 to 3
+below hold for it with `configId` where a template has `templateId`. Which describe
+commands the mode serves is one table, `DESIGNER_DESCRIBES` in doc-lib; re-read both
+handlers at each adoption and keep the table to the commands that still share the
+functions. Measured on a sandbox (2026-11-28, four designs through the batch script):
+the header's `modifiedByName` / `modifiedDateStr` arrive empty; every task row carries
+`_fieldCount` and `_filterCount` as the string `"?"` (tenant-deps reads the two keys
+by type only — a number or `"?"` marks a row whose field names are unknown) and
+`_index`; the fingerprint hashes all three as it does a template's, on purpose (a
+count that later becomes a number re-documents each design once — the safe direction).
+The mode also makes ONE call of a different command per design, the row's `inbound`:
+`dd d dependencies --config-id <id>` (`common/design-dependencies.js`: a GET of the
+dependency-area list, then a POST of the design id with five areas at a time; no
+static area list, so the command fails when the first request does). The script
+resolves that command in the catalog and passes it through the read-only gate before
+any spawn; `designInboundFromPayload` in doc-lib is the one reader of its payload
+(`data.eligible`, `data.references[]`), and anything it does not recognise is a failed,
+retryable capture. Re-derive at each adoption: the payload keys, the meaning of
+`eligible: false` ("not materialized": unknown, never none — 13 of 20 designs on that
+sandbox), and that the POST is still a query. The package's comments say the command
+copies a Check Dependencies dialog on the Data Designer list; no such item was found
+on that sandbox, so no shipped text sends a user to it.
+
 1. **Template** `--template-id <id>`: `{result, data}`; `data` = the header scalars +
    `_taskCount` + `_tasks[]` (summary rows: `taskId taskName taskType _object _connType
    _parents _fieldCount _filterCount _groupByCount`; on 1.0.14 and later each row also

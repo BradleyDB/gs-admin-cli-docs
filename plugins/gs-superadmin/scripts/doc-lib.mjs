@@ -1847,7 +1847,7 @@ export const RECORDED_LANES = Object.freeze({
 // body from the same functions (common/describe-data-prep.js loadDataPrepTasks
 // + attachTaskDrilldown, task-detail.js buildTaskOverviewRows); only the
 // parent id differs. Measured live on a sandbox, 2026-11-27 and 2026-11-28
-// (dev/VALIDATION.md, CP-5 arm (d) and the CP-7 first light).
+// (MAINTAINERS.md, "Designer drilldown grammar", Data Designs).
 export const DESIGNER_DESCRIBES = Object.freeze({
   "data-designer templates describe": Object.freeze({ idKey: "templateId", noun: "template" }),
   // `inbound` (the owner's ruling, 2026-11-28, CP-7 e: ingest per design): the
@@ -1865,7 +1865,7 @@ export const DESIGNER_DESCRIBES = Object.freeze({
  * capture, said so). Read from the installed package
  * (handlers/data-preparation/common/design-dependencies.js
  * summarizeDesignDependencies) and measured on a sandbox 2026-11-28
- * (dev/VALIDATION.md, CP-5 arm e): `data.eligible` is the CLI's fold of the
+ * (MAINTAINERS.md, "Designer drilldown grammar"): `data.eligible` is the CLI's fold of the
  * server's per-chunk flag — FALSE means the check could not run for this
  * design ("may not be materialized"), which is UNKNOWN, never "none";
  * `data.references[]` are the server's rows, each naming the dependent

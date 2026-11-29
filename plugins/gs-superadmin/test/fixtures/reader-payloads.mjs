@@ -894,7 +894,7 @@ export const DESIGNER_DRILLDOWN = {
 
 // ── dd d describe (CLI 1.0.14 and later; CP-7) — a Data DESIGN's three levels,
 // the shape captured live on a sandbox 2026-11-28 through the real
-// describe-batch designer doc-mode (dev/VALIDATION.md, CP-7 first light); every
+// describe-batch designer doc-mode (MAINTAINERS.md, Data Designs); every
 // value here fictional, acme. What differs from a template's levels, and is
 // kept on purpose: the root id key is `configId`; `modifiedByName` and
 // `modifiedDateStr` arrive as empty strings; every `_tasks[]` row carries
@@ -958,7 +958,7 @@ export const DESIGN_DRILLDOWN = {
 };
 // ── dd d dependencies (CLI 1.0.14 and later; CP-7 e) — the design's dependency
 // check, the three outcomes captured live on a sandbox 2026-11-28 (20 designs;
-// dev/VALIDATION.md, CP-5 arm e), values fictional. The handler returns the
+// MAINTAINERS.md, Data Designs), values fictional. The handler returns the
 // record under `data` AND spread at the root; a raw `references` row carries
 // the dependent's type, id and name, the columns it reads (a column may lack
 // displayName), the design's output `collectionId`, null created/modified

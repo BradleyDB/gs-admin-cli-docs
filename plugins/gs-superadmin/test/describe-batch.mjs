@@ -1477,7 +1477,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     const none = inboundRun("none", { FAKE_DD_DEPS: "none" });
     check("CP-7 e inbound: a design that was checked and has none says 0 dependent(s) with its date (eligible true) — distinct from the not-eligible wording",
       none.rr.json?.documented === 1 && none.kb?.inbound?.eligible === true && /, 0 dependent\(s\) as of \d{4}/.test(none.text) && !/dependents unknown/.test(none.text), { inbound: none.kb?.inbound, line: none.text.split("\n")[2] });
-    for (const [name, why] of [["fail", /boom: simulated dependency-check failure/], ["garbage", /dependency check output is not the expected JSON shape/]]) {
+    for (const { name, why } of [{ name: "fail", why: /boom: simulated dependency-check failure/ }, { name: "garbage", why: /dependency check output is not the expected JSON shape/ }]) {
       const f = inboundRun(name, { FAKE_DD_DEPS: name });
       const entry = JSON.parse(readFileSync(M, "utf8")).inventory[`${f.domain}/${DSN.configId}`];
       check(`CP-7 e inbound (${name}): a dependency check that ${name === "fail" ? "exits non-zero" : "answers with another shape"} is a RETRYABLE failure — recorded failed with its reason and no answer, the drilldowns still captured, the entry FAILED (doc kept) and counted, never a design documented without its check`,
@@ -1505,7 +1505,12 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     cat2.commands.push({ path: "data-designer designs dependencies", shortPath: "dd d dependencies", mutating: true, flags: [{ flag: "--config-id" }], endpoints: [{ method: "POST", path: "/x" }] });
     writeFileSync(catPath2, JSON.stringify(cat2));
     const mutating = inboundRun("mutating", {});
+    cat2.commands[cat2.commands.length - 1] = { path: "data-designer designs dependencies", shortPath: "dd d dependencies", mutating: false, actionKey: "check-design-dependencies", flags: [{ flag: "--config-name" }], endpoints: [{ method: "GET", path: "/x" }] };
+    writeFileSync(catPath2, JSON.stringify(cat2));
+    const noflag = inboundRun("noflag", {});
     writeFileSync(catPath2, backup2);
+    check("CP-7 e gate: the check's id flag is verified against the catalog too — a dependencies command that no longer declares --config-id refuses before any spawn, naming what the catalog declares",
+      noflag.rr.code === 1 && /reads a design's dependents through "data-designer designs dependencies --config-id <id>", and the catalog declares \[--config-name\] for it/.test(noflag.rr.stderr) && noflag.text === "", noflag.rr.stderr);
     check("CP-7 e gate: the dependency check passes the read-only gate on its OWN catalog row before any spawn — a catalog that does not carry the command, or marks it mutating, refuses the run and documents nothing",
       nocmd.rr.code === 1 && /data-designer designs dependencies.*not in the catalog/.test(nocmd.rr.stderr) && nocmd.text === "" &&
         mutating.rr.code === 1 && /mutating/i.test(mutating.rr.stderr) && mutating.text === "", { nocmd: nocmd.rr.stderr, mutating: mutating.rr.stderr });
@@ -1522,6 +1527,22 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
   const again = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD, "--if-changed"]);
   check("CP-7 fingerprint: an unchanged design with a complete composite is skipped by --if-changed (one design-level spawn, no drilldown re-spent)",
     again.json?.skippedUnchanged === 1 && again.json?.documented === 0 && again.json?.drilldowns?.spawns?.task === 0 && again.json?.drilldowns?.spawns?.field === 0, again.json ?? again.stderr);
+  // …but a complete composite with NO dependency check on file (a design doc
+  // written before the check existed) is not "unchanged and done": the check
+  // is owed, so --if-changed re-enters the entry and spends exactly that call.
+  {
+    const p = join(OUT_D, `${DSN.configId}.md`);
+    const text = readFileSync(p, "utf8");
+    const [head, rest] = [text.split("```json")[0], text.split("```json")[1]];
+    const fenced = JSON.parse(rest.split("```")[0]);
+    delete fenced.data._kb.inbound;
+    writeFileSync(p, `${head}\`\`\`json\n${JSON.stringify(fenced, null, 2)}\n\`\`\`${rest.split("```").slice(1).join("```")}`);
+    manifest("mark", ["--key", `zz-designs/${DSN.configId}`, "--status", "stale"]);
+    const owed = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD, "--if-changed"]);
+    check("CP-7 e fingerprint: an unchanged design whose doc carries no dependency check is NOT skipped by --if-changed — the run makes the one owed call (no task or field re-spent) and the doc then carries the answer",
+      owed.json?.skippedUnchanged === 0 && owed.json?.documented === 1 && owed.json?.drilldowns?.spawns?.inbound === 1 && owed.json?.drilldowns?.spawns?.task === 0 && owed.json?.drilldowns?.spawns?.field === 0 && kbOf(OUT_D)?._kb?.inbound?.status === "ok",
+      owed.json ?? owed.stderr);
+  }
   // The flag gate reads THIS command's catalog row, not the template's.
   const catPath = join(ROOT, ".gs-superadmin", "catalog.json");
   const catBackup = readFileSync(catPath, "utf8");

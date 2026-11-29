@@ -189,3 +189,34 @@ one `--task-id` drilldown per task and one `--field` detail per show field (1 +
 tasks + fields calls per template, resumable across runs); a duplicate field label
 on one task reaches only the first field's detail, and the deps report says so per
 row."
+
+## Data Designs (`data-designer-designs`, CLI 1.0.14 and later) — the same three levels, plus the dependency check
+
+A Data Design (`dd d describe --config-id`) is documented exactly as the section above
+describes a template: the same designer doc-mode, selected by the recorded describe
+command whatever the domain is named, the same budget, resume, permanent-gap and
+`--if-changed` rules, the same composite doc — with `configId` where a template has
+`templateId`. Two things differ, both measured on a sandbox at 1.0.14 (2026-11-28):
+
+- **The task rows carry no counts.** Every task row of a design shows its field and
+  filter counts as `"?"`. That is the CLI's "not computed", never zero: a design doc
+  without its drilldowns is reported by deps-report as carrying no field names.
+- **One more call per design: Gainsight's dependency check** (`dd d dependencies
+  --config-id`), made first and stored in the doc with the time it answered. It has
+  three outcomes and they are three different statements — never merge them:
+  dependents **listed** (the rules and reports that read the design's output, and the
+  fields each reads); checked, **none found**; and **not eligible** — the check does
+  not run for a design that is not materialized, so its dependents are UNKNOWN. On
+  that sandbox 13 of 20 designs were not eligible. A check that fails is retried on the
+  next run and keeps the entry failed meanwhile, like a failed task.
+
+A design costs 2 + tasks + show-fields calls. Measured: 2.4–2.9 s per call overall (80
+calls in 194 s; 40 calls in 114 s), the dependency check itself 3–5 s when not eligible
+and 9–13 s when it runs. The stored answer is not refreshed by `--if-changed` while the
+design itself is unchanged — a report built on a design last week is not in its doc
+until the design is re-documented (`--statuses documented` re-asks for the whole
+domain). deps-report prints the date beside every answer. **The first time a run
+documents Data Designs, tell the user**: "Design docs store the design describe, its
+task and field drilldowns, and Gainsight's dependency check for the design as of the
+run; the check does not run for a design that is not materialized, and for those the
+doc says dependents are unknown."

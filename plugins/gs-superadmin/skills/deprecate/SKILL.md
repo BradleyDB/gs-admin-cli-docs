@@ -72,12 +72,24 @@ with the domain describe (rules: `re r describe --id <id>`) — the manifest key
      `unverified` (also exit 0 — no payload total) is the CLI-reachable set, and its
      disclaimer travels with the answer; a non-zero verdict proves nothing — never a
      "no match".
-   - Data Designer: designs are not indexed in the KB (the `data-designer/` inventory
-     holds Design *Templates*, a different asset) and have no live list command — and no
-     describe command either, so the CLI cannot read a design's current state at all.
-     Ask the user for the design id **and its current name, description, and schedule as
-     shown in the UI**: those user-supplied values are the only possible source for the
-     already-deprecated guard and step 3's Current column.
+   - Data Designer designs (the `data-designer/` inventory holds Design *Templates*, a
+     different asset) — what the CLI can read depends on its version:
+     - **CLI 1.0.12 and earlier:** designs have no list and no describe command, so the
+       CLI cannot read a design's current state at all. Ask the user for the design id
+       **and its current name, description, and schedule as shown in the UI**: those
+       user-supplied values are the only possible source for the already-deprecated
+       guard and step 3's Current column.
+     - **CLI 1.0.14 and later:** resolve the design like a rule — the manifest grep
+       above finds it when setup indexed the designs list (the domain that `report`'s
+       `byDomain` shows recorded from `dd d list`), else live:
+       `node .gs-superadmin/plugin/scripts/capture.mjs --out '.gs-superadmin/tmp/deprecate-design.json' -- gs-admin --json dd d describe --config-name '<name>'`
+       (an exact, case-insensitive name per the command's own help). Its name and
+       description come from that payload; the describe carries no schedule, so still
+       ask the user for the schedule as shown in the UI. Then read what depends on it:
+       its KB doc's provenance line when it has one, else
+       `node .gs-superadmin/plugin/scripts/capture.mjs --out '.gs-superadmin/tmp/deprecate-design-deps.json' -- gs-admin --json dd d dependencies --config-id '<id>'`.
+       `eligible: false` in that payload means Gainsight did not look (the design is not
+       materialized): say its dependents are **unknown** in the plan, never "none".
 
 Exactly one match → continue. Multiple → show them and ask the user which one — the
 manifest grep and `--search` both match substrings, so a longer name containing yours
@@ -215,8 +227,10 @@ Mark the manifest entry stale so the KB reflects the deprecation:
 ```
 node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest.json --key <domain>/<id> --status stale
 ```
-(Rules and reports only — Data Designer designs have no inventory entry to mark. Also
-skip this when the asset was resolved via live search only, i.e. step 2 found no KB
-entry: there is no manifest key to mark.)
+(Rules, reports, and — on CLI 1.0.14 and later, when setup indexed the designs list —
+Data Designer designs, under the domain step 2 found the entry in. On CLI 1.0.12 and
+earlier a design has no inventory entry to mark. Also skip this when the asset was
+resolved via live search only, i.e. step 2 found no KB entry: there is no manifest key
+to mark.)
 
 Report what was applied, what remains manual, and the retention date.

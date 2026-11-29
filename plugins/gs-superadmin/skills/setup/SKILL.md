@@ -279,7 +279,7 @@ script cannot make:
   earlier they have no list command at all; on CLI 1.0.14 and later `dd d list` lists
   them, and when the candidate gate below shows `data-designer designs list` undecided
   the recommended decision is its own domain, `data-designer-designs` — the recipe, and
-  what that domain's docs do not yet carry, are in `references/index-scope-notes.md`
+  what that domain's docs carry, are in `references/index-scope-notes.md`
   under "Data Designer designs". On 1.0.12 and earlier designs are not identifiable
   among dm objects; on 1.0.14 and later a design's describe header names no output
   object either (one design read).) Before indexing a journey-side
