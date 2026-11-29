@@ -72,12 +72,28 @@ with the domain describe (rules: `re r describe --id <id>`) — the manifest key
      `unverified` (also exit 0 — no payload total) is the CLI-reachable set, and its
      disclaimer travels with the answer; a non-zero verdict proves nothing — never a
      "no match".
-   - Data Designer: designs are not indexed in the KB (the `data-designer/` inventory
-     holds Design *Templates*, a different asset) and have no live list command — and no
-     describe command either, so the CLI cannot read a design's current state at all.
-     Ask the user for the design id **and its current name, description, and schedule as
-     shown in the UI**: those user-supplied values are the only possible source for the
-     already-deprecated guard and step 3's Current column.
+   - Data Designer designs (the `data-designer/` inventory holds Design *Templates*, a
+     different asset) — what the CLI can read depends on its version:
+     - **CLI 1.0.12 and earlier:** designs have no list and no describe command, so the
+       CLI cannot read a design's current state at all. Ask the user for the design id
+       **and its current name, description, and schedule as shown in the UI**: those
+       user-supplied values are the only possible source for the already-deprecated
+       guard and step 3's Current column.
+     - **CLI 1.0.14 and later** (the workspace cheatsheet lists `dd d` commands; when
+       it does not, the workspace catalog predates them and the capture helper refuses
+       them — use the 1.0.12 branch above, or re-run setup first). Find the design's id:
+       1. The manifest grep above, keeping ONLY keys under the designs domain — the
+          domain whose `report` → `domains_indexed.<domain>.listCommand` is the designs
+          list (`dd d list`). A hit under `data-designer/` is a design *template* of the
+          same name, not the design. The id is the key's part after the `/`.
+       2. No KB hit → search live, by name fragment (this list matches a substring, so
+          it also finds an already-renamed `D.…`-prefixed copy):
+          `node .gs-superadmin/plugin/scripts/capture.mjs --out '.gs-superadmin/tmp/deprecate-design-list.json' -- gs-admin --json dd d list --name '<name>' --limit 200`
+          and read `data[].configId` / `data[].name` from that file. No row → report
+          "not found" and stop, as for any asset.
+       The live describe and the dependency check for that id are step 3's. The
+       describe carries no schedule: still ask the user for the schedule as shown in
+       the UI.
 
 Exactly one match → continue. Multiple → show them and ask the user which one — the
 manifest grep and `--search` both match substrings, so a longer name containing yours
@@ -95,12 +111,28 @@ capture helper (step 2's invocation shape; `<tmp-file>` is
 from step 2's `deprecate-list-{page}.json` sweep, and a single-shot capture, no
 `--paginate`: `--out <tmp-file>`, command after `--`), to
 capture the current name, description, folder, and schedule state, and confirm the
-KB-resolved id is live. Data Designer: skip — there is no describe surface; the
-user-supplied UI values from above stand in for this capture, and the plan must say the
-id could not be confirmed live.
+KB-resolved id is live. Data Designer designs, by CLI version:
+- **CLI 1.0.12 and earlier:** skip — there is no describe surface; the user-supplied UI
+  values from above stand in for this capture, and the plan must say the id could not
+  be confirmed live.
+- **CLI 1.0.14 and later:** describe it the same way,
+  `gs-admin --json dd d describe --config-id <id>` (name: `data.name`; description:
+  `data.description`; the id confirmed: `data.configId`), then capture Gainsight's
+  dependency check for it to its own tmp file
+  (`.gs-superadmin/tmp/deprecate-design-deps-<id>.json`):
+  `gs-admin --json dd d dependencies --config-id <id>`. Read `data.eligible` and
+  `data.references[]` (`entityType`, `entityName`, `entityId`) from that file and state
+  the result in the plan as one of three things, never merged: the dependents it
+  lists; **none found** (`eligible` true, no references); or **unknown** (`eligible`
+  false — the check does not run for a design that is not materialized, so nothing is
+  known). Always run this check live here, even when the design's KB doc already
+  stores one: a deprecation rests on today's answer, and the stored one is as old as
+  the doc. If the check fails, say so in the plan; never write "no dependents".
 
 **Already-deprecated guard** — run it on the live name from that describe (rules:
-`ruleName`; Data Designer: the user-supplied current UI name, the only name available),
+`ruleName`; Data Designer: `data.name` from the design describe on CLI 1.0.14 and later,
+the user-supplied current UI name on CLI 1.0.12 and earlier, where it is the only name
+available),
 never the KB name, which may predate a rename: if the live name starts with
 a date-shaped instance of the rename prefix — for `D.MM.DD.YYYY ` match the digits
 pattern with the year as **two or four digits** (`D.\d{2}\.\d{2}\.(\d{4}|\d{2}) `, e.g.
@@ -215,8 +247,10 @@ Mark the manifest entry stale so the KB reflects the deprecation:
 ```
 node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest.json --key <domain>/<id> --status stale
 ```
-(Rules and reports only — Data Designer designs have no inventory entry to mark. Also
-skip this when the asset was resolved via live search only, i.e. step 2 found no KB
-entry: there is no manifest key to mark.)
+(Rules, reports, and — on CLI 1.0.14 and later, when setup indexed the designs list —
+Data Designer designs, under the domain step 2 found the entry in. On CLI 1.0.12 and
+earlier a design has no inventory entry to mark. Also skip this when the asset was
+resolved via live search only, i.e. step 2 found no KB entry: there is no manifest key
+to mark.)
 
 Report what was applied, what remains manual, and the retention date.

@@ -392,6 +392,15 @@ document normally once and get one. One domain-specific exception: a `data-desig
 doc is skipped only when it is already a COMPLETE three-level composite — a
 summary-only doc from an earlier plugin version, or a budget-cut partial, is
 re-described (1 + tasks + fields calls under the batch script's spawn budget) and
-upgraded; the setup skill's domain reference is the canon.
+upgraded; the setup skill's domain reference is the canon. The same holds for a Data
+Design's doc (CLI 1.0.14 and later, the domain recorded from `dd d list`; 2 + tasks +
+fields calls — one more for the design's dependency check), with one thing to say to
+the user when it matters: each design's doc also stores Gainsight's dependency check for
+the design as of the day it was documented, and a refresh re-asks it only for designs
+it re-documents. A design nobody edited keeps its stored answer, so an asset built on it
+since is not in "Read by" until that design is re-documented. To re-ask for every
+design, re-queue the domain and document without `--if-changed` — the one command and
+the budget to pass are in the setup skill's `references/document-domain-notes.md` under
+"Data Designs"; never loop on `--statuses documented`.
 
 Otherwise: "Run `/gs-superadmin:setup` (or pass `--document`) to re-document changed assets."

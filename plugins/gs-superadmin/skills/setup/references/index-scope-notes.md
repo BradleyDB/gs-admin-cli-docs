@@ -123,15 +123,27 @@ never under a name already taken:
   `--page-size`: Phase 4's capture fence runs as written, with `--page-flag page` and
   `--limit 200` (read from the 1.0.14 package's manifest). The paging rules hold as
   for any list: a sweep that does not exit 0 is not coverage.
-- **What its docs do not carry yet.** Until a plugin version reads this domain, say two
-  things plainly wherever its coverage is reported: its docs are summary rows (the
-  design's header and one row per task, no field names — the three-level designer
-  doc-mode is keyed to the design *template* describe), and
-  `/gs-superadmin:deps-report` does not include it.
+- **What its docs carry.** Phase 5 documents a design the way it documents a design
+  template: the batch script's designer doc-mode is selected by the recorded describe
+  command (never by the domain's name) and runs the three levels — the design, each
+  task, each field — so the doc names fields by system name, and
+  `/gs-superadmin:deps-report` lists designs in their own "Data designs" section. One
+  call more than a template: each design's doc also stores Gainsight's dependency check
+  for it (`dd d dependencies`), which deps-report prints as "Read by". Cost and the
+  wording of that check's three outcomes are in `document-domain-notes.md` under "Data
+  Designs".
+- **A workspace that adopted this list before plugin 0.60.0** holds summary docs for it
+  (the design's header and one row per task), and they are marked documented, so no
+  ordinary run selects them again: they stay summary docs until re-queued. Nothing has
+  to be re-indexed — re-queue the domain once (the `manifest.mjs mark --domain …
+  --from-status documented --status stale` command in `document-domain-notes.md` under
+  "Data Designs") and the next documenting runs re-document each entry into the full
+  doc. Offer this to the user when `report` shows such a domain; never run it unasked.
 
-This recipe is interim. The list's flags and paging names are read from the 1.0.14
-package and were seen on one sandbox (2026-11-27), and the design describe was read at
-its three levels on one design there. If the list itself fails at the gate, record a block (Phase 4 step 1) rather
-than an exclusion. If the list was adopted and the describe then fails in Phase 5, its
-entries stay failed with the CLI's error recorded: report that as written and leave
-the adoption in place — never block or exclude an adopted list for it.
+The list's flags and paging names are read from the 1.0.14 package and were seen on one
+sandbox (2026-11-27); the describe's three levels and the dependency check were run
+through the batch script on four designs there (2026-11-28). If the list itself fails at
+the gate, record a block (Phase 4 step 1) rather than an exclusion. If the list was
+adopted and the describe then fails in Phase 5, its entries stay failed with the CLI's
+error recorded: report that as written and leave the adoption in place — never block or
+exclude an adopted list for it.

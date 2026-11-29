@@ -279,7 +279,7 @@ script cannot make:
   earlier they have no list command at all; on CLI 1.0.14 and later `dd d list` lists
   them, and when the candidate gate below shows `data-designer designs list` undecided
   the recommended decision is its own domain, `data-designer-designs` — the recipe, and
-  what that domain's docs do not yet carry, are in `references/index-scope-notes.md`
+  what that domain's docs carry, are in `references/index-scope-notes.md`
   under "Data Designer designs". On 1.0.12 and earlier designs are not identifiable
   among dm objects; on 1.0.14 and later a design's describe header names no output
   object either (one design read).) Before indexing a journey-side
@@ -617,7 +617,10 @@ payloads must never be embedded in KB docs or read into context; each has a firs
 user notice to relay and its own `--limit` sizing), or `data-designer` (the batch
 script's designer doc-mode describes three levels per template — template, per-task
 drilldown, per-field detail — under a per-invocation spawn budget and resumes from
-the doc; `--limit` 1–2, its own first-run notice). Applies to `--deep` runs too.**
+the doc; `--limit` 1–2, its own first-run notice), or the Data Designs domain (CLI
+1.0.14 and later, the domain recorded from `dd d list` — the same three levels plus one
+dependency-check call per design; its own section, first-run notice and re-queue
+command). Applies to `--deep` runs too.**
 
 **Batch execution — use the sanctioned script.** The describe→doc→mark loop is
 deterministic work; run it through `describe-batch.mjs` rather than improvising an

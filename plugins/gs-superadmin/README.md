@@ -542,7 +542,9 @@ the Snowflake connection?" — without the slash command.
 Impact analysis before a schema or connection change, across every KB-documented
 domain: which rules read or write the object/field (source objects, filter conditions,
 write targets), which journeys reference it in participant sources, which reports show
-or filter on it, which connector jobs map it, which data designers query it, and which
+or filter on it, which connector jobs map it, which data designers query it — design
+templates, and on CLI 1.0.14 and later the Data Designs themselves, each with the
+assets that read its output (rules, reports) as of the day it was documented — and which
 scorecard measures are set by the matching rules. `--connection` takes a connection
 name, GUID, or type (SFDC / S3 / SNOWFLAKE, …); assets that record only a connection
 type are matched honestly as `type-level`, never passed off as exact. For each

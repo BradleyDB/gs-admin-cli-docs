@@ -1885,6 +1885,229 @@ check("e2e: blank term → exit 1", emptyTerm.status === 1, emptyTerm.stderr?.sl
     c.s?.counts?.journeysMatched === 1 && c.md.includes("branch condition") && c.md.includes("dynamic field"), { counts: c.s?.counts });
 }
 
+// ── CP-7: the Data Designs lane (CLI 1.0.14 and later) ───────────────────────
+// A Data Design's doc is the designer-shaped composite with `configId` for
+// `templateId`. The lane is whatever domain RECORDED `data-designer designs
+// list` — here a folder called zz-dataspaces — and a folder that merely bears
+// the default name is not read once a recording exists.
+{
+  const { DESIGN_COMPOSITE, DESIGN_DRILLDOWN } = await import("./fixtures/reader-payloads.mjs");
+  const WS = join(ROOT, "cp7-ws");
+  const KB7 = join(WS, "acme-dsn");
+  const doc7 = (kb, domain, base, name, payload) => {
+    mkdirSync(join(kb, domain), { recursive: true });
+    writeFileSync(join(kb, domain, `${base}.md`), `# ${name}\n\n- key: ${domain}/${base}\n- id: ${base}\n- name: ${name}\n\n\`\`\`json\n${JSON.stringify(payload, null, 1)}\n\`\`\`\n`, "utf8");
+  };
+  const stamp = (listCommand) => ({ at: "2026-11-28T00:00:00.000Z", idField: "configId", itemsPath: null, describeCommand: "gs-admin --json dd d describe --config-id {id}", listCommand });
+  const manifest7 = (kb, slug, domains) => writeFileSync(join(kb, "_manifest.json"), JSON.stringify({ slug, baseUrl: "https://acme--dsn.gainsightcloud.com", inventory: {}, domains_indexed: domains }));
+  // The doc's file name and `id` bullet deliberately differ from the design's
+  // configId: the asset id must come from the PAYLOAD's root id key.
+  doc7(KB7, "zz-dataspaces", "zz-file-7", "Acme Usage Rollup", DESIGN_COMPOSITE);
+  // the decoy: the default folder name, never recorded — a different design
+  doc7(KB7, "data-designer-designs", "dsn-decoy", "Acme Decoy", { result: true, data: { ...DESIGN_COMPOSITE.data, configId: "dsn-decoy", name: "Acme Decoy" } });
+  manifest7(KB7, "acme-dsn", { "zz-dataspaces": stamp("gs-admin --json dd d list --limit 200 --page 1") });
+  const run7 = (kb, tag, ...args) => {
+    const rep = join(ROOT, `rep-cp7-${tag}`);
+    const r = spawnSync(process.execPath, [SCRIPT, "--kb", kb, ...args, "--report", rep, "--csv-dir", rep], { encoding: "utf8" });
+    let s = null;
+    try { s = JSON.parse(r.stdout); } catch { /* usage path */ }
+    return { r, s, rep, md: s?.reportPath && existsSync(s.reportPath) ? readFileSync(s.reportPath, "utf8") : "" };
+  };
+  const a = run7(KB7, "obj", "--object", "company", "--connection", "SNOWFLAKE", "--field", "LAST_VISIT");
+  check(
+    "CP-7 lane: the designs lane is the domain that RECORDED `data-designer designs list` (zz-dataspaces, basis manifest recording) — one doc scanned, the default-named decoy folder not read",
+    a.r.status === 0 && a.s?.domainDirs?.designs === "zz-dataspaces" && a.s?.domainDirBasis?.designs === "manifest recording" && a.s?.counts?.designsScanned === 1 && !a.md.includes("Acme Decoy"),
+    a.s ? JSON.stringify({ dirs: a.s.domainDirs, basis: a.s.domainDirBasis, counts: a.s.counts }).slice(0, 500) : a.r.stderr.slice(0, 300)
+  );
+  check(
+    "CP-7 reader: the design fixture YIELDS usages and matches — its own section and rollup row (1/1 parsed, 1/1 yielding), the asset identified by configId",
+    a.s?.counts?.designsYielding === 1 && a.s?.counts?.designsMatched === 1 && a.s?.counts?.designsRows > 0 &&
+      a.md.includes("## Data designs — 1 matching asset(s)") && /\| Data designs \| 1\/1 \| 1\/1 \| 1 \|/.test(a.md) && a.md.includes(DESIGN_DRILLDOWN.configId),
+    { counts: a.s?.counts, row: a.md.match(/\| Data designs \|.*/)?.[0] }
+  );
+  check(
+    "CP-7 reader: the three term kinds each land on the design — the MDA extract's source object, the warehouse extract's connection type, and a field by its SYSTEM name from the --field detail",
+    // Read off the lane's own CSV ROWS (review round: the first cut searched the
+    // whole report, where the Summary's terms line and the Read by column
+    // satisfy the same patterns with no usage row at all). Each term kind must
+    // be the `matched` cell of a row that carries the design's configId.
+    (() => {
+      const p = join(a.rep, "tenant-deps-data-designs.csv");
+      const rowsCsv = existsSync(p) ? readFileSync(p, "utf8").split("\n").filter((l) => l.startsWith("dsn-1,")) : [];
+      return /\| source object \| company\b/.test(a.md) && rowsCsv.some((l) => /object:company/.test(l) && /source object/.test(l)) &&
+        rowsCsv.some((l) => /connection:SNOWFLAKE/.test(l) && /,SNOWFLAKE,/.test(l)) && rowsCsv.some((l) => /field:LAST_VISIT/.test(l) && /,LAST_VISIT,/.test(l)) &&
+        rowsCsv.length === a.s?.counts?.designsRows;
+    })(),
+    existsSync(join(a.rep, "tenant-deps-data-designs.csv")) ? readFileSync(join(a.rep, "tenant-deps-data-designs.csv"), "utf8").split("\n").slice(0, 8) : "no csv"
+  );
+  check(
+    "CP-7 reader: the templates lane is untouched by the designs lane (0 template docs scanned; the design is not counted as a template)",
+    a.s?.counts?.designersScanned === 0 && a.s?.counts?.designersMatched === 0, a.s?.counts
+  );
+  // The object check's DATA_DESIGNER area names designs and templates alike:
+  // a dependent whose id is a matched design reads "yes".
+  const cap = join(ROOT, "cp7-deps-check.json");
+  writeFileSync(cap, JSON.stringify({ result: true, data: { objectName: "company", progressStatus: { overallStatus: "COMPLETED" },
+    dependents: { DATA_DESIGNER: [{ entityId: "dsn-1", entityName: "Acme Usage Rollup" }, { entityId: "dsn-absent", entityName: "Acme Not Documented" }] } } }));
+  const live = run7(KB7, "live", "--object", "company", "--live-deps", cap);
+  check(
+    "CP-7 live reconciliation: a DATA_DESIGNER dependent of the object check that is a matched Data Design reads `yes`; one the KB does not hold reads `no`, never `area not scanned`",
+    /\| DATA_DESIGNER \| Acme Usage Rollup \(dsn-1\) \| yes \|/.test(live.md) && /\| DATA_DESIGNER \| Acme Not Documented \(dsn-absent\) \| no — /.test(live.md),
+    live.md.split("\n").filter((l) => /DATA_DESIGNER/.test(l))
+  );
+  // The area names design TEMPLATES too (3 of 102 on the measured sandbox):
+  // a KB holding both lanes reconciles each dependent against its own.
+  {
+    const { DESIGNER_COMPOSITE } = await import("./fixtures/reader-payloads.mjs");
+    const KB11 = join(WS, "acme-dsn-both");
+    doc7(KB11, "zz-dataspaces", "zz-file-7", "Acme Usage Rollup", DESIGN_COMPOSITE);
+    doc7(KB11, "data-designer", "dd-4", "Acme Composite Rollup", DESIGNER_COMPOSITE);
+    manifest7(KB11, "acme-dsn-both", { "zz-dataspaces": stamp("gs-admin --json dd d list") });
+    const cap2 = join(ROOT, "cp7-deps-check-both.json");
+    writeFileSync(cap2, JSON.stringify({ result: true, data: { objectName: "company", progressStatus: { overallStatus: "COMPLETED" },
+      dependents: { DATA_DESIGNER: [{ entityId: "dsn-1", entityName: "Acme Usage Rollup" }, { entityId: "dd-4", entityName: "Acme Composite Rollup" }, { entityId: "dsn-absent", entityName: "Acme Not Documented" }] } } }));
+    const both = run7(KB11, "both", "--object", "company", "--live-deps", cap2);
+    check(
+      "CP-7 live reconciliation (both lanes): one DATA_DESIGNER area, a matched Data Design reads `yes`, a matched design TEMPLATE reads `yes`, an id in neither reads `no`",
+      both.s?.counts?.designsMatched === 1 && both.s?.counts?.designersMatched === 1 &&
+        /\| DATA_DESIGNER \| Acme Usage Rollup \(dsn-1\) \| yes \|/.test(both.md) && /\| DATA_DESIGNER \| Acme Composite Rollup \(dd-4\) \| yes \|/.test(both.md) && /\| DATA_DESIGNER \| Acme Not Documented \(dsn-absent\) \| no — /.test(both.md),
+      both.md.split("\n").filter((l) => /DATA_DESIGNER/.test(l))
+    );
+    check(
+      "CP-7 e read-by: only the DESIGNS lane reports Read by — with a template matched beside a design, the section counts 1 design, names no template, and the dependents CSV holds no template row",
+      both.md.includes("## Read by — dependents of the 1 matching Data design(s)") && !(both.md.split("## Read by")[1] ?? "").split("\n## ")[0].includes("Acme Composite Rollup") &&
+        !readFileSync(join(both.rep, "tenant-deps-design-dependents.csv"), "utf8").includes("dd-4"),
+      (both.md.split("## Read by")[1] ?? "").split("\n## ")[0].split("\n").slice(0, 8)
+    );
+    // templates only: no Read by anywhere
+    const KB12 = join(WS, "acme-tpl-only");
+    doc7(KB12, "data-designer", "dd-4", "Acme Composite Rollup", DESIGNER_COMPOSITE);
+    manifest7(KB12, "acme-tpl-only", {});
+    const tpl = run7(KB12, "tplonly", "--object", "company");
+    check(
+      "CP-7 e read-by (negative): a report whose only designer match is a design TEMPLATE has no Read by section, neither read-by caveat, no dependents CSV, and zero read-by counts",
+      tpl.s?.counts?.designersMatched === 1 && !tpl.md.includes("## Read by") && !/Data designs — read by/.test(tpl.md) && !existsSync(join(tpl.rep, "tenant-deps-design-dependents.csv")) &&
+        ["designsInboundListed", "designsInboundNone", "designsInboundUnknown", "designsInboundNotCaptured", "designDependents"].every((k) => tpl.s?.counts?.[k] === 0),
+      { counts: tpl.s?.counts }
+    );
+    // a design whose inbound record is malformed keeps its drilldown rows
+    const KB13 = join(WS, "acme-dsn-badrecord");
+    doc7(KB13, "zz-dataspaces", "dsn-bad", "Acme Bad Record", { result: true, data: { ...DESIGN_COMPOSITE.data, configId: "dsn-bad", name: "Acme Bad Record", _kb: { ...DESIGN_COMPOSITE.data._kb, inbound: { status: "ok", eligible: true, dependents: [null] } } } });
+    manifest7(KB13, "acme-dsn-badrecord", { "zz-dataspaces": stamp("gs-admin --json dd d list") });
+    const bad = run7(KB13, "badrecord", "--field", "LAST_VISIT");
+    check(
+      "CP-7 e read-by (malformed record): a design doc whose dependency record is not the typedef's shape still yields its drilldown rows (the field matches by SYSTEM name, no summary-shape caveat) and reads NOT CAPTURED — it does not throw and does not fall back to a summary-only doc",
+      bad.r.status === 0 && bad.s?.counts?.designsMatched === 1 && !/summary task shape/.test(bad.md) && /NOT CAPTURED — no dependency check on file; re-document the design/.test(bad.md) && bad.s?.counts?.designsInboundNotCaptured === 1,
+      { status: bad.r.status, stderr: bad.r.stderr.slice(0, 300), counts: bad.s?.counts }
+    );
+  }
+  // Done-when: a designs doc that yields NOTHING is a counted, reported caveat.
+  const KB8 = join(WS, "acme-dsn-empty");
+  doc7(KB8, "zz-dataspaces", "dsn-odd", "Acme Odd Design", { result: true, data: { configId: "dsn-odd", name: "Acme Odd Design", _taskCount: 1, _tasks: [{ nodeKey: "n1", kind: "mystery" }] } });
+  manifest7(KB8, "acme-dsn-empty", { "zz-dataspaces": stamp("gs-admin --json dd d list") });
+  const z = run7(KB8, "zero", "--object", "company");
+  check(
+    "CP-7 yield honesty: a designs doc that parses and yields no usage row is COUNTED (1 scanned, 0 yielding, 0/1 in the rollup) and REPORTED (the yield caveat under the lane's own title)",
+    z.r.status === 0 && z.s?.counts?.designsScanned === 1 && z.s?.counts?.designsYielding === 0 && /\| Data designs \| 1\/1 \| 0\/1 \|/.test(z.md) &&
+      z.md.includes("Data designs: ALL 1 parsed doc(s) yielded ZERO usage rows before any term matching") &&
+      // …and with no design MATCHED there is nothing to say about what reads one
+      !z.md.includes("## Read by") && !/Data designs — read by/.test(z.md),
+    { counts: z.s?.counts, line: z.md.match(/.*yielded ZERO usage rows.*/)?.[0]?.slice(0, 200) }
+  );
+  // ── CP-7 e: "Read by" — each matching design's stored dependency check ────
+  check(
+    "CP-7 e read-by: a matching design whose check lists dependents gets a `Read by` section — one row per dependent with its area, name and id, the fields it reads, and WHEN the tenant answered — plus its CSV and counts",
+    a.md.includes("## Read by — dependents of the 1 matching Data design(s)") &&
+      /\| Acme Usage Rollup \(dsn-1\) \| 2026-11-28T00:00:00\.000Z \| RULE \| Acme Usage Health \(rule-usage-1\) \| GSID, LAST_VISIT \|/.test(a.md) &&
+      /\| Acme Usage Rollup \(dsn-1\) \| 2026-11-28T00:00:00\.000Z \| REPORT \| Acme Days Since Last Visit \(rep-usage-1\) \| Name, Segment \|/.test(a.md) &&
+      a.s?.counts?.designsInboundListed === 1 && a.s?.counts?.designDependents === 2 && a.s?.counts?.designsInboundUnknown === 0 &&
+      readFileSync(join(a.rep, "tenant-deps-design-dependents.csv"), "utf8").includes("dsn-1,Acme Usage Rollup,listed,2026-11-28T00:00:00.000Z,RULE,rule-usage-1,Acme Usage Health"),
+    a.md.split("\n").filter((l) => /Read by|rule-usage-1|rep-usage-1/.test(l))
+  );
+  check(
+    "CP-7 e read-by: with every matching design answered, the staleness caveat is stated and the not-proven-absent one is NOT (nothing is unknown)",
+    /Data designs — read by: each design's dependents are the tenant's answer at that design's `checked` time/.test(a.md) && !a.md.includes("what reads the design's output is NOT proven absent"),
+    a.md.split("\n").filter((l) => /read by/.test(l)).map((l) => l.slice(0, 160))
+  );
+  // The other three states, one design each, in one KB.
+  const KB10 = join(WS, "acme-dsn-states");
+  const withInbound = (id, name, inbound) => {
+    const { inbound: _drop, ...kbRest } = DESIGN_COMPOSITE.data._kb;
+    return { result: true, data: { ...DESIGN_COMPOSITE.data, configId: id, name, _kb: inbound === undefined ? kbRest : { ...kbRest, inbound } } };
+  };
+  doc7(KB10, "zz-dataspaces", "dsn-ne", "Acme Not Eligible", withInbound("dsn-ne", "Acme Not Eligible", { status: "ok", capturedAt: "2026-11-28T01:00:00.000Z", eligible: false, dependents: [] }));
+  doc7(KB10, "zz-dataspaces", "dsn-none", "Acme Checked None", withInbound("dsn-none", "Acme Checked None", { status: "ok", capturedAt: "2026-11-28T02:00:00.000Z", eligible: true, dependents: [] }));
+  doc7(KB10, "zz-dataspaces", "dsn-fail", "Acme Check Failed", withInbound("dsn-fail", "Acme Check Failed", { status: "failed", error: "exit 1: boom" }));
+  doc7(KB10, "zz-dataspaces", "dsn-old", "Acme No Check", withInbound("dsn-old", "Acme No Check", undefined));
+  manifest7(KB10, "acme-dsn-states", { "zz-dataspaces": stamp("gs-admin --json dd d list") });
+  const st = run7(KB10, "states", "--object", "company");
+  const stLine = (name) => st.md.split("\n").find((l) => l.startsWith(`| ${name} (`) && !/source object|join|show field|filter/.test(l)) ?? "";
+  check(
+    "CP-7 e read-by: the four states are four different sentences — not eligible reads UNKNOWN (never none), checked-with-none reads `none found by the check` with its date, a failed check and a doc with no check read NOT CAPTURED with the reason and the remedy",
+    st.r.status === 0 && st.s?.counts?.designsMatched === 4 &&
+      /\| 2026-11-28T01:00:00\.000Z \| — \| UNKNOWN — the dependency check is not eligible for this design \(it may not be materialized\) \|/.test(stLine("Acme Not Eligible")) &&
+      /\| 2026-11-28T02:00:00\.000Z \| — \| none found by the check \|/.test(stLine("Acme Checked None")) &&
+      /\| — \| — \| NOT CAPTURED — the check failed: exit 1: boom; re-document the design \|/.test(stLine("Acme Check Failed")) &&
+      /\| — \| — \| NOT CAPTURED — no dependency check on file; re-document the design \|/.test(stLine("Acme No Check")),
+    ["Acme Not Eligible", "Acme Checked None", "Acme Check Failed", "Acme No Check"].map(stLine)
+  );
+  check(
+    "CP-7 e read-by: the counts and the caveat say how many matching designs the tenant did NOT answer for (1 unknown + 2 not captured of 4) and that their dependents are not proven absent; the CSV carries the state per row",
+    st.s?.counts?.designsInboundListed === 0 && st.s?.counts?.designsInboundNone === 1 && st.s?.counts?.designsInboundUnknown === 1 && st.s?.counts?.designsInboundNotCaptured === 2 &&
+      st.md.includes("Data designs — read by: of 4 matching design(s): dependents listed for 0; checked with none for 1; UNKNOWN for 1 (") && /no check on file for 2 \(re-document to capture it\) — for the 3 not answered, what reads the design's output is NOT proven absent\./.test(st.md) &&
+      // the CSV, whole rows: header, state, the date only where the tenant answered, and the reason in `note`
+      (() => {
+        // the writer's format: a BOM and CRLF line ends (spreadsheet-friendly)
+        const lines = readFileSync(join(st.rep, "tenant-deps-design-dependents.csv"), "utf8").split(String.fromCharCode(0xfeff)).join("").trim().split(/\r?\n/);
+        return lines[0] === "design_id,design_name,state,checked_at,area,dependent_id,dependent_name,fields_read,note" &&
+          lines.includes("dsn-ne,Acme Not Eligible,unknown,2026-11-28T01:00:00.000Z,,,,,the dependency check is not eligible for this design (it may not be materialized)") &&
+          lines.includes("dsn-none,Acme Checked None,none,2026-11-28T02:00:00.000Z,,,,,") &&
+          lines.includes("dsn-fail,Acme Check Failed,not-captured,,,,,,the check failed: exit 1: boom") &&
+          lines.includes("dsn-old,Acme No Check,not-captured,,,,,,no dependency check on file") && lines.length === 5;
+      })(),
+    { counts: st.s?.counts, caveat: st.md.match(/Data designs — read by: of.*/)?.[0]?.slice(0, 300) }
+  );
+  // A design doc WITHOUT its drilldowns (a raw-mode doc, or one indexed before
+  // this version): every task row's counts are the string "?", never a number.
+  // Its extract rows must still be flagged as carrying no field names.
+  const KB9 = join(WS, "acme-dsn-summary");
+  doc7(KB9, "zz-dataspaces", "dsn-1", "Acme Usage Rollup", DESIGN_DRILLDOWN.template);
+  manifest7(KB9, "acme-dsn-summary", { "zz-dataspaces": stamp("gs-admin --json dd d list") });
+  const sm = run7(KB9, "summary", "--object", "company", "--field", "LAST_VISIT");
+  check(
+    "CP-7 \"?\" counts: a summary-only design doc (counts \"?\", no drilldowns) still says its rows carry no system field name — the caveat under the lane's title counts both extract rows by the summary-shape reason, and the row prints the unknown counts",
+    sm.r.status === 0 && sm.s?.counts?.designsYielding === 1 &&
+      sm.md.includes("Data designs: 2 row(s) carry no system field name — 2 from the CLI's summary task shape (no drilldown ingested — counts only) —") &&
+      /\? field\(s\), \? filter\(s\); names not in this payload \(summary task shape\)/.test(sm.md),
+    { counts: sm.s?.counts, line: sm.md.match(/Data designs: .*carry no system field name.*/)?.[0]?.slice(0, 240) }
+  );
+  // A workspace whose catalog predates the list command: the lane is absent by
+  // construction — said in the basis, and no warning rides the report. The
+  // same catalog stamped 1.0.14 without the path is drift, and warns.
+  const bundled = JSON.parse(readFileSync(join(dirname(SCRIPT), "..", "reference", "catalog.json"), "utf8"));
+  const without = (version) => {
+    const c = JSON.parse(JSON.stringify(bundled));
+    c.meta.cliVersion = version;
+    c.commands = c.commands.filter((x) => !String(x.path).startsWith("data-designer designs "));
+    return c;
+  };
+  mkdirSync(join(WS, ".gs-superadmin"), { recursive: true });
+  writeFileSync(join(WS, ".gs-superadmin", "catalog.json"), JSON.stringify(without("1.0.12")));
+  const old = run7(KB7, "old", "--object", "company");
+  check(
+    "CP-7 older catalog: on a workspace catalog from before the designs list (1.0.12) the lane's basis names the CLI it needs and NO warning is raised — a 1.0.12 workspace's reports stay quiet",
+    old.r.status === 0 && old.s?.domainDirBasis?.designs === "default (list command needs CLI 1.0.14; the catalog is 1.0.12)" && !(old.s?.warnings ?? []).some((w) => /lane designs/.test(w)),
+    { basis: old.s?.domainDirBasis?.designs, warnings: old.s?.warnings }
+  );
+  writeFileSync(join(WS, ".gs-superadmin", "catalog.json"), JSON.stringify(without("1.0.14")));
+  const drift = run7(KB7, "drift", "--object", "company");
+  check(
+    "CP-7 older catalog (control): a catalog AT 1.0.14 that lacks the designs list is drift and still warns by lane name",
+    (drift.s?.warnings ?? []).some((w) => /lane designs: list path "data-designer designs list" is not in the installed catalog/.test(w)), drift.s?.warnings
+  );
+  rmSync(join(WS, ".gs-superadmin"), { recursive: true, force: true });
+}
+
 rmSync(ROOT, { recursive: true, force: true });
 console.log(failures ? `\n${failures} FAILURE(S)` : "\nALL PASS");
 process.exit(failures ? 1 : 0);

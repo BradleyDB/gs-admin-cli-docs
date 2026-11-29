@@ -215,6 +215,13 @@ workspace standard mandates Prepare Dataset, the plan uses `set-source-template`
 the Data Designer template (tasks and fields named per the query-building standard) as part
 of the plan; a plan that picks `set-source` anyway must justify it in the header line — the
 standard's mandate plus the lossy escape path are why the justification is required.
+On CLI 1.0.14 and later a plan can also author a Data Design (`dd d create`, then `dd d
+add-task` or `edit-task`), within limits read from the 1.0.14 package and run once on a
+sandbox (2026-11-28): only extract and merge tasks can be added (transform, pivot and union
+are not wired), no command materializes, runs or schedules a design, no rules-engine command
+takes a design as a rule's source (`set-source-template` takes a template), a design created
+this way is not eligible for Gainsight's dependency check, and `dd d delete --yes` refuses it
+until `--force` is added.
 
 **Risk notes**, always present in the plan:
 - **Environment** — production workspace? Say so first.

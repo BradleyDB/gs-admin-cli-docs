@@ -357,9 +357,12 @@ commands and output are still in this session.
   closed lists 0); `jo data-designer list` pins `ds=UNIVERSAL_DATA_SET`; Data Designer
   *designs* have no list command at all on CLI 1.0.12 and earlier (only `dd templates list`);
   on CLI 1.0.14 and later `dd d list` lists them, and setup's candidate gate decides that
-  list (its own domain, `data-designer-designs`, whose docs carry no field names and are
-  not in deps-report yet — the recipe is "Data Designer designs" in
-  `.gs-superadmin/plugin/skills/setup/references/index-scope-notes.md`). Their output
+  list (its own domain, `data-designer-designs`, documented with field names like a design
+  template and listed by deps-report under "Data designs", with each design's stored
+  dependency check as "Read by" — the recipe is "Data Designer designs" in
+  `.gs-superadmin/plugin/skills/setup/references/index-scope-notes.md`). In that check,
+  "not eligible" means Gainsight did not look (the design is not materialized): its
+  dependents are unknown, never "none". Their output
   objects hide among `dm` objects where `group=System` is a **superset** (some System
   objects are DD outputs, some are not; no 1.0.4 describe field distinguishes them),
   so "which dm objects are Data Designers" is not determinable from CLI data on 1.0.12

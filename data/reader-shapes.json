@@ -812,6 +812,7 @@
         "_tasks[].taskName",
         "_tasks[].taskType",
         "_tasks[].type",
+        "configId",
         "data",
         "data.*",
         "data.*[].*",
@@ -867,6 +868,7 @@
         "data._tasks[].taskName",
         "data._tasks[].taskType",
         "data._tasks[].type",
+        "data.configId",
         "data.name",
         "data.templateId",
         "name",
@@ -945,6 +947,7 @@
           "_taskUnionMerged",
           "_taskUnionOther",
           "_tasks",
+          "configId",
           "name",
           "templateId"
         ],
@@ -970,6 +973,12 @@
         "data._tasks[].type": [
           "data._tasks[].queryInfo.objectName",
           "data._tasks[].taskType"
+        ],
+        "data.templateId": [
+          "data.configId"
+        ],
+        "templateId": [
+          "configId"
         ]
       },
       "alternatesUnmeasured": [
@@ -995,6 +1004,7 @@
         "_tasks[].taskId",
         "_tasks[].taskName",
         "_tasks[].taskType",
+        "configId",
         "data._tasks[].connectionDetails.connectionName",
         "data._tasks[].objectLabel",
         "data._tasks[].queryInfo.criteria.conditions[].alias",
@@ -1004,7 +1014,8 @@
         "data._tasks[].queryInfo.criteria.conditions[].objectLabel",
         "data._tasks[].queryInfo.criteria.conditions[].objectName",
         "data._tasks[].queryInfo.criteria.filters",
-        "data._tasks[].queryInfo.show[].objectLabel"
+        "data._tasks[].queryInfo.show[].objectLabel",
+        "data.configId"
       ],
       "recognized": [
         {
@@ -1050,6 +1061,7 @@
         "data._kb.fields.t3.*.status",
         "data._kb.fields.t4",
         "data._kb.fields.t4.*",
+        "data._kb.inbound",
         "data._kb.taskDetails",
         "data._kb.taskDetails.*",
         "data._kb.taskDetails.t1",
@@ -1131,7 +1143,370 @@
       "note": "The `_kb` composite under the template body is written by describe-batch (renderDesignerDoc) from the drilldown levels — plugin-authored, never CLI output; its reads are in pluginKeys. The drilldown's fourteen `_task*` tables are read by a prefix walk (see enumerated under `data.*`) and four of them by name (floor).",
       "probes": {
         "fixtures": 7,
-        "runs": 530,
+        "runs": 534,
+        "unprobed": 0
+      }
+    },
+    {
+      "command": "dd d describe",
+      "catalog": {
+        "id": "data-designer:designs:describe",
+        "actionKey": "describe-design",
+        "mcpTool": "data_designer_describe_design",
+        "endpoints": [
+          {
+            "name": "header",
+            "method": "GET",
+            "path": "/v1/bionicreporting/config-ui/{{configId}}"
+          },
+          {
+            "name": "tasks",
+            "method": "GET",
+            "path": "/v1/bionicreporting/config-ui/{{configId}}/tasks"
+          },
+          {
+            "name": "task",
+            "method": "GET",
+            "path": "/v1/bionicreporting/config-ui/{{configId}}/task/{{taskId}}"
+          }
+        ]
+      },
+      "readers": [
+        "tenant-deps.mjs extractDesignerUsages (the asset id through doc-lib DESIGNER_ID_KEYS; → parseSummaryObject; doc-lib designerDocProgress / designerTaskFieldLabels)",
+        "describe-batch.mjs designer doc-mode: the --task-id drilldown (the _task* prefix walk) and the --field detail (_taskFieldDetail) — spawn-traced with the fake CLI",
+        "doc-lib.mjs designerTaskFieldLabels (the drilldown's tables → field labels; describe-batch calls it)"
+      ],
+      "modules": [
+        "scripts/describe-batch.mjs",
+        "scripts/tenant-deps.mjs"
+      ],
+      "keys": [
+        "*",
+        "_taskCount",
+        "_taskDetailRows",
+        "_taskShowFields",
+        "_taskUnionMerged",
+        "_taskUnionOther",
+        "_tasks",
+        "configId",
+        "data",
+        "data.*",
+        "data.*[].*",
+        "data._taskCount",
+        "data._taskDetailRows",
+        "data._taskDetailRows[].*",
+        "data._taskDetailRows[]._key",
+        "data._taskDetailRows[]._value",
+        "data._taskFieldDetail",
+        "data._taskFieldDetail[].*",
+        "data._taskShowFields",
+        "data._taskShowFields[].*",
+        "data._taskShowFields[]._field",
+        "data._taskUnionMerged",
+        "data._taskUnionOther",
+        "data._tasks",
+        "data._tasks[].*",
+        "data._tasks[]._connType",
+        "data._tasks[]._fieldCount",
+        "data._tasks[]._filterCount",
+        "data._tasks[]._object",
+        "data._tasks[].connectionDetails",
+        "data._tasks[].id",
+        "data._tasks[].name",
+        "data._tasks[].objectLabel",
+        "data._tasks[].queryInfo",
+        "data._tasks[].taskId",
+        "data._tasks[].taskName",
+        "data._tasks[].taskType",
+        "data._tasks[].type",
+        "data.configId",
+        "data.name",
+        "data.templateId",
+        "name",
+        "templateId"
+      ],
+      "walks": [
+        "*",
+        "data.*",
+        "data.*[].*",
+        "data._taskDetailRows[].*",
+        "data._taskFieldDetail[].*",
+        "data._taskShowFields[].*",
+        "data._tasks[].*"
+      ],
+      "enumerated": {
+        "*": [
+          "result"
+        ],
+        "data.*": [
+          "_taskCriteriaConditions",
+          "_taskCriteriaExpressionRows",
+          "_taskFieldCase",
+          "_taskFieldFormula",
+          "_taskJoinConditions",
+          "_taskPivotColumns",
+          "_taskPivotConditions",
+          "_taskS3Export",
+          "_taskS3FieldOrder",
+          "description",
+          "folderId",
+          "modifiedByName",
+          "modifiedDateStr"
+        ],
+        "data.*[].*": [
+          "_index",
+          "_left",
+          "_op",
+          "_right"
+        ],
+        "data._taskFieldDetail[].*": [
+          "_key",
+          "_value"
+        ],
+        "data._taskShowFields[].*": [
+          "_calc",
+          "_index",
+          "_type"
+        ],
+        "data._tasks[].*": [
+          "_groupByCount",
+          "_index",
+          "_parents"
+        ]
+      },
+      "alternates": {
+        "data": [
+          "_taskCount",
+          "_taskDetailRows",
+          "_taskShowFields",
+          "_taskUnionMerged",
+          "_taskUnionOther",
+          "_tasks",
+          "configId",
+          "name",
+          "templateId"
+        ],
+        "data._tasks[].taskId": [
+          "data._tasks[].id"
+        ],
+        "data._tasks[].taskName": [
+          "data._tasks[].name"
+        ]
+      },
+      "alternatesUnmeasured": [
+        "_taskCount",
+        "_taskDetailRows",
+        "_taskShowFields",
+        "_taskUnionMerged",
+        "_taskUnionOther",
+        "_tasks",
+        "configId",
+        "data._tasks[].connectionDetails",
+        "data._tasks[].id",
+        "data._tasks[].name",
+        "data._tasks[].objectLabel",
+        "data._tasks[].queryInfo",
+        "data._tasks[].type",
+        "data.templateId",
+        "name",
+        "templateId"
+      ],
+      "recognized": [
+        {
+          "kind": "prefix",
+          "source": "scripts/describe-batch.mjs",
+          "literal": "k.startsWith(\"_task\")",
+          "prefix": "_task",
+          "where": "the --task-id level's top-level keys of a Data Design — the same walk as the template describe's"
+        }
+      ],
+      "embedded": [],
+      "pluginAuthored": [
+        "_kb",
+        "data._kb"
+      ],
+      "pluginKeys": [
+        "_kb",
+        "data._kb",
+        "data._kb.*",
+        "data._kb.fieldDetails",
+        "data._kb.fieldDetails.*",
+        "data._kb.fieldDetails.t1",
+        "data._kb.fieldDetails.t1.*",
+        "data._kb.fieldDetails.t1.*[]._key",
+        "data._kb.fieldDetails.t1.*[]._value",
+        "data._kb.fieldDetails.t2",
+        "data._kb.fieldDetails.t2.*",
+        "data._kb.fieldDetails.t2.*[]._key",
+        "data._kb.fieldDetails.t2.*[]._value",
+        "data._kb.fieldDetails.t3",
+        "data._kb.fieldDetails.t3.*",
+        "data._kb.fieldDetails.t3.*[]._key",
+        "data._kb.fieldDetails.t3.*[]._value",
+        "data._kb.fieldDetails.t4",
+        "data._kb.fieldDetails.t4.*",
+        "data._kb.fieldDetails.t4.*[]._key",
+        "data._kb.fieldDetails.t4.*[]._value",
+        "data._kb.fields",
+        "data._kb.fields.*",
+        "data._kb.fields.t1",
+        "data._kb.fields.t1.*",
+        "data._kb.fields.t1.*.duplicates",
+        "data._kb.fields.t1.*.status",
+        "data._kb.fields.t2",
+        "data._kb.fields.t2.*",
+        "data._kb.fields.t2.*.duplicates",
+        "data._kb.fields.t2.*.status",
+        "data._kb.fields.t3",
+        "data._kb.fields.t3.*",
+        "data._kb.fields.t3.*.duplicates",
+        "data._kb.fields.t3.*.status",
+        "data._kb.fields.t4",
+        "data._kb.fields.t4.*",
+        "data._kb.fields.t4.*.duplicates",
+        "data._kb.fields.t4.*.status",
+        "data._kb.inbound",
+        "data._kb.inbound.dependents",
+        "data._kb.inbound.dependents[].fields",
+        "data._kb.inbound.eligible",
+        "data._kb.inbound.status",
+        "data._kb.taskDetails",
+        "data._kb.taskDetails.*",
+        "data._kb.taskDetails.t1",
+        "data._kb.taskDetails.t1._taskCriteriaConditions",
+        "data._kb.taskDetails.t1._taskDetailRows",
+        "data._kb.taskDetails.t1._taskDetailRows[]._key",
+        "data._kb.taskDetails.t1._taskJoinConditions",
+        "data._kb.taskDetails.t1._taskShowFields",
+        "data._kb.taskDetails.t1._taskShowFields[]._field",
+        "data._kb.taskDetails.t1._taskUnionMerged",
+        "data._kb.taskDetails.t1._taskUnionOther",
+        "data._kb.taskDetails.t2",
+        "data._kb.taskDetails.t2._taskCriteriaConditions",
+        "data._kb.taskDetails.t2._taskDetailRows",
+        "data._kb.taskDetails.t2._taskDetailRows[]._key",
+        "data._kb.taskDetails.t2._taskDetailRows[]._value",
+        "data._kb.taskDetails.t2._taskJoinConditions",
+        "data._kb.taskDetails.t2._taskJoinConditions[]._left",
+        "data._kb.taskDetails.t2._taskJoinConditions[]._op",
+        "data._kb.taskDetails.t2._taskJoinConditions[]._right",
+        "data._kb.taskDetails.t2._taskShowFields",
+        "data._kb.taskDetails.t2._taskUnionMerged",
+        "data._kb.taskDetails.t2._taskUnionOther",
+        "data._kb.taskDetails.t3",
+        "data._kb.taskDetails.t3._taskCriteriaConditions",
+        "data._kb.taskDetails.t3._taskDetailRows",
+        "data._kb.taskDetails.t3._taskDetailRows[]._key",
+        "data._kb.taskDetails.t3._taskJoinConditions",
+        "data._kb.taskDetails.t3._taskShowFields",
+        "data._kb.taskDetails.t3._taskShowFields[]._field",
+        "data._kb.taskDetails.t3._taskUnionMerged",
+        "data._kb.taskDetails.t3._taskUnionOther",
+        "data._kb.taskDetails.t4",
+        "data._kb.taskDetails.t4._taskCriteriaConditions",
+        "data._kb.taskDetails.t4._taskDetailRows",
+        "data._kb.taskDetails.t4._taskDetailRows[]._key",
+        "data._kb.taskDetails.t4._taskJoinConditions",
+        "data._kb.taskDetails.t4._taskShowFields",
+        "data._kb.taskDetails.t4._taskShowFields[]._field",
+        "data._kb.taskDetails.t4._taskUnionMerged",
+        "data._kb.taskDetails.t4._taskUnionOther",
+        "data._kb.tasks",
+        "data._kb.tasks.*",
+        "data._kb.tasks.t1",
+        "data._kb.tasks.t1.fieldListUnparsed",
+        "data._kb.tasks.t1.status",
+        "data._kb.tasks.t2",
+        "data._kb.tasks.t2.fieldListUnparsed",
+        "data._kb.tasks.t2.status",
+        "data._kb.tasks.t3",
+        "data._kb.tasks.t3.fieldListUnparsed",
+        "data._kb.tasks.t3.status",
+        "data._kb.tasks.t4",
+        "data._kb.tasks.t4.fieldListUnparsed",
+        "data._kb.tasks.t4.status",
+        "data._kb.templateFingerprint",
+        "data._kb.version"
+      ],
+      "floor": [
+        "data._taskDetailRows[]._key",
+        "data._taskDetailRows[]._value",
+        "data._taskFieldDetail",
+        "data._taskShowFields[]._field",
+        "data._tasks[]._connType",
+        "data._tasks[]._object",
+        "data._tasks[].taskId",
+        "data._tasks[].taskName",
+        "data._tasks[].taskType",
+        "data.configId"
+      ],
+      "floorMissing": [],
+      "note": "Shape captured live on a sandbox at CLI 1.0.14 (2026-11-28) and fictionalized: `_fieldCount` / `_filterCount` arrive as the string \"?\" on every design task row (read by type only: a number or \"?\" marks a row whose field names are unknown) and `_index` is present and unread. The `_kb` composite is plugin-authored, as on the template row.",
+      "probes": {
+        "fixtures": 6,
+        "runs": 555,
+        "unprobed": 0
+      }
+    },
+    {
+      "command": "dd d dependencies",
+      "catalog": {
+        "id": "data-designer:designs:dependencies",
+        "actionKey": "check-design-dependencies",
+        "mcpTool": "data_designer_check_design_dependencies",
+        "endpoints": [
+          {
+            "name": "bootstrap",
+            "method": "GET",
+            "path": "/v1/bionicreporting/config-ui/bootstrap"
+          },
+          {
+            "name": "checkDependencyForConfig",
+            "method": "POST",
+            "path": "/v1/bionicreporting/config-ui/check-dependency-for-config"
+          }
+        ]
+      },
+      "readers": [
+        "doc-lib.mjs designInboundFromPayload (describe-batch's designer doc-mode calls it on the check's stdout; tenant-deps prints the stored record)"
+      ],
+      "modules": [
+        "scripts/describe-batch.mjs"
+      ],
+      "keys": [
+        "data",
+        "data.eligible",
+        "data.references",
+        "data.references[].collectionId",
+        "data.references[].columnReferences",
+        "data.references[].columnReferences[].dbName",
+        "data.references[].columnReferences[].displayName",
+        "data.references[].columnReferences[].name",
+        "data.references[].entityId",
+        "data.references[].entityName",
+        "data.references[].entityType"
+      ],
+      "walks": [],
+      "enumerated": {},
+      "alternates": {},
+      "alternatesUnmeasured": [],
+      "recognized": [],
+      "embedded": [],
+      "pluginAuthored": [],
+      "pluginKeys": [],
+      "floor": [
+        "data.eligible",
+        "data.references[].collectionId",
+        "data.references[].columnReferences[].displayName",
+        "data.references[].entityId",
+        "data.references[].entityName",
+        "data.references[].entityType"
+      ],
+      "floorMissing": [],
+      "note": "Shape captured live on a sandbox at CLI 1.0.14 (2026-11-28, 20 designs) and fictionalized. `data.eligible` false means the check could not run for the design — unknown, never none. A column is named displayName, then name, then dbName (the CLI's own flattening order).",
+      "probes": {
+        "fixtures": 3,
+        "runs": 26,
         "unprobed": 0
       }
     },
