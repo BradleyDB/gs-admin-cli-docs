@@ -42,6 +42,8 @@ if (a.includes("dependencies")) {
   const which = process.env.FAKE_DD_DEPS ?? "withDependents";
   if (at("--config-id") !== DESIGN_DRILLDOWN.configId) fail("No design found");
   if (which === "fail") fail("boom: simulated dependency-check failure");
+  // the CLI's own expired-token sentence (dist/core/auth/index.js at 1.0.14)
+  if (which === "auth") fail("Error: Access token has expired. Run `gs-admin login` to re-authenticate.");
   if (which === "garbage") finish(JSON.stringify({ result: true, data: { unexpected: true } }));
   else finish(JSON.stringify(DESIGN_DEPS[which]));
 } else {

@@ -1490,6 +1490,16 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
       check(`CP-7 e inbound (${name}): the next run retries ONLY the dependency check (one design describe, one check, no task or field call) and the entry documents`,
         again2.json?.documented === 1 && again2.json?.drilldowns?.spawns?.inbound === 1 && again2.json?.drilldowns?.spawns?.task === 0 && again2.json?.drilldowns?.spawns?.field === 0 && kbOf(f.out)?._kb?.inbound?.status === "ok", again2.json ?? again2.stderr);
     }
+    // The token dying ON the dependency check is not the design's failure
+    // (F-458's rule, one spawn further): the run stops, nothing is marked,
+    // the record stays pending and no task call is made.
+    {
+      const dead = inboundRun("auth", { FAKE_DD_DEPS: "auth" });
+      const entry = JSON.parse(readFileSync(M, "utf8")).inventory[`${dead.domain}/${DSN.configId}`];
+      check("CP-7 e inbound (token): the CLI's re-login sentence on the dependency check ABORTS the run as auth — the entry keeps its status (not failed), the record stays pending (not failed), no task is spawned, and the summary carries aborted.reason auth",
+        dead.rr.json?.aborted?.reason === "auth" && dead.rr.json?.failed === 0 && dead.rr.json?.documented === 0 && entry?.status === "pending" && dead.kb?.inbound?.status === "pending" &&
+          dead.rr.json?.drilldowns?.spawns?.task === 0 && dead.rr.json?.drilldowns?.thisRun?.inboundFailed === 0, { summary: dead.rr.json, inbound: dead.kb?.inbound, status: entry?.status });
+    }
     // The budget: the check is charged like any spawn and comes first.
     const cut = inboundRun("budget", {}, ["--spawn-budget", "2"]);
     check("CP-7 e inbound: the check is charged to the spawn budget and runs FIRST — a budget of 2 spends the design describe and the check, leaves every task pending, marks nothing, and the cut-off doc already carries the dependents",
