@@ -5290,3 +5290,49 @@ Scratch left on disk for the owner to remove: the workspace folders `zz-cp7-guar
 `zz-cp7-setup`, and the session scratchpad's ws1. No probe design is left on the sandbox (arm
 5).
 
+## F-595 / F-592 release-blocker round — first light and the tester's arms (banked 2026-11-29, builder, branch fix/release-blockers-f595-f592; verdict at the token this branch's handoff mints)
+
+Builder first light, F-592, on the sandbox (2026-11-29, the owner's login, CLI 1.0.14, this checkout's scripts run by
+path from the consumer workspace with --kb sandbox). A scratch dashboard zz-f592 over one named program (an active
+sandbox program whose design references one documented template; Health off, customer lists off, leaders' copy none,
+re-documentation on), saved with its first refresh: exit 0, status ok, 26 calls made and 10 reused, redocumented
+templates planned 0. Set-up: the template's doc moved out of the KB while its manifest entry read status documented
+(last verified 2026-10-16). Then one refresh: exit 0, status ok, redocumented.templates planned 1, documented 1,
+failed 0, remaining 0, calls 1, capped false, cap 50; the doc back on disk byte-identical to the copy moved aside, its
+entry documented with last_verified 2026-11-29. Before this round the same set-up read planned 1, documented 0,
+remaining 1, calls 0, capped true (hb-20261025-02, R17 R3). Removed after: the scratch dashboard folder, its three run
+directories and the moved-aside copy. Left by design: the sandbox KB's engagement-pace.json, re-measured by the
+refresh as every refresh does. The consumer workspace's catalog was not touched (still 1.0.10, the owner's ruling).
+
+Builder measurement, F-595 (2026-11-29, no tenant): the shipped guard run with the real CLI 1.0.14 on PATH over a
+scratch workspace whose catalog says 1.0.10, for `gs-admin frobnicate`: the ask ends "the installed gs-admin is
+1.0.14 and the catalog was generated from 1.0.10: run /gs-superadmin:setup to regenerate the catalog from the
+installed CLI, then retry. Approve only if intended."; the whole hook run 0.94 s.
+
+Banked for the tester round:
+
+1. F-595, the session-start line. Tenant: none. Login: not needed (the line reads two files). Minutes: 2. Start when:
+   the terminal launch from the consumer workspace (a fresh session: SessionStart, so not /reload-plugins). The
+   workspace catalog must still read 1.0.10 (`node -p "require('./.gs-superadmin/catalog.json').meta.cliVersion"`).
+   Pass bar: the session's start context carries one sentence naming 1.0.10 and the bundled 1.0.14, with the CLI
+   update (npm i -g @gainsight/gs-admin-cli@1.0.14) BEFORE /gs-superadmin:setup; ask the owner what the session
+   showed rather than inferring it. After the verdict the owner may re-run setup; the next session start is then
+   silent on the catalog (a second read, optional).
+2. F-595, the guard's ask. Tenant: none. Login: not needed. Minutes: 2. Start when: arm 1 done, same session. Issue
+   `gs-admin frobnicate` (not a command) and decline the ask. Pass bar: the ask names the installed version and the
+   catalog's (1.0.14 and 1.0.10) and says to run /gs-superadmin:setup; ask the owner to paste the rendered prompt.
+3. F-592, R17 R3's set-up on a scratch dashboard. Tenant: sandbox. Login: needed (a pull and one template fetch).
+   Minutes: 6 (measured above: the save and first pull about 3 minutes, the refresh about 1). Start when: a login
+   with 20 minutes left. Steps as the first light above, through the plugin's own entry line. Pass bar: the second
+   refresh's redocumented.templates reads documented 1, remaining 0 and capped false, and the doc is back on disk.
+   Remove the scratch dashboard after.
+4. Walk: email-report (model-invocable; the tester invokes it). Tenant: sandbox. Login: needed. Minutes: 10. Start
+   when: arm 3 done. Its step 5 gained one mark command; the walk runs the gap-fill (4a to 4c) with one referenced
+   template's doc moved aside first. Pass bar: the 4a summary counts missingTemplatesHeld 1 and step 5 re-documents
+   that template; stop at the first ask that would write the tenant (none is expected).
+5. F-602 and F-603 on one design (designer mode). Tenant: sandbox. Login: needed. Minutes: 8. Start when: any time
+   the login allows. F-602: F-602's own Repro sequence; pass bar selected 1 at the end. F-603: the design doc prints
+   `- name:` once and the summary's drilldowns.spawns reads describe 1 (no template key).
+6. F-601: the suite's judge stands (a journal row needs an APPROVED write on the tenant, which no arm here makes). A
+   tester may read the kb-snapshot line of any write the owner approves for another reason.
+
