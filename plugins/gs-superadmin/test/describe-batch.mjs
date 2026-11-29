@@ -1623,7 +1623,14 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     // fresh: the budget ends exactly on the second design's describe
     reg2("zz-two-fresh");
     const outF = join(ROOT, "acme-sbx", "zz-two-fresh");
-    const fresh = batch(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", String(perDesign + 1)], ANY);
+    const log2 = join(ROOT, "dsn-two-argv.log");
+    const fresh = batch(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", String(perDesign + 1)], { ...ANY, FAKE_DD_LOG: log2 });
+    // The manifest ids here (dsn-a, dsn-b) differ from the id the describe
+    // payload states (the corpus's dsn-1): the check must ask about the design
+    // the payload names.
+    const depCalls = readFileSync(log2, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((c) => c.includes("dependencies"));
+    check("CP-7 e argv (id): the dependency check asks about the id the described payload states (its root configId), not the manifest key's id",
+      depCalls.length === 1 && depCalls[0][depCalls[0].length - 1] === DSN.configId && depCalls[0][depCalls[0].length - 2] === "--config-id", depCalls);
     check("CP-7 e budget (fresh): a budget that ends on the second design's describe does NOT spend the check — one check in the run, the second doc says the check is not yet run, the entry is cut off (not marked), and the budget never goes negative",
       fresh.json?.documented === 1 && fresh.json?.drilldowns?.budgetExhausted === true && fresh.json?.drilldowns?.spawnsUsed === perDesign + 1 && fresh.json?.drilldowns?.spawns?.inbound === 1 &&
         fresh.json?.drilldowns?.entries?.cutOff === 1 && kb2(outF, "dsn-b")?.inbound?.status === "pending", { summary: fresh.json, b: kb2(outF, "dsn-b")?.inbound });
