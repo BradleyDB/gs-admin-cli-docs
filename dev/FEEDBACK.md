@@ -3739,7 +3739,7 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-603 — FIXED
+## F-603 — VERIFIED
 Reported: 2026-11-28 (builder)
 Severity: polish — cosmetic: the counts and the doc's facts are right, a label and a repeated line are wrong
 Source: tester Noticed line hb-20261128-02 (VALIDATION, tester round, Noticed) item 6
@@ -3748,6 +3748,7 @@ Repro: describe-batch on one design in designer mode: the summary reads spawns t
 Expected: the summary names the parent describe for what it is (a key that reads true for both rows of DESIGNER_DESCRIBES, decided with the readers of that summary in mind) and name is printed once
 Fix: 2026-11-29 (builder) — branch fix/release-blockers-f595-f592, plugin 0.61.0. (1) scripts/describe-batch.mjs: the designer summary's spawns key template is now describe, true for a template and a design (builder's choice, delegated: no skill, reference or script reads drilldowns.spawns, only the suite; the key is read by a model off the summary JSON, so the plain word wins over a per-noun pair). (2) scripts/doc-lib.mjs renderDesignerDoc drops the body's own name scalar from the key list when it is the same text as the header's - name: line (a different body name stays, it is a fact); the fence keeps the whole payload, so no reader loses it (readers read the fence). Tests: describe-batch F-603 one-shot (one - name: line, the fence's name kept, spawns.describe 1 and no template key); the three existing spawns assertions renamed.
 Judge: the suite's doc text and summary; the tester's arm on one design in designer mode.
+Verified: 2026-11-29 (tester, fix/release-blockers-f595-f592 @ hb-20261129-01) — Same design, workspace and runs as F-602's verdict (VALIDATION, tester round @ hb-20261129-01, arm 5). The designer-mode summary's drilldowns.spawns reads describe 1 on every run, with no template key; the design doc's key list carries one line, - name: Active JO Senders, after the first composite and again after the resumed one. Pass bar met.
 
 ## F-602 — VERIFIED
 Reported: 2026-11-28 (builder)
