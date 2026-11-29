@@ -1505,6 +1505,12 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     check("CP-7 e inbound: the check is charged to the spawn budget and runs FIRST — a budget of 2 spends the design describe and the check, leaves every task pending, marks nothing, and the cut-off doc already carries the dependents",
       cut.rr.json?.drilldowns?.budgetExhausted === true && cut.rr.json?.drilldowns?.spawns?.inbound === 1 && cut.rr.json?.drilldowns?.spawns?.task === 0 && cut.rr.json?.documented === 0 &&
         cut.kb?.inbound?.status === "ok" && Object.values(cut.kb.tasks).every((t) => t.status === "pending"), { summary: cut.rr.json, tasks: cut.kb?.tasks });
+    // …and resuming that UNFINISHED design keeps the answer it already has:
+    // no second check, even though the tenant would now answer differently.
+    const resumed = batch(["--domain", cut.domain, "--out-dir", cut.out, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_DEPS: "none" });
+    check("CP-7 e re-ask (control): a run RESUMING a budget-cut design does not ask the check again — 0 dependency calls, the stored 2 dependents kept, the tasks and fields finished, the entry documented",
+      resumed.json?.documented === 1 && resumed.json?.drilldowns?.resumedEntries === 1 && resumed.json?.drilldowns?.spawns?.inbound === 0 && resumed.json?.drilldowns?.spawns?.task === taskN && kbOf(cut.out)?._kb?.inbound?.dependents?.length === 2,
+      { summary: resumed.json, inbound: kbOf(cut.out)?._kb?.inbound });
     // The catalog decides: without the dependencies command, nothing spawns.
     const catPath2 = join(ROOT, ".gs-superadmin", "catalog.json");
     const backup2 = readFileSync(catPath2, "utf8");
@@ -1552,6 +1558,18 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     check("CP-7 e fingerprint: an unchanged design whose doc carries no dependency check is NOT skipped by --if-changed — the run makes the one owed call (no task or field re-spent) and the doc then carries the answer",
       owed.json?.skippedUnchanged === 0 && owed.json?.documented === 1 && owed.json?.drilldowns?.spawns?.inbound === 1 && owed.json?.drilldowns?.spawns?.task === 0 && owed.json?.drilldowns?.spawns?.field === 0 && kbOf(OUT_D)?._kb?.inbound?.status === "ok",
       owed.json ?? owed.stderr);
+  }
+  // A deliberate re-document (no --if-changed) of a complete, unchanged design
+  // asks the check AGAIN — the answer is live state — and reuses every
+  // drilldown. Here the tenant's answer has changed to "none".
+  {
+    manifest("mark", ["--key", `zz-designs/${DSN.configId}`, "--status", "stale"]);
+    const before = kbOf(OUT_D)?._kb?.inbound;
+    const re = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_DEPS: "none" });
+    const after = kbOf(OUT_D)?._kb?.inbound;
+    check("CP-7 e re-ask: re-documenting a complete, unchanged design without --if-changed makes one design describe and ONE dependency check, no task or field call, and the doc carries the NEW answer (2 dependents before, none now)",
+      re.json?.documented === 1 && re.json?.drilldowns?.resumedEntries === 1 && re.json?.drilldowns?.spawns?.inbound === 1 && re.json?.drilldowns?.spawns?.task === 0 && re.json?.drilldowns?.spawns?.field === 0 &&
+        before?.dependents?.length === 2 && after?.status === "ok" && after.eligible === true && after.dependents.length === 0, { summary: re.json, before, after });
   }
   // The flag gate reads THIS command's catalog row, not the template's.
   const catPath = join(ROOT, ".gs-superadmin", "catalog.json");

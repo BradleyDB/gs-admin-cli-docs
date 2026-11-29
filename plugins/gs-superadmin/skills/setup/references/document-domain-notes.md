@@ -214,8 +214,10 @@ A design costs 2 + tasks + show-fields calls. Measured: 2.4–2.9 s per call ove
 calls in 194 s; 40 calls in 114 s), the dependency check itself 3–5 s when not eligible
 and 9–13 s when it runs. The stored answer is not refreshed by `--if-changed` while the
 design itself is unchanged — a report built on a design last week is not in its doc
-until the design is re-documented (`--statuses documented` re-asks for the whole
-domain). deps-report prints the date beside every answer. **The first time a run
+until the design is re-documented: a run that re-enters a design whose doc is already
+complete asks the check again and reuses the drilldowns (one design describe and one
+check per design), so `--statuses documented` WITHOUT `--if-changed` re-asks for the
+whole domain. A run resuming an unfinished design keeps the answer it already has. deps-report prints the date beside every answer. **The first time a run
 documents Data Designs, tell the user**: "Design docs store the design describe, its
 task and field drilldowns, and Gainsight's dependency check for the design as of the
 run; the check does not run for a design that is not materialized, and for those the

@@ -695,6 +695,14 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
   // A design owes its dependency check: pending until it answered, so a doc
   // cut off before the call says so and the entry is not complete without it.
   if (inboundArgv && !kb.inbound) kb.inbound = { status: "pending" };
+  // The answer is live state, the drilldowns are not: a run that re-enters a
+  // design whose composite was already COMPLETE is a deliberate re-document
+  // (--if-changed would have skipped it), so the check is asked again while
+  // every task and field is reused. A run resuming an UNFINISHED composite
+  // keeps the answer it has — a budget-cut design is not re-asked on every
+  // re-invocation. Only with budget left for the call: a stored answer is
+  // never traded for "pending".
+  if (inboundArgv && resumable && prior.complete && budgetLeft > 0) kb.inbound = { status: "pending" };
   const target = resolve(outDir, `${base}.md`);
   const write = () =>
     writeFileAtomicSync(
