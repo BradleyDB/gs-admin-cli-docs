@@ -3741,6 +3741,30 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-606 — OPEN
+Reported: 2026-11-29 (builder)
+Severity: polish — the line is right and the session is told to relay it (operating model, Drift guard); what is missing is the owner seeing it whatever the session does
+Source: tester Noticed line hb-20261129-01 item 1 (VALIDATION, tester round @ hb-20261129-01, arm 1); logged on Bradley's ruling 2026-11-29: polish, show it on screen
+What: F-595's session-start sentence reaches only the session's model; the owner sees nothing on screen unless the session relays it
+Repro: terminal launch from a workspace whose .gs-superadmin/catalog.json is older than the bundled reference/version.json; look at the terminal before the first message: nothing is shown, while the session's start context carries the sentence
+Expected: the SessionStart hook also returns the sentence as a systemMessage, which Claude Code shows the user; measured live in a fresh terminal session (whether a SessionStart systemMessage renders is itself the first measurement)
+
+## F-605 — OPEN
+Reported: 2026-11-29 (builder)
+Severity: polish — the template is reached on a later run, never stranded (F-592's defect is gone); the budget goes to the oldest stale entries, which are gaps too
+Source: tester Noticed line hb-20261129-01 item 2 (VALIDATION, tester round @ hb-20261129-01, email-report walk); logged on Bradley's ruling 2026-11-29: a new polish finding, not a reopen of F-592
+What: email-report's gap-fill step 4c item 5 fetches without a keys file, so a template budget smaller than the queue of entries already stale is spent on those first and a template step 4a counted (the held one F-592 marks stale) waits for a later run
+Repro: a KB whose templates domain holds entries already stale; move one referenced template doc aside (entry documented); run email-report program mode through 4a (missingTemplatesHeld 1), then item 5's three lines with --limit 1: the fetch documents another stale entry, not the held one (sandbox: 64 stale, the held one 36th)
+Expected: item 5's fetch takes a keys file of the templates 4a counted (missing and held), as the dashboard and email-engagement gap-fills do, so item 5's budget reaches them first; check: with --limit 1 the held template is documented
+
+## F-604 — OPEN
+Reported: 2026-11-29 (builder)
+Severity: polish — cosmetic: the two estimates round to the same minute, so the sentence compares a number with itself; the choice and its cost are right
+Source: tester Noticed line hb-20261129-01 item 4 (VALIDATION, tester round @ hb-20261129-01, Noticed)
+What: The dashboard interview's customer-lists ask reads 'makes the first pull about 2 minutes instead of about 2 minutes' on a one-program selection
+Repro: dashboard.mjs new <scratch> then answer programs names:<one active program> and step through to the customer-lists question with next; read its ask
+Expected: when the two estimates round to the same figure the ask says the lists add little time (or gives seconds), never 'about N instead of about N'
+
 ## F-603 — VERIFIED
 Reported: 2026-11-28 (builder)
 Severity: polish — cosmetic: the counts and the doc's facts are right, a label and a repeated line are wrong

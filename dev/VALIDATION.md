@@ -5473,3 +5473,12 @@ Noticed (hb-20261129-01), each in the verdict report with its full shape:
 4. The dashboard interview's customer-lists ask reads "makes the first pull about 2 minutes instead of about 2
    minutes" on a one-program selection. Next builder round, polish.
 
+Dispositioned 2026-11-29 (builder): (1) F-606 polish on Bradley's ruling (the session-start line also shown on screen
+as a systemMessage, measured live). (2) F-605 polish on Bradley's ruling: a new finding, not a reopen of F-592 (the
+held template is reached on a later run; F-592's "never" is gone, and the fetch's selection is unchanged code). (3)
+Builder note for the next banking of an email-report step 4 arm: price it from the KB's own 4a summary (this sandbox:
+1075 TTL-stale programs, so item 5 is past 1086 program calls); bank the 4b/4c budget path with a held template on a
+scratch workspace whose KB is small, or say it is walked only by its lines, as this round did. No finding: it is a
+banking rule, carried by this note to whoever banks the arm. (4) F-604 polish. And F-596, sampled again by the
+guard-wiring line, stays OPEN (carried).
+
