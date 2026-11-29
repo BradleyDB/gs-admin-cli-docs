@@ -4664,6 +4664,11 @@ never less).
 
 Verdict: F-593 VERIFIED @ hb-20261127-02 - bars (1) to (4) met as stated above.
 
+Section status (release prep 0.61.0, 2026-11-29, builder): CLEARED — F-593 VERIFIED @ hb-20261127-02, arms (a) to (d)
+met. Arm (e) (a design a rule or report reads, named by the owner with the UI open) retired, not owed: CP-7's arm 2 made
+that read @ hb-20261128-02, the owner's read of one design's dependents in the Data Management dependency checker
+against the CLI's rows ("Same 5, nothing else"). The Noticed tenant line is F-596 (DEFERRED past 0.61.0).
+
 ## F-597 — tester round @ hb-20261127-03 (2026-11-27, re-verification; checkpoint, written as the arms land)
 
 Pass bar, stated before measuring (the kickoff's): (1) on the branch, check-stale-facts and
@@ -4762,6 +4767,9 @@ it (the hook reads the event's cwd; a `cd` inside the command does not change it
 hb-20261127-02's Noticed item (1), the owner's ruling pending; (2) the session workspace's own
 catalog is 1.0.10 while the global CLI is 1.0.14, so from the workspace a dd d command would
 reach the guard as unknown to its primary catalog: a sample of F-595.
+
+Section status (release prep 0.61.0, 2026-11-29, builder): CLEARED — F-597 VERIFIED @ hb-20261127-03; Noticed (1) is
+F-596 (DEFERRED past 0.61.0), Noticed (2) F-595 (VERIFIED @ hb-20261129-01).
 
 ## CP-7 / session E3 — builder first light on the sandbox (2026-11-28, branch data-designs-domain; plan: gs-fortress build-kickoffs-1.0.14.md CP-7, audit-1.0.14)
 
@@ -5290,6 +5298,12 @@ Scratch left on disk for the owner to remove: the workspace folders `zz-cp7-guar
 `zz-cp7-setup`, and the session scratchpad's ws1. No probe design is left on the sandbox (arm
 5).
 
+Section status (release prep 0.61.0, 2026-11-29, builder): CLEARED — F-599 and F-594 VERIFIED @ hb-20261128-02 (arms 1
+to 4, the setup walk among them), F-600 VERIFIED (the builder's verdict on the tester's role-inversion fix). The Noticed
+items are dispositioned: (1) to (3) and (6) became F-601, F-602, F-595's evidence and F-603, all VERIFIED @
+hb-20261129-01; (4) is F-596 (DEFERRED past 0.61.0); (5) went to the gs-fortress watch list as KI-037 on the owner's
+ruling. The scratch folders zz-cp7-guard and zz-cp7-setup were left for the owner to remove.
+
 ## F-595 / F-592 release-blocker round — first light and the tester's arms (banked 2026-11-29, builder, branch fix/release-blockers-f595-f592; verdict at the token this branch's handoff mints)
 
 Builder first light, F-592, on the sandbox (2026-11-29, the owner's login, CLI 1.0.14, this checkout's scripts run by
@@ -5481,4 +5495,9 @@ Builder note for the next banking of an email-report step 4 arm: price it from t
 scratch workspace whose KB is small, or say it is walked only by its lines, as this round did. No finding: it is a
 banking rule, carried by this note to whoever banks the arm. (4) F-604 polish. And F-596, sampled again by the
 guard-wiring line, stays OPEN (carried).
+
+Section status (release prep 0.61.0, 2026-11-29, builder): CLEARED — F-595, F-592, F-601, F-602 and F-603 VERIFIED @
+hb-20261129-01 (arms 1 to 6 and the two walks), PR #79 merged at fde1e8f. F-604, F-605, F-606 and F-596 auto-deferred
+past 0.61.0 at step 0 (afb0065). Carried: the banking note (3) above. The consumer workspace's catalog, kept at 1.0.10
+for arm 1, is the owner's to refresh with /gs-superadmin:setup.
 
