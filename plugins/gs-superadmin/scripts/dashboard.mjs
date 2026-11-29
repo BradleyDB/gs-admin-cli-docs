@@ -1209,9 +1209,12 @@ function redocument(ctx, { spec, estimate, runDir }) {
     out.templates.documented = r.documented;
     out.templates.failed = r.failed;
     out.templates.remaining = Math.max(0, t.planned - r.documented);
+    budget = Math.max(0, budget - r.documented - r.failed);
     if (r.aborted) out.aborted = { step: "templates", ...r.aborted };
   } else out.templates.remaining = t.planned ?? 0;
-  out.capped = out.programs.remaining + out.templates.remaining > 0 && settings.cap > 0;
+  // Capped means the cap was SPENT with work left (bus F-592): work left with budget to spare is a fetch that
+  // selected less than planned, which `remaining` already says, never the cap.
+  out.capped = out.programs.remaining + out.templates.remaining > 0 && settings.cap > 0 && budget === 0;
   void runDir;
   return out;
 }

@@ -20,6 +20,24 @@ import { randomUUID } from "node:crypto";
 const HOOK = join(dirname(fileURLToPath(import.meta.url)), "..", "hooks", "gs-admin-guard.mjs");
 const ROOT = join(tmpdir(), `gs-superadmin-guard-fixtures-${process.pid}`);
 
+// The hook's one spawn (bus F-595: `gs-admin --version`, only while an
+// unrecognized-command ask is already showing) resolves gs-admin through PATH.
+// Every run gets PATH = a scratch bin folder, EMPTY unless an arm plants a stand-in,
+// so no arm ever runs the machine's real CLI and every leg sees the same answer
+// (no CLI → the remedy's fallback text). On Windows env keys are case-blind, so
+// every spelling of Path is dropped before PATH is set, or two keys race.
+const FAKE_BIN = join(ROOT, "_bin");
+mkdirSync(FAKE_BIN, { recursive: true });
+const HOOK_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== "path"));
+HOOK_ENV.PATH = FAKE_BIN;
+/** Plant (or with null, remove) a stand-in gs-admin answering `--version` with this line. */
+function plantCli(versionLine) {
+  for (const f of ["gs-admin", "gs-admin.cmd"]) rmSync(join(FAKE_BIN, f), { force: true });
+  if (versionLine === null) return;
+  if (process.platform === "win32") writeFileSync(join(FAKE_BIN, "gs-admin.cmd"), `@echo ${versionLine}\r\n`);
+  else writeFileSync(join(FAKE_BIN, "gs-admin"), `#!/bin/sh\necho '${versionLine}'\n`, { mode: 0o755 });
+}
+
 function makeWorkspace(name, manifests) {
   const dir = join(ROOT, name);
   rmSync(dir, { recursive: true, force: true });
@@ -62,7 +80,7 @@ function runHook(cwd, command, sessionId = "guard-fixtures", event = undefined, 
     ...(toolResponse ? { tool_response: toolResponse } : {}),
     ...extra,
   });
-  const res = spawnSync(process.execPath, [...(preload ? ["-r", preload] : []), hookFile], { input, encoding: "utf8" });
+  const res = spawnSync(process.execPath, [...(preload ? ["-r", preload] : []), hookFile], { input, encoding: "utf8", env: HOOK_ENV });
   const { j, parsed } = parseReply(res.stdout);
   return {
     decision: j?.hookSpecificOutput?.permissionDecision ?? null,
@@ -91,7 +109,7 @@ function runHookRawStdin(cwd, command, mutate, sessionId = "guard-fixtures", eve
     ...(event ? { hook_event_name: event } : {}),
     ...(toolResponse ? { tool_response: toolResponse } : {}),
   });
-  const res = spawnSync(process.execPath, [HOOK], { input: mutate(payload), encoding: "utf8" });
+  const res = spawnSync(process.execPath, [HOOK], { input: mutate(payload), encoding: "utf8", env: HOOK_ENV });
   const { j, parsed } = parseReply(res.stdout);
   return {
     decision: j?.hookSpecificOutput?.permissionDecision ?? null,
@@ -606,6 +624,33 @@ check("journal: system-area mapped to X-2 vocabulary (jo → gs-journey)", jrn.i
 check("journal: catalog action + mutating flag recorded", /- action: journey .*\(catalog v.*, mutating\)/.test(jrn), jrn);
 check("journal: no active plan → ticket none", jrn.includes("- ticket: none · plan: none") && jrn.includes("· no-ticket"), jrn);
 check("journal: kb-snapshot references the tenant KB", jrn.includes("- kb-snapshot: acme-prod/journey/"), jrn);
+// F-601: the kb-snapshot folder is the one the manifest RECORDED for the command group's list command, so a write in a
+// suffixed domain points at that domain's folder; the namespace stays the fallback (no recording, several matches).
+{
+  const recorded = (name, domainsIndexed) => makeWorkspace(name, [{ slug: "acme-prod", baseUrl: "https://acme.gainsightcloud.com", environment: "production", domains_indexed: domainsIndexed }]);
+  const lastSnap = (w) => {
+    const j = existsSync(journalOf(w, "acme-prod")) ? readFileSync(journalOf(w, "acme-prod"), "utf8") : "";
+    return (j.match(/- kb-snapshot: (\S+)/g) ?? []).pop() ?? "";
+  };
+  const DI = {
+    "data-designer": { idField: "id", listCommand: "gs-admin --json dd templates list" },
+    "data-designer-designs": { idField: "id", listCommand: "gs-admin --json dd designs list" },
+    "rules-engine": { idField: "ruleId", listCommand: "gs-admin --json re rules list" },
+    "rules-engine-external-actions": { idField: "id", listCommand: "gs-admin --json re rules list-external-actions" },
+    "rules-engine-chains": { idField: "id", listCommand: "gs-admin --json re chains list" },
+  };
+  const w1 = recorded("journal-kb-folder", DI);
+  runHook(w1, "gs-admin data-designer designs create --file d.json", freshSid(), "PostToolUse", { exit_code: 0 });
+  check("F-601 journal: a write in a suffixed domain (data-designer designs create) names that domain's recorded folder",
+    lastSnap(w1) === "- kb-snapshot: acme-prod/data-designer-designs/", lastSnap(w1));
+  runHook(w1, "gs-admin dd templates delete --id t1", freshSid(), "PostToolUse", { exit_code: 0 });
+  check("F-601 journal: the namespace domain's own group (dd templates delete) keeps its folder", lastSnap(w1) === "- kb-snapshot: acme-prod/data-designer/", lastSnap(w1));
+  runHook(w1, "gs-admin re chains delete-schedule --id c1", freshSid(), "PostToolUse", { exit_code: 0 });
+  check("F-601 journal: rules-engine chains delete-schedule names rules-engine-chains", lastSnap(w1) === "- kb-snapshot: acme-prod/rules-engine-chains/", lastSnap(w1));
+  const w2 = recorded("journal-kb-folder-none", {});
+  runHook(w2, "gs-admin data-designer designs create --file d.json", freshSid(), "PostToolUse", { exit_code: 0 });
+  check("F-601 journal: no recorded list command → the namespace folder (the pre-F-601 pointer)", lastSnap(w2) === "- kb-snapshot: acme-prod/data-designer/", lastSnap(w2));
+}
 check(
   "journal: explicit PostToolUse with no exit code → success-event wording (the event IS the success signal)",
   jrn.includes("- outcome: completed (success event; no exit code reported)"),
@@ -1826,6 +1871,54 @@ check("prompt: unknown-command text is clamped (no raw newline)", t.decision ===
 check("prompt: unknown-command text keeps the real header", t.reason.includes("Unrecognized gs-admin command"), t.reason);
 t = runHook(pipeDir, `gs-admin frob${"x".repeat(4000)}`, freshSid());
 check("prompt: a huge unknown command cannot blow up the reason string", t.decision === "ask" && t.reason.length < 900, `${t.reason.length} chars`);
+
+// ── The unrecognized-command remedy (bus F-595, the hybrid check) ────────────
+// The remedy names the exact step from the installed CLI's version, read by the
+// hook's one spawn through PATH (plantCli above); with no CLI it falls back to
+// both remedies in order when the catalog is older than the bundled version.
+// Versions are set RELATIVE to the real bundled probe, so a pin upgrade keeps
+// every arm meaningful: OLD < bundled < NEW.
+{
+  const B = JSON.parse(readFileSync(join(HOOK, "..", "..", "reference", "version.json"), "utf8").replace(/^\uFEFF/, "")).cliVersion;
+  const OLD = "0.9.0", NEW = "99.0.0";
+  const vWs = (name, catVer) => {
+    const d = makeWorkspace(name, [{ slug: "acme-sbx", baseUrl: "https://acme-sbx.gainsightcloud.com", environment: "sandbox" }]);
+    writeFileSync(join(d, ".gs-superadmin", "catalog.json"), JSON.stringify({ meta: { cliVersion: catVer }, globalFlags: [], domains: [], commands: [] }));
+    return d;
+  };
+  const ask = (d) => runHook(d, "gs-admin frobnicate --now", freshSid());
+  const wsOld = vWs("remedy-old-catalog", OLD);
+  const wsCur = vWs("remedy-current-catalog", B);
+  plantCli(null);
+  t = ask(wsOld);
+  check("F-595 remedy, no CLI on PATH, catalog older than bundled: both remedies, the CLI update before setup",
+    t.decision === "ask" && t.reason.includes(`generated from ${OLD}, older than the ${B} this plugin supports`) &&
+      t.reason.includes(`npm i -g @gainsight/gs-admin-cli@${B}`) &&
+      t.reason.indexOf("npm i -g") < t.reason.indexOf("/gs-superadmin:setup") && t.reason.length < 900, t.reason);
+  t = ask(wsCur);
+  check("F-595 remedy, no CLI on PATH, catalog at bundled: the pre-F-595 sentence",
+    t.decision === "ask" && t.reason.includes("could be a typo, or a newer CLI than the catalog (re-run /gs-superadmin:setup to refresh it)"), t.reason);
+  plantCli(`@gainsight/gs-admin-cli/${OLD} test-x64 node-v0`);
+  t = ask(wsOld);
+  check("F-595 remedy, installed CLI older than bundled: names it and says update first, then setup",
+    t.decision === "ask" && t.reason.includes(`the installed gs-admin is ${OLD}, older than the ${B} this plugin supports: update it first`), t.reason);
+  plantCli(`@gainsight/gs-admin-cli/${B} test-x64 node-v0`);
+  t = ask(wsOld);
+  check("F-595 remedy, installed CLI at bundled, catalog older: setup regenerates (no update advice)",
+    t.decision === "ask" && t.reason.includes(`the installed gs-admin is ${B} and the catalog was generated from ${OLD}: run /gs-superadmin:setup`) && !t.reason.includes("npm i -g"), t.reason);
+  t = ask(wsCur);
+  check("F-595 remedy, installed CLI at the catalog's own version: a typo is the likely reading, no setup advice",
+    t.decision === "ask" && t.reason.includes(`the installed gs-admin is ${B}, the catalog's own version, so this is most likely a typo`) && !t.reason.includes("/gs-superadmin:setup"), t.reason);
+  plantCli(`@gainsight/gs-admin-cli/${NEW} test-x64 node-v0`);
+  t = ask(wsCur);
+  check("F-595 remedy, installed CLI newer than catalog and bundled (the case the session line cannot see): setup regenerates",
+    t.decision === "ask" && t.reason.includes(`the installed gs-admin is ${NEW} and the catalog was generated from ${B}: run /gs-superadmin:setup`), t.reason);
+  plantCli("not a version line");
+  t = ask(wsOld);
+  check("F-595 remedy, an unreadable --version answer: the no-CLI fallback, never a crash",
+    t.decision === "ask" && t.reason.includes(`generated from ${OLD}, older than the ${B}`), t.reason);
+  plantCli(null);
+}
 
 // ── Escalated pipe lint carries the mutation text too (F-026) ────────────────
 // The repeat-offense ask exists so the human CAN run the command — so it must

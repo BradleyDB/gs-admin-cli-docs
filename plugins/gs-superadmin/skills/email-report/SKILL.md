@@ -133,11 +133,13 @@ node .gs-superadmin/plugin/scripts/er-gaps.mjs <slug>/_manifest.json <ttl-days>
 
 Read only the one-line summary JSON it prints: the recorded `idFields` (used by 4c's
 substitutions), the per-category counts (`stalePrograms`, `stubPrograms`,
-`liveOnlyPrograms`, `missingTemplates`, `tokenlessTemplates`,
-`tokenlessOrphanDocs`), and `total` (4b's decision input; orphan docs are excluded
-from it by design — they are a step-7 caveat, not work). The work lists land on disk
-next to the index — `er-gap-stale.json`, `er-gap-liveonly.json`,
-`er-gap-templates.json`, `er-gap-tokenless.json`, `er-gap-tokenless-orphans.json` —
+`liveOnlyPrograms`, `missingTemplates`, `missingTemplatesHeld` (the missing ones the
+manifest still holds as documented, already inside `missingTemplates`),
+`tokenlessTemplates`, `tokenlessOrphanDocs`), and `total` (4b's decision input; orphan
+docs are excluded from it by design — they are a step-7 caveat, not work). The work
+lists land on disk next to the index — `er-gap-stale.json`, `er-gap-liveonly.json`,
+`er-gap-templates.json`, `er-gap-templates-stale.json`, `er-gap-tokenless.json`,
+`er-gap-tokenless-orphans.json` —
 already in the exact shapes and order 4c's commands consume, so the budget cut
 happens on disk via `--limit` (file order), never through model context. A non-zero
 exit (unreadable index or manifest) means 4a did NOT run: fix what it names — it
@@ -190,9 +192,13 @@ F-429 class; release-gate review of 0.37.0):
    node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <journey-domain> --command "gs-admin --json jo p describe --id {id} --no-cache" --out-dir <slug>/<journey-domain> --limit <program-budget>
    ```
 4. Upgrade stub programs (same command plus `--upgrade`, remaining program budget).
-5. Missing referenced templates — register, then fetch (compact template docs, auto):
+5. Missing referenced templates — register, mark the ones the manifest still holds as
+   documented (their doc was deleted or moved by hand; `er-gap-templates-stale.json`,
+   counted as `missingTemplatesHeld`, often empty) stale, then fetch (compact template
+   docs, auto). Without the mark the fetch selects nothing for those:
    ```
    node .gs-superadmin/plugin/scripts/manifest.mjs upsert-batch --manifest <slug>/_manifest.json --domain <templates-domain> --file .gs-superadmin/tmp/er-gap-templates.json --id-field <journey-email-templates idField> --partial
+   node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest.json --keys-file .gs-superadmin/tmp/er-gap-templates-stale.json --status stale
    node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <templates-domain> --command "gs-admin --json jo email template --id {id}" --out-dir <slug>/<templates-domain> --limit <template-budget>
    ```
 6. Token-metadata backfill (ER-15, last priority) — template docs predating

@@ -5,6 +5,39 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.61.0 — 2026-11-29
+
+- **The plugin now says when your workspace catalog is behind.** Setup generates
+  `.gs-superadmin/catalog.json` from the installed CLI, and nothing used to notice when
+  it went stale after a CLI or plugin update; the only sign was the guard calling a real
+  command "unrecognized". Now, when the workspace catalog is older than the CLI version
+  the plugin supports, each session starts with one sentence naming both versions and
+  the remedy: if `gs-admin --version` is older than that version, update the CLI to it
+  first, then re-run `/gs-superadmin:setup`. The check reads two files and runs nothing.
+  An older CLI stays supported: the plugin never asks for a version past the one it
+  bundles.
+- **The guard's "Unrecognized gs-admin command" ask names the one step that applies.**
+  It checks the installed `gs-admin --version` (once, only when that ask is already
+  showing) and says whether to update the CLI, re-run setup, or check the command for a
+  typo. That also covers a CLI newer than both catalogs.
+- **A template whose doc was deleted or moved by hand is fetched again.** The dashboard
+  refresh, email-engagement's gap-fill and email-report's gap-fill counted such a
+  template as missing, but its manifest entry still said documented, so the fetch
+  selected nothing and the refresh said `capped` with the cap unspent. They now mark it
+  stale so it is re-documented, and `capped` is said only when the cap was spent.
+  email-report's step 5 gains one `mark` command for this. Other documenting runs are
+  unchanged.
+- **The change journal points at the right KB folder.** For a write in a domain with
+  its own folder (designs, chains, external actions, connector jobs), the journal's
+  `kb-snapshot` line named the catalog namespace's folder. It now names the folder the
+  manifest recorded for that command group's list.
+- **A re-describe cut short by the spawn budget resumes on the next ordinary run.** A
+  designer-mode run under `--statuses documented` that ran out of budget left the entry
+  documented while its doc said INCOMPLETE, so no ordinary run picked it up. The entry
+  is now marked stale, as the doc's banner promised.
+- describe-batch's designer summary counts the parent describe as `spawns.describe`
+  (it said `template`, also for a design), and a designer doc prints `- name:` once.
+
 ## 0.60.0 — 2026-11-28
 
 Data Designs become a documented KB domain (gs-fortress audit-1.0.14, CP-7). Needs CLI

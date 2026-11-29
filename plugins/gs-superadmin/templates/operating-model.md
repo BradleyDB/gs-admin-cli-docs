@@ -444,14 +444,26 @@ persisted with `gs-admin jo p save` (or `jo p publish`). Consequences:
 
 ### Drift guard
 
-On each session, compare `gs-admin --version` output to `meta.cliVersion` in
-`.gs-superadmin/catalog.json`. If they differ:
-- Tell the user to re-run `/gs-superadmin:setup` — it regenerates the workspace catalog
-  **and cheatsheet** directly from the installed CLI's manifests, which also keeps the
-  mutation guard current. (Setup generates both on every run; a version gap means either
-  the CLI changed since the last setup run, or the last run fell back to the plugin's
-  bundled snapshot because generation failed.)
-- Until then, prefer live `--help` over the workspace cheatsheet for exact flag names.
+The plugin says when the workspace catalog has fallen behind; no session compares
+versions by hand. Two places say it:
+- **At session start**, when `meta.cliVersion` in `.gs-superadmin/catalog.json` is older
+  than the CLI version the plugin bundles, one sentence names both versions and the
+  remedy in order: if `gs-admin --version` is older than the bundled version, update the
+  CLI to it first; then re-run `/gs-superadmin:setup`. Relay it to the user. (The line
+  reads two files and runs nothing, so it cannot tell which of the two is behind; it
+  says nothing when the workspace catalog is at or past the bundled version.)
+- **On an unrecognized command**, the mutation guard's ask checks the installed
+  `gs-admin --version` and names the one step that applies: update the CLI, re-run
+  setup, or check the command for a typo. This also covers a CLI newer than both
+  catalogs.
+
+Re-running `/gs-superadmin:setup` regenerates the workspace catalog **and cheatsheet**
+directly from the installed CLI's manifests, which also keeps the mutation guard
+current. (Setup generates both on every run; a version gap means either the CLI changed
+since the last setup run, or the last run fell back to the plugin's bundled snapshot
+because generation failed.) An older CLI stays supported: the plugin never asks for a
+version past the one it bundles. Until setup re-runs:
+- Prefer live `--help` over the workspace cheatsheet for exact flag names.
 - The mutation guard prompts on any command it doesn't recognize (fail-closed), so a
   newer CLI's commands ask for approval instead of slipping through.
 - One thing re-running setup does NOT refresh: `ask-rules.json` (and `version.json`)

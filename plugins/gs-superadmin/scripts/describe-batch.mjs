@@ -584,7 +584,10 @@ let lastProgress = null; // final tick's snapshot doubles as the summary value �
 let budgetLeft = spawnBudget;
 let budgetExhausted = false;
 const drill = {
-  spawns: { template: 0, task: 0, field: 0, inbound: 0 }, // inbound: a Data Design's dependency check, one per design
+  // describe: the parent describe, one per entry — a template's or a design's (DESIGNER_DESCRIBES), so the key names
+  // the call for what it is on both rows (bus F-603; it read `template` for a design too). inbound: a Data Design's
+  // dependency check, one per design.
+  spawns: { describe: 0, task: 0, field: 0, inbound: 0 },
   thisRun: { tasksOk: 0, tasksFailed: 0, fieldsOk: 0, fieldsFailed: 0, fieldsUnresolvable: 0, fieldsSkippedUnresolvable: 0, inboundOk: 0, inboundFailed: 0, inboundRecheckFailed: 0 },
   resumedEntries: 0,
   entries: { documented: 0, failed: 0, cutOff: 0 },
@@ -874,7 +877,7 @@ for (const entry of batch.entries) {
     continue;
   }
   const args = tokens.slice(1).map((t) => (t === "{id}" ? String(entry.id) : t === "{name}" ? String(entry.name) : t));
-  if (docMode === "designer") { budgetLeft--; drill.spawns.template++; }
+  if (docMode === "designer") { budgetLeft--; drill.spawns.describe++; }
   const res = spawnCli(args);
   if (!res.ok) {
     // F-458: the token died, not the asset — nothing marked, the run stops.
@@ -996,8 +999,14 @@ for (const entry of batch.entries) {
       continue;
     }
     if (result.outcome === "budget") {
-      // Nothing marked: the doc says INCOMPLETE, the entry stays selectable,
-      // and the next invocation resumes from the doc's `_kb`.
+      // The doc says INCOMPLETE, the entry stays selectable, and the next
+      // invocation resumes from the doc's `_kb`. An entry this run selected
+      // AT status documented (`--statuses documented`, a re-describe) is the
+      // one case that would not stay selectable — no ordinary run selects
+      // documented — so it is marked stale here, keeping the banner's promise
+      // (bus F-602); every other selected status (pending, stale, failed) is
+      // already selectable and is left as it is.
+      if (entry.status === "documented") runManifest(["mark", "--key", entry.key, "--status", "stale"]);
       budgetExhausted = true;
       drill.entries.cutOff++;
       progress();

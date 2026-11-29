@@ -25,7 +25,7 @@
 // Run:  node plugins/gs-superadmin/test/engagement.mjs
 // Zero dependencies — Node built-ins only.
 // ─────────────────────────────────────────────────────────────────────────────
-import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -2038,7 +2038,7 @@ try {
       [readJson(est.listFile), readJson(est.staleKeysFile), readJson(est.keysFile)]);
     const kbCopy = readJson(join(planned.runDir, "kb-steps.json"));
     check("TPL-1: the run's KB copy holds the referenced templates' docs only (subject, body, variants, tokens, the capture and modified dates, the reading), the templates domain's folder and id field as the manifest records them, and the inputs it was read for",
-      isDeepStrictEqual(Object.keys(kbCopy.templates).sort(), ["tpl-day7", "tpl-nps", "tpl-renew", "tpl-renew-b", "tpl-welcome"]) && isDeepStrictEqual(kbCopy.templatesDomain, { folder: TEMPLATES_DOMAIN, idField: "templateId" }) &&
+      isDeepStrictEqual(Object.keys(kbCopy.templates).sort(), ["tpl-day7", "tpl-nps", "tpl-renew", "tpl-renew-b", "tpl-welcome"]) && isDeepStrictEqual(kbCopy.templatesDomain, { folder: TEMPLATES_DOMAIN, idField: "templateId", documentedInManifest: ["tpl-day7", "tpl-nps", "tpl-renew", "tpl-renew-b", "tpl-welcome"] }) &&
         isDeepStrictEqual(Object.keys(kbCopy.templates["tpl-nps"]).sort(), ["body", "bodyIncluded", "docPath", "lastVerified", "linkTracking", "modified", "subject", "title", "tokens", "variants"]) && kbCopy.templates["tpl-nps"].subject === "How is ${subj::gs-prod} working for you?" &&
         kbCopy.templates["tpl-day7"].linkTracking === null && kbCopy.templates["tpl-nps"].linkTracking.reading === "tracked-link-present" && isDeepStrictEqual(kbCopy.inputs.templateIds, ["tpl-day7", "tpl-nps", "tpl-promo", "tpl-renew", "tpl-renew-b", "tpl-unlisted", "tpl-welcome"]), [Object.keys(kbCopy.templates), kbCopy.templatesDomain, kbCopy.inputs]);
     // The sanctioned path, through the real scripts: register the missing ones, mark the stale ones, describe-batch
@@ -2121,6 +2121,31 @@ try {
         templateContentOf({ subject: "s", body: "", bodyIncluded: false, variants: [], tokens: null, lastVerified: null, modified: null }, "2026-08").editedAfterLastSend === null && templateContentOf({ subject: "s", body: "b", bodyIncluded: true, variants: [], tokens: null, lastVerified: null, modified: "2026-01-01 00:00:00 UTC" }, null).editedAfterLastSend === null && templateContentOf(null, "2026-08") === null);
     const ref = templatesReferenced([{ family: "template-months", cls: "all", rows: [{ email_log_v2_SourceId: { v: "p-onboard" }, email_log_v2_EmailTemplateId: { v: "tpl-welcome" }, summarize_month_of_email_log_v2_ExecutedDate: { k: "2026-05-01" }, count_of_email_log_v2_Gsid: { v: 3 } }, { email_log_v2_SourceId: { v: "p-onboard" }, email_log_v2_EmailTemplateId: { v: "tpl-welcome" }, summarize_month_of_email_log_v2_ExecutedDate: { k: "2026-07-01" }, count_of_email_log_v2_Gsid: { v: 1 } }, { email_log_v2_SourceId: { v: "p-gone" }, email_log_v2_EmailTemplateId: { v: "tpl-gone" }, summarize_month_of_email_log_v2_ExecutedDate: { k: "2026-07-01" }, count_of_email_log_v2_Gsid: { v: 1 } }, { email_log_v2_SourceId: { v: "p-onboard" }, summarize_month_of_email_log_v2_ExecutedDate: { k: "2026-07-01" }, count_of_email_log_v2_Gsid: { v: 2 } }, { email_log_v2_SourceId: { v: "p-onboard" }, email_log_v2_EmailTemplateId: { v: "tpl-old" }, summarize_month_of_email_log_v2_ExecutedDate: { k: "2024-01-01" }, count_of_email_log_v2_Gsid: { v: 2 } }] }], new Map([["p-onboard", {}]]), ["2026-05", "2026-06", "2026-07"]);
     check("templatesReferenced: the selected programs' rows over the window only, a send with no template id left out, and the latest month with a send per template", isDeepStrictEqual(ref.referenced, ["tpl-welcome"]) && ref.lastSend.get("tpl-welcome") === "2026-07", [ref.referenced, [...ref.lastSend]]);
+    // F-592: a doc moved aside by hand while its manifest entry still says documented. The plan counts it missing
+    // (no doc) AND puts its key on the mark-stale list, so the sanctioned commands re-document it; before the fix
+    // the register step kept it documented and the fetch selected nothing (calls 0). Judge: the doc is back on disk
+    // and its entry re-verified, through the real manifest and describe-batch scripts.
+    {
+      const npsDoc = join(KB_GAP, TEMPLATES_DOMAIN, "tpl-nps.md");
+      const aside = join(ROOT, "tpl-nps.md.aside");
+      check("F-592 set-up: after the gap-fill tpl-nps is documented with its doc on disk", existsSync(npsDoc) && readManifest().inventory[tplKey("tpl-nps")]?.status === "documented", readManifest().inventory[tplKey("tpl-nps")]);
+      renameSync(npsDoc, aside);
+      const p592 = pull({ kb: KB_GAP, phase: "plan" });
+      const e592 = p592.summary.estimate.templates;
+      check("F-592 plan: the doc-less documented template is missing and planned, registered, AND on the mark-stale list; the run's KB copy names it as held documented",
+        e592.missing === 1 && e592.planned === 1 && isDeepStrictEqual(readJson(e592.listFile), [{ templateId: "tpl-nps" }]) && isDeepStrictEqual(readJson(e592.staleKeysFile), [tplKey("tpl-nps")]) &&
+          isDeepStrictEqual(readJson(e592.keysFile), [tplKey("tpl-nps")]) && readJson(join(p592.runDir, "kb-steps.json")).templatesDomain.documentedInManifest.includes("tpl-nps"),
+        [e592, e592.staleKeysFile && readJson(e592.staleKeysFile)]);
+      const callsBefore = readFileSync(join(ROOT, "fake-state-gap", "argv.jsonl"), "utf8").split("\n").filter(Boolean).length;
+      const reg592 = run(MANIFEST, ["upsert-batch", "--manifest", manifestPath, "--domain", TEMPLATES_DOMAIN, "--file", e592.listFile, "--id-field", e592.idField, "--partial"]);
+      const mark592 = run(MANIFEST, ["mark", "--manifest", manifestPath, "--keys-file", e592.staleKeysFile, "--status", "stale"]);
+      const fill592 = run(DESCRIBE_BATCH, ["--manifest", manifestPath, "--domain", TEMPLATES_DOMAIN, "--command", "gs-admin --json jo email template --id {id}", "--doc-mode", "template", "--out-dir", join(KB_GAP, TEMPLATES_DOMAIN), "--keys-file", e592.keysFile, "--limit", "50", "--bin", FAKE]);
+      const calls592 = readFileSync(join(ROOT, "fake-state-gap", "argv.jsonl"), "utf8").split("\n").filter(Boolean).slice(callsBefore).map((l) => JSON.parse(l).argv.join(" ")).filter((a) => a.includes("jo email template --id"));
+      check("F-592 gap-fill: register, mark stale, fetch — one describe of tpl-nps, its doc back on disk, its entry documented again",
+        reg592.code === 0 && mark592.code === 0 && fill592.code === 0 && Number(fill592.json?.documented) === 1 && calls592.length === 1 && calls592[0].includes("--id tpl-nps") &&
+          existsSync(npsDoc) && readManifest().inventory[tplKey("tpl-nps")]?.status === "documented",
+        [reg592.stderr?.slice(-300), mark592.stderr?.slice(-300), fill592.json ?? fill592.stderr?.slice(-300), calls592]);
+    }
   }
 
   // ══ The account timeline (ACC-1): one account by day, over the same fictional tenant ══

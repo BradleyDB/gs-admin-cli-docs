@@ -52,7 +52,8 @@
 // one `hookSpecificOutput.additionalContext` line naming the failure and the
 // remedy ("run /gs-superadmin:setup"); CLI mode prints the same text on
 // stderr and exits non-zero so setup stops. Success: hook silent (unless a
-// belt or the OneDrive note below has something to say), CLI one stdout line
+// belt, the OneDrive note, the scaffold vintage or the catalog vintage below
+// has something to say), CLI one stdout line
 // naming the target so setup's transcript shows which plugin the workspace is
 // linked to. The script ends through process.exitCode — never process.exit
 // after a stdout write (the F-360 class; check 19's stdout-then-exit row).
@@ -72,7 +73,7 @@
 // RESTRICTED, mode "builtins", id DS-43): this runs at every session start,
 // and a local import would widen the syntax-failure surface.
 // ─────────────────────────────────────────────────────────────────────────────
-import { lstatSync, realpathSync, symlinkSync, unlinkSync, statSync } from "node:fs";
+import { lstatSync, realpathSync, symlinkSync, unlinkSync, statSync, readFileSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
@@ -276,7 +277,66 @@ function main() {
     }
   }
 
+  // Catalog vintage (bus F-595): one sentence per session start when the
+  // workspace catalog (.gs-superadmin/catalog.json, which setup generates from
+  // the installed CLI) declares an older CLI than the plugin's bundled catalog
+  // (reference/version.json, a few bytes). Hook mode only, read-only, no spawn:
+  // the line cannot tell a stale workspace from an installed CLI older than the
+  // plugin supports (re-running setup on such a CLI rebuilds the same catalog),
+  // so it names both remedies in order — Bradley's ruling 2026-11-29. A
+  // workspace catalog at or past the bundled version, an absent or unreadable
+  // one, or a version that is not three numeric parts says nothing: the guard's
+  // unrecognized-command ask covers a CLI newer than both (it runs
+  // `gs-admin --version` when it already asks).
+  if (HOOK_MODE) {
+    const vintage = catalogVintage(join(cwd, WORKSPACE_DIR, "catalog.json"), join(target, "reference", "version.json"));
+    if (vintage) {
+      notes.push(
+        `the workspace catalog was generated from gs-admin ${vintage.workspace}, older than the ${vintage.bundled} this plugin supports, ` +
+          `so skills read an older command list and the guard asks about every command added since — ` +
+          `if gs-admin --version prints a version older than ${vintage.bundled}, update it first (npm i -g @gainsight/gs-admin-cli@${vintage.bundled}), ` +
+          `then run /gs-superadmin:setup to regenerate the catalog and cheatsheet`,
+      );
+    }
+  }
+
   return conclude({ ok: true, line: `${LINK_REL} -> ${target} (${outcome})`, notes });
+}
+
+/**
+ * The workspace catalog's CLI version and the bundled one, when the workspace's
+ * is OLDER; null otherwise (equal, newer, either file absent or unreadable, or
+ * a version that is not three numeric parts). Reads two files, writes nothing.
+ * @param {string} wsCatalogPath @param {string} bundledVersionPath
+ * @returns {{ workspace: string, bundled: string } | null}
+ */
+function catalogVintage(wsCatalogPath, bundledVersionPath) {
+  /** @param {string} p @param {(j: any) => unknown} pick */
+  const readVersion = (p, pick) => {
+    try {
+      const v = pick(JSON.parse(readFileSync(p, "utf8").replace(/^\uFEFF/, "")));
+      return typeof v === "string" && /^\d+\.\d+\.\d+$/.test(v) ? v : null;
+    } catch {
+      return null;
+    }
+  };
+  const bundled = readVersion(bundledVersionPath, (j) => j?.cliVersion);
+  if (bundled === null) return null;
+  const workspace = readVersion(wsCatalogPath, (j) => j?.meta?.cliVersion);
+  if (workspace === null) return null;
+  return verCompare(workspace, bundled) < 0 ? { workspace, bundled } : null;
+}
+
+// SANCTIONED COPY (F-232 pattern) of hooks/gs-admin-guard.mjs verCompare:
+// numeric X.Y.Z compare. Both files are builtins-only (check-imports RESTRICTED
+// DS-43 and R-1), so neither can import a shared home; keep the two in step.
+// Callers pass only versions that already matched /^\d+\.\d+\.\d+$/.
+/** @param {string} a @param {string} b */
+function verCompare(a, b) {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
+  return 0;
 }
 
 try {
