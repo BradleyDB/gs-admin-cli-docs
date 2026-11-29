@@ -5304,10 +5304,13 @@ remaining 1, calls 0, capped true (hb-20261025-02, R17 R3). Removed after: the s
 directories and the moved-aside copy. Left by design: the sandbox KB's engagement-pace.json, re-measured by the
 refresh as every refresh does. The consumer workspace's catalog was not touched (still 1.0.10, the owner's ruling).
 
-Builder measurement, F-595 (2026-11-29, no tenant): the shipped guard run with the real CLI 1.0.14 on PATH over a
+Builder measurement, F-595 (2026-11-29, no tenant; superseded the same day by the review's spawn-free read, below):
+the shipped guard run with the real CLI 1.0.14 on PATH over a
 scratch workspace whose catalog says 1.0.10, for `gs-admin frobnicate`: the ask ends "the installed gs-admin is
 1.0.14 and the catalog was generated from 1.0.10: run /gs-superadmin:setup to regenerate the catalog from the
-installed CLI, then retry. Approve only if intended."; the whole hook run 0.94 s.
+installed CLI, then retry. Approve only if intended."; the whole hook run 0.94 s. After the review's fix (the version
+READ from the installed package beside the gs-admin launcher on PATH, nothing run), the same scratch workspace and
+command: the same remedy text, the hook run 0.13 s.
 
 Banked for the tester round:
 
@@ -5329,7 +5332,10 @@ Banked for the tester round:
 4. Walk: email-report (model-invocable; the tester invokes it). Tenant: sandbox. Login: needed. Minutes: 10. Start
    when: arm 3 done. Its step 5 gained one mark command; the walk runs the gap-fill (4a to 4c) with one referenced
    template's doc moved aside first. Pass bar: the 4a summary counts missingTemplatesHeld 1 and step 5 re-documents
-   that template; stop at the first ask that would write the tenant (none is expected).
+   that template; stop at the first ask that would write the tenant (none is expected). email-engagement's SKILL.md
+   changed too (the pointer to email-report's item 5 and the staleKeysFile gloss, prose only): walk it once
+   (model-invocable) through its template gap-fill on arm 3's scratch dashboard before removing it; pass bar: it
+   runs the three commands in order and the mark line is not skipped when staleKeysFile names the held template.
 5. F-602 and F-603 on one design (designer mode). Tenant: sandbox. Login: needed. Minutes: 8. Start when: any time
    the login allows. F-602: F-602's own Repro sequence; pass bar selected 1 at the end. F-603: the design doc prints
    `- name:` once and the summary's drilldowns.spawns reads describe 1 (no template key).
