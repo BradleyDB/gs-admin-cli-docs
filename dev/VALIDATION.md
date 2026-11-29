@@ -4881,11 +4881,16 @@ CAPTURED design reads as having none.
 (3) A workspace that adopted the list under the interim recipe.
 Tenant: sandbox. Login: needed (it describes again): run it inside (1)'s login. Minutes: 3.
 Start when: (1) finished.
-Steps: in the scratch workspace of (1), re-run describe-batch with `--doc-mode raw
---statuses documented` to leave a summary doc, then run it again with `--if-changed
---statuses documented` and no `--doc-mode`.
-FIXED: the summary doc is upgraded to the composite on that run (not skipped as unchanged).
-BROKEN: `skippedUnchanged 1` over a doc with no `_kb`.
+Steps (reworded 2026-11-28 after the tester round @ hb-20261128-02, Noticed item 2: the
+first wording's second step ran `--if-changed --statuses documented`, which a spawn budget
+can cut, leaving a documented entry with an INCOMPLETE doc that no ordinary run selects,
+F-602): in the scratch workspace of (1), re-run describe-batch with `--doc-mode raw
+--statuses documented --limit 1` to leave a summary doc; re-queue the domain with
+`manifest.mjs mark --domain data-designer-designs --from-status documented --status stale`;
+then run the ordinary loop (no `--statuses`, no `--doc-mode`) until `moreRemaining false`.
+FIXED: the summary doc ends as the composite with `_kb` and a complete provenance line,
+and the last run reads `moreRemaining false`.
+BROKEN: a doc with no `_kb` after the loop drains, or `skippedUnchanged 1` over it.
 
 (4) Setup walked through Phase 4 and Phase 5 on a 1.0.14 workspace (owed since F-593: no
 round has reached the passage; the owner's question in session, 2026-11-28).

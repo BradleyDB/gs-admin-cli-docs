@@ -16,7 +16,7 @@ Version: plugins/gs-superadmin/.claude-plugin/plugin.json
 Canary: plugins/gs-superadmin/skills/dev-canary/SKILL.md description
 Dev-only: dev plugins/gs-superadmin/skills/dev-canary
 Checks: battery review ci walk
-Pointer: 2026-11-28 · data-designs-domain · PR #78 · hb-20261128-02 · next free F-601
+Pointer: 2026-11-28 · data-designs-domain · PR #78 · hb-20261128-02 · next free F-604
 Hooks: dev/hooks/pre-push is the tracked source of this clone's .git/hooks/pre-push (install: cp dev/hooks/pre-push .git/hooks/pre-push — LF, executable); it blocks main, runs the two doc gates (check-doc-drift, check-stale-facts) on dev's pushed tip, and runs check-instance-data on EVERY ref (F-423) — each gate over the TREES BEING PUSHED, checked out one by one into a temporary worktree, never over the checkout the hook runs in; WHICH commits are gated is read from the receiving remote itself (git ls-remote --heads --tags), never from tracking refs, and the hook refuses when it cannot establish the set, naming the recovery (F-584). Beside each tree the push's other text is gated too (F-588): every gated commit's message (every check) and its author and committer identities (the private patterns alone), a pushed annotated tag's message and tagger line, and every pushed ref's NAME — gated first, before the hook prints it, refused unprinted. The checker is staged once per push in a temporary folder of its own OUTSIDE every worktree and pointed at each tree with --root, so the pushed tree cannot pre-plant it (F-589). A worktree shares the hooks and the checker reads the main checkout's private-pattern config from there; the hook inherits PRIVATE_INSTANCE_PATTERNS from the shell (from Git Bash, set MSYS2_ENV_CONV_EXCL=PRIVATE_INSTANCE_PATTERNS beside it — AGENTS.md § Data hygiene). After editing dev/hooks/pre-push, re-copy it into .git/hooks (cmp the two).
 Release checklist: dev/RELEASE-CHECKLIST.md (repo-specific gates + the fill-in close-out note; the /dev-loop skill Step 4 remains the procedure of record)
 Walk hint (DS-44, 2026-09-07; procedure fixed by F-415, 2026-09-08): no CI suite executes
@@ -3739,6 +3739,30 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-603 — OPEN
+Reported: 2026-11-28 (builder)
+Severity: polish — cosmetic: the counts and the doc's facts are right, a label and a repeated line are wrong
+Source: tester Noticed line hb-20261128-02 (VALIDATION, tester round, Noticed) item 6
+What: describe-batch counts a design's describe under spawns.template, and a design doc's key list prints name twice
+Repro: describe-batch on one design in designer mode: the summary reads spawns template 1; the written doc lists name: twice
+Expected: the summary names the parent describe for what it is (a key that reads true for both rows of DESIGNER_DESCRIBES, decided with the readers of that summary in mind) and name is printed once
+
+## F-602 — OPEN
+Reported: 2026-11-28 (builder)
+Severity: polish — reachable only through a --statuses documented run, which the shipped prose tells the user not to use; the banner is shared with template mode and older than this release; the re-queue verb recovers it
+Source: tester Noticed line hb-20261128-02 (VALIDATION, tester round, Noticed) item 2
+What: A designer-mode run cut by the spawn budget under --statuses documented leaves the entry documented while its doc says INCOMPLETE, resumes on the next describe-batch run; no ordinary run selects it
+Repro: document one design, then --doc-mode raw --statuses documented, then --if-changed --statuses documented (cut by the 30-spawn budget), then the ordinary loop: selected 0, moreRemaining false, the doc still INCOMPLETE (scripts/doc-lib.mjs line 1033)
+Expected: either a budget-cut entry stays selectable by the ordinary loop, or the banner names the re-queue; check: the sequence ends with selected 1, or the banner says to re-queue. The banked arm 3 step that drove this path is reworded in VALIDATION in the same commit as this log
+
+## F-601 — OPEN
+Reported: 2026-11-28 (builder)
+Severity: polish — the journal entry is a pointer for a human reading a rollback, nothing reads it by program; the command, the ask and the snapshot itself are right
+Source: tester Noticed line hb-20261128-02 (VALIDATION, tester round, Noticed) item 1
+What: The guard journal's kb-snapshot names the catalog namespace folder, so a write in a suffixed domain (designs, chains, email templates) points a rollback reader at the wrong KB folder
+Repro: in a workspace whose manifest holds a data-designer-designs domain, approve one dd d write and read changes/JOURNAL.md: kb-snapshot reads <slug>/data-designer/ (hooks/gs-admin-guard.mjs, kbRef, line 2241)
+Expected: the folder resolved from the manifest's recorded list command for that command's domain (the one home, doc-lib resolveRecordedDomains), never built from the namespace; check: a dd d create journal entry names <slug>/data-designer-designs/
+
 ## F-600 — VERIFIED
 Reported: 2026-11-28 (builder)
 Severity: polish — what the skill says is still true (a rule's prepared source is attached through a template, and there is no inline builder); the new commands are a capability the skill does not mention, not a wrong instruction
@@ -3749,6 +3773,19 @@ Expected: one version-conditional sentence after a live read of what a design au
 Fix: 2026-11-28 (tester) — By ROLE INVERSION (the owner instruction in session, 2026-11-28): the TESTER wrote the fix, the BUILDER gives the verdict. Commit c4f9d6e on data-designs-domain adds one version-conditional sentence to the change-request SKILL.md Data-source mode paragraph: on CLI 1.0.14 and later a plan can also author a Data Design (dd d create, then add-task or edit-task), within limits read from the 1.0.14 package and run once on the sandbox. Half one, read: tasks/add-task/index.js lines 8-10 and 51 route only extract and join (merge); tasks/index.js marks transform, pivot, union and ai-transform as stubs not yet wired; designs/delete/index.js line 59 aborts a delete when the check is not eligible or finds dependents, unless --force; set-rule-source-template.js attaches a templateId, and no rules-engine command takes a design. Half two, LIVE on the sandbox, four approved asks: dd d create --name zz-f600-probe (materialized false); dd d add-task, one mdaExtract task on company; list, describe and dependencies each answered (eligible false); dd d delete --yes refused with dependency check is not eligible (status unknown) - delete aborted; dd d delete --yes --force deleted it; the list then returns 0 rows. Merge was not run live (package only, the owner ruling). Bumps nothing (0.60.0). The walk of the changed passage follows (the owner types /gs-superadmin:change-request). Record: VALIDATION, tester round @ hb-20261128-02, arm 5.
 Judge: The builder verdict, independent of the tester: the sentence against the installed 1.0.14 package and against the live record of arm 5 in VALIDATION (exit codes and literal outputs), and that it contradicts nothing in the paragraph around it
 Verified: 2026-11-28 (builder, data-designs-domain @ hb-20261128-02) — Builder verdict by ROLE INVERSION (the tester wrote c4f9d6e), judged without the tester's reading: each clause re-read in the installed 1.0.14 package. tasks/add-task/index.js routes category extract and join and throws not yet implemented for the rest; tasks/index.js marks transform, pivot, union and ai-transform stubs; the catalog's eight data-designer designs commands hold no materialize, run or schedule (preview samples task output, it runs nothing); set-rule-source-template.js posts a templateId against the rule's own config, and no rules-engine command takes a design; common/design-dependencies.js reports eligible false with the sentence design may not be materialized; designs/delete/index.js blocks when the check is not eligible or counts dependents, unless force. The live record (VALIDATION, tester round, arm 5) agrees: materialized false, eligible false, delete with yes exit 1, with force exit 0, list 0 rows after. Nothing in the paragraph around it is contradicted (set-source-template still takes a template). One limit, stated not fixed: not eligible was measured on one unmaterialized design with one extract task; a design later materialized in the UI is unmeasured. Walk: change-request typed by the owner reached its first ask through the sentence (Walk line).
+Noticed (hb-20261128-02), dispositioned 2026-11-28 (builder): (1) the guard journal's
+kb-snapshot folder - logged F-601, polish; (2) a budget-cut --statuses documented run
+leaving a documented entry with an INCOMPLETE doc - logged F-602, polish, and the banked
+arm 3 in VALIDATION reworded to re-queue and drain instead of driving that path; (3) the
+guard refusing or asking on dd d reads from a workspace whose catalog is 1.0.10 - a sample
+of F-595, no new number, read with that entry at its reopen; (4) a sandbox read's ask
+naming the production manifest - a sample of F-596, no new number; (5) a union task's
+--field refusing 16 labels from its own list - the owner's ruling, asked in session, not
+yet given; the plugin records them as permanent gaps, as designed; (6) the spawn summary's
+template label on a design describe and name printed twice - logged F-603, polish. None
+gates this PR: F-599's mechanism met every arm and probe, and the three logged items go to
+the next builder round's polish batch. The scratch folders the tester left (zz-cp7-guard,
+zz-cp7-setup) are the owner's to remove.
 
 ## F-599 — VERIFIED
 Reported: 2026-11-28 (builder)
