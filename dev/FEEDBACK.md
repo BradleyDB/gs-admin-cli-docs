@@ -3741,29 +3741,32 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-606 — OPEN
+## F-606 — DEFERRED (past 0.61.0)
 Reported: 2026-11-29 (builder)
 Severity: polish — the line is right and the session is told to relay it (operating model, Drift guard); what is missing is the owner seeing it whatever the session does
 Source: tester Noticed line hb-20261129-01 item 1 (VALIDATION, tester round @ hb-20261129-01, arm 1); logged on Bradley's ruling 2026-11-29: polish, show it on screen
 What: F-595's session-start sentence reaches only the session's model; the owner sees nothing on screen unless the session relays it
 Repro: terminal launch from a workspace whose .gs-superadmin/catalog.json is older than the bundled reference/version.json; look at the terminal before the first message: nothing is shown, while the session's start context carries the sentence
 Expected: the SessionStart hook also returns the sentence as a systemMessage, which Claude Code shows the user; measured live in a fresh terminal session (whether a SessionStart systemMessage renders is itself the first measurement)
+Defer: 2026-11-29 (auto, release ceremony) - past 0.61.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-605 — OPEN
+## F-605 — DEFERRED (past 0.61.0)
 Reported: 2026-11-29 (builder)
 Severity: polish — the template is reached on a later run, never stranded (F-592's defect is gone); the budget goes to the oldest stale entries, which are gaps too
 Source: tester Noticed line hb-20261129-01 item 2 (VALIDATION, tester round @ hb-20261129-01, email-report walk); logged on Bradley's ruling 2026-11-29: a new polish finding, not a reopen of F-592
 What: email-report's gap-fill step 4c item 5 fetches without a keys file, so a template budget smaller than the queue of entries already stale is spent on those first and a template step 4a counted (the held one F-592 marks stale) waits for a later run
 Repro: a KB whose templates domain holds entries already stale; move one referenced template doc aside (entry documented); run email-report program mode through 4a (missingTemplatesHeld 1), then item 5's three lines with --limit 1: the fetch documents another stale entry, not the held one (sandbox: 64 stale, the held one 36th)
 Expected: item 5's fetch takes a keys file of the templates 4a counted (missing and held), as the dashboard and email-engagement gap-fills do, so item 5's budget reaches them first; check: with --limit 1 the held template is documented
+Defer: 2026-11-29 (auto, release ceremony) - past 0.61.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-604 — OPEN
+## F-604 — DEFERRED (past 0.61.0)
 Reported: 2026-11-29 (builder)
 Severity: polish — cosmetic: the two estimates round to the same minute, so the sentence compares a number with itself; the choice and its cost are right
 Source: tester Noticed line hb-20261129-01 item 4 (VALIDATION, tester round @ hb-20261129-01, Noticed)
 What: The dashboard interview's customer-lists ask reads 'makes the first pull about 2 minutes instead of about 2 minutes' on a one-program selection
 Repro: dashboard.mjs new <scratch> then answer programs names:<one active program> and step through to the customer-lists question with next; read its ask
 Expected: when the two estimates round to the same figure the ask says the lists add little time (or gives seconds), never 'about N instead of about N'
+Defer: 2026-11-29 (auto, release ceremony) - past 0.61.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
 ## F-603 — VERIFIED
 Reported: 2026-11-28 (builder)
@@ -3859,7 +3862,7 @@ Judge: independent of the builder's list: (a) the catalog delta is recomputed by
 Review, code finder (2026-11-27, builder; back after the note above): 4 findings. (1) The task rows' new _index changes every design template's content fingerprint, so a workspace moving to CLI 1.0.14 re-documents each one once, and the first draft's CHANGELOG said the docs are the same: the cost is now stated in the CHANGELOG, MAINTAINERS, the typedef comment and the setup notes, and the choice of making the key invisible to the fingerprint is logged as F-598 for the owner's ruling, not built here. (2) and (3) the two pinned carrier sentences read as if 1.0.8 had left 22: reworded (that release left 20, 1.0.14 added two), the pinned tokens unchanged. (4) no designer fixture carries a row with _index: carried with F-598. Everything else the finder checked held: byte-identity of the auth module and of every file the seven facts rest on, the read-verb re-audit, the admitted set recomputed as 26 and equal to the pinned list, AUTH_DEATH and FIELD_NOT_FOUND untouched. These fixes are in the commit after a8cfd0c; the battery ran after them.
 Verified: 2026-11-27 (tester, adopt-cli-1-0-14 @ hb-20261127-03) — on adopt-cli-1-0-14 at 1941deb, clean, canary matching. (1) check-stale-facts and check-doc-drift exit 0; data/catalog.json meta cliVersion 1.0.14, totalCliCommands 196, mcpTools 190. (2) the installed package is 1.0.14; dist/core/auth/index.js lines 28 and 31, No stored token found. Run gs-admin login to authenticate. and Access token has expired. Run gs-admin login to re-authenticate., both match AUTH_DEATH, its five comment mentions do not; pinFactsFor applied true at 1.0.14, 1.0.12 and 1.0.11 with 7 commands, false at 1.0.10. (3) describe-batch suite 200 PASS with the F-456 sweep at 1.0.14 and the pinned 26; the gate driven directly on the bundled catalog: dd d describe exit 0 documented 1, dd d preview and dd d dependencies exit 1, is not a describe-shaped read. (4) setup and change-request typed by the owner, each first ask declined, nothing written. (5) gs-admin dd d create --name zz-test with the session cwd in a scratch workspace with no catalog drew Mutating Gainsight command: gs-admin data-designer designs create, declined. Full record: VALIDATION, F-597 tester round @ hb-20261127-03
 
-## F-596 — OPEN
+## F-596 — DEFERRED (past 0.61.0)
 Reported: 2026-11-27 (tester)
 Severity: polish — it warns about more tenants, never fewer, so nothing unsafe passes; the cost is a prompt naming production for a command that cannot reach it
 Source: hb-20261127-02 tester round, Noticed item 1 (VALIDATION F-593 / CP-5, tester round, guard wiring); logged by the builder on the owner's ruling, 2026-11-27: polish
@@ -3867,6 +3870,7 @@ What: the guard's approval prompt names the tenants of the session's project fol
 Repro: from a session whose project folder is a workspace with a production and a sandbox manifest: cd into a scratch folder that holds .gs-superadmin and one sandbox tenant folder, then issue a catalog-mutating gs-admin command there (the round used re r run-now on a fake id) and read the ask's tenant line; decline it
 Expected: the tenant line is read from the workspace the command runs in (the cd target the tokenizer already records) and falls back to the session's project folder only when that cannot be resolved, saying which it used; at the next round touching the guard's tenant line
 Carried: 2026-11-29 (builder) — not in the fix/release-blockers-f595-f592 round, by this entry's own trigger: that round changes the guard's unrecognized-command remedy and its journal pointer, not the tenant line. One correction to the Expected for whoever builds it: the tokenizer does NOT record a cd target (hooks/gs-admin-guard.mjs tokenize returns words, segment starts, inert, redirections, substitutions, quoted and arithmetic spans; no cd, Set-Location or pushd handling exists), so the fix starts with reading a literal cd target out of the segments before the gs-admin invocation, then the workspace walk from there. Still OPEN polish, never auto-deferred: the release ceremony defers it once.
+Defer: 2026-11-29 (auto, release ceremony) - past 0.61.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
 ## F-595 — VERIFIED
 Reported: 2026-11-27 (builder)
