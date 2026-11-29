@@ -797,9 +797,10 @@ function traceRelationshipsBuild(out) {
 // command label, its corpus, the root id key and the describe template.
 const DESCRIBE_BATCH_SPECS = [
   { command: "dd t describe", DD: FX.DESIGNER_DRILLDOWN, idKey: "templateId", domain: "data-designer", template: "gs-admin --json dd t describe --template-id {id}", tag: "t" },
-  { command: "dd d describe", DD: FX.DESIGN_DRILLDOWN, idKey: "configId", domain: "data-designer-designs", template: "gs-admin --json dd d describe --config-id {id}", tag: "d" },
+  { command: "dd d describe", DD: FX.DESIGN_DRILLDOWN, idKey: "configId", domain: "data-designer-designs", template: "gs-admin --json dd d describe --config-id {id}", tag: "d",
+    also: { command: "dd d dependencies", payloads: [FX.DESIGN_DEPS.withDependents] } },
 ];
-function traceDescribeBatch(out, { command, DD, idKey, domain, template, tag }) {
+function traceDescribeBatch(out, { command, DD, idKey, domain, template, tag, also = null }) {
   const root = join(tmpdir(), `gs-superadmin-trace-db-${tag}-${process.pid}`);
   rmSync(root, { recursive: true, force: true });
   mkdirSync(join(root, ".gs-superadmin"), { recursive: true });
@@ -813,7 +814,12 @@ function traceDescribeBatch(out, { command, DD, idKey, domain, template, tag }) 
   // the three levels, as paths inside the DESIGNER_DRILLDOWN object and as the payloads themselves
   const LEVEL_PATHS = ["template", ...Object.keys(DD.tasks).map((t) => `tasks.${t}`), ...Object.entries(DD.fields).flatMap(([t, m]) => Object.keys(m).map((f) => `fields.${t}.${f}`))];
   const levels = (dd) => [dd.template, ...Object.values(dd.tasks), ...Object.values(dd.fields).flatMap((m) => Object.values(m))];
-  const labelsFor = (dd) => Object.fromEntries(levels(dd).map((p) => [JSON.stringify(p), command]));
+  // `also`: a second payload the same spawn parses under ANOTHER command's
+  // label (a design's dependency check, CP-7 e) — labelled and folded with its
+  // own fixtures, so a read of it inside describe-batch lands on that row.
+  const alsoLabels = also ? Object.fromEntries(also.payloads.map((p) => [JSON.stringify(p), also.command])) : {};
+  const alsoFixtures = also ? { [also.command]: also.payloads } : {};
+  const labelsFor = (dd) => ({ ...Object.fromEntries(levels(dd).map((p) => [JSON.stringify(p), command])), ...alsoLabels });
   // F-410: the manifest never depends on the variant — the upserted list is built
   // from the unmodified module-level fixture — so init + upsert-batch run ONCE and
   // every run starts from a snapshot of that pristine manifest instead of two
@@ -840,7 +846,7 @@ function traceDescribeBatch(out, { command, DD, idKey, domain, template, tag }) 
   let runs = 0;
   const base = runOnce(DD);
   runs++;
-  foldSpawn(out, base, { [command]: levels(DD) });
+  foldSpawn(out, base, { [command]: levels(DD), ...alsoFixtures });
   const o = out.get(command);
   let unprobed = 0;
   const seen = (base[command] ?? []).filter((p) => !isWalkOrOp(p));
@@ -857,7 +863,7 @@ function traceDescribeBatch(out, { command, DD, idKey, domain, template, tag }) 
       const got = runOnce(variant);
       runs++;
       o.probed.add(p);
-      foldSpawn(out, got, { [command]: levels(variant) }, { deleted: p });
+      foldSpawn(out, got, { [command]: levels(variant), ...alsoFixtures }, { deleted: p });
       const revealed = (got[command] ?? []).filter((q) => !baseline.has(q) && !isWalkOrOp(q) && q !== p);
       if (revealed.length) mergeAlternates(o.alternates, { [p]: revealed });
     }
@@ -865,7 +871,7 @@ function traceDescribeBatch(out, { command, DD, idKey, domain, template, tag }) 
   o.probes.runs += runs;
   o.probes.unprobed += unprobed;
   rmSync(root, { recursive: true, force: true });
-  return { runs, observed: (base[command] ?? []).length };
+  return { runs, observed: (base[command] ?? []).length, labels: Object.keys(base) };
 }
 
 function enumerateReaders() {
@@ -1007,6 +1013,10 @@ const result = {
       (dsn?.pluginKeys.length ?? 0) > 0 && !dsn?.keys.some((k) => k.includes("_kb")), { keys: dsn?.keys, db: dbDesign });
   check("dd d describe (CP-7): `_index` on the task rows is NOT read (position never keys anything), and the two count keys ARE — tenant-deps reads them to decide whether a row is blind, by type (a number or the string \"?\"), never as arithmetic",
     !!dsn && !dsn.keys.includes("data._tasks[]._index") && dsn.keys.includes("data._tasks[]._fieldCount") && dsn.keys.includes("data._tasks[]._filterCount"), dsn?.keys.filter((k) => /Count|_index/.test(k)));
+  check("dd d dependencies (CP-7 e): the row is measured through the real describe-batch spawn as well as in process (the design run's dependency stdout is labelled), and it reads the `data` copy's eligible and references — never the handler's root spread or its flattened rows",
+    dbDesign.labels.includes("dd d dependencies") && result.commands.find((o) => o.command === "dd d dependencies")?.keys.includes("data.eligible") &&
+      !result.commands.find((o) => o.command === "dd d dependencies")?.keys.some((k) => /^(eligible|references|_flatDependencies)|data\._flatDependencies/.test(k)),
+    { labels: dbDesign.labels, keys: result.commands.find((o) => o.command === "dd d dependencies")?.keys });
   const uncovered = enumeration.filter((f) => !covered.has(f));
   check(`enumeration: every script that parses JSON is a traced module or a named rule-out (${enumeration.length} files)`, uncovered.length === 0, { uncovered });
   const missingFiles = [...covered].filter((f) => !existsSync(join(PLUGIN, f)));

@@ -1195,9 +1195,15 @@ check("decode: common entities", decode("&lt;a&gt; &quot;x&quot; &#39;y&#39;&nbs
     statsOf(undefined).inbound === "none" && statsOf(undefined).complete === true && statsOf({ status: "pending" }).complete === false && statsOf({ status: "failed", error: "x" }).complete === false &&
       statsOf({ status: "ok", eligible: true, dependents: [] }).complete === true && statsOf({ status: "ok", eligible: true, dependents: [] }).inbound === "ok");
   const progOf = (inbound) => designerDocProgress({ _kb: { ...base, inbound } });
-  check("CP-7 e resume reader: an inbound record of the typedef's shape is read; one that is not (a status outside the three, an `ok` with no boolean eligible, dependents not rows) reads as NO composite — start over, never trust",
+  check("CP-7 e resume reader: an inbound record of the typedef's shape is read; one that is not (a status outside the three, an `ok` with no boolean eligible, dependents not rows, a null dependent) is DROPPED from the view — the composite stands with its tasks, the record reads as none (`no check on file`), and nothing throws",
     progOf({ status: "pending" })?.inbound === "pending" && progOf({ status: "ok", eligible: false, dependents: [] })?.inbound === "ok" &&
-      [{ status: "done" }, "ok", { status: "ok", dependents: [] }, { status: "ok", eligible: true }, { status: "ok", eligible: true, dependents: [{ fields: "x" }] }].every((ib) => progOf(ib) === null));
+      [{ status: "done" }, "ok", null, { status: "ok", dependents: [] }, { status: "ok", eligible: true }, { status: "ok", eligible: true, dependents: [{ fields: "x" }] }, { status: "ok", eligible: true, dependents: [null] }]
+        .every((ib) => { const p = progOf(ib); return p !== null && p.inbound === "none" && p.kb.inbound === undefined && p.tasksOk === 1 && p.complete === true; }));
+  check("CP-7 e resume reader: the composite's OWN keys still decide whether it is a composite at all — a bad task status is null whatever the inbound record says",
+    designerDocProgress({ _kb: { ...base, tasks: { t1: { status: "done" } }, inbound: { status: "pending" } } }) === null);
+  check("CP-7 e provenance: an answer kept after a failed re-check says so, with both dates",
+    /2 dependent\(s\) as of 2026-11-28T00:00:00\.000Z \(a re-check on 2026-12-01T00:00:00\.000Z failed; this earlier answer is kept\)\)/.test(
+      renderDesignerDoc({ name: "N", key: "k", id: "dsn-1", payload: { configId: "dsn-1", _tasks: [] }, envelope: false, kb: /** @type {*} */ ({ ...base, inbound: { status: "ok", capturedAt: "2026-11-28T00:00:00.000Z", ...DESIGN_INBOUND, recheckFailed: { at: "2026-12-01T00:00:00.000Z", error: "x" } } }), capturedAt: "T", noun: "design" }).split("\n")[2]));
   const prov = (inbound, noun) => renderDesignerDoc({ name: "N", key: "k", id: "dsn-1", payload: { configId: "dsn-1", _tasks: [] }, envelope: false, kb: /** @type {*} */ ({ ...base, inbound }), capturedAt: "T", noun }).split("\n")[2];
   check("CP-7 e provenance: the line names the asset by the table's noun and says the check's outcome in four distinct ways — N dependents with the date, unknown when not eligible, failed (retried), not yet run",
     /design describe \+ task\/field drilldowns — 1\/1 task\(s\), 0\/0 field\(s\) drilled, 2 dependent\(s\) as of 2026-11-28T00:00:00\.000Z\)/.test(prov({ status: "ok", capturedAt: "2026-11-28T00:00:00.000Z", ...DESIGN_INBOUND }, "design")) &&

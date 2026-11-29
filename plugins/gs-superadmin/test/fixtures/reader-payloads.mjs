@@ -964,7 +964,7 @@ export const DESIGN_DRILLDOWN = {
 // displayName), the design's output `collectionId`, null created/modified
 // fields, and `properties` on report rows only.
 const depsPayload = (eligible, references, message) => {
-  const flat = references.map((r) => ({ area: r.entityType, assetName: r.entityName, fields: (r.columnReferences ?? []).map((c) => c.displayName || c.name || c.dbName).join(", "), entityId: r.entityId }));
+  const flat = references.map((r) => ({ area: r.entityType, assetName: r.entityName, fields: (r.columnReferences ?? []).map((c) => c.displayName || c.name || c.dbName || "").filter(Boolean).join(", "), entityId: r.entityId }));
   const rec = { configId: "dsn-1", eligible, notMaterializedOrIneligible: !eligible, references, _flatDependencies: flat, dependencyCount: flat.length, areaCount: new Set(flat.map((f) => f.area)).size, _summaryMessage: message };
   return { result: true, data: rec, ...rec };
 };
@@ -975,7 +975,10 @@ const depRef = (entityType, entityId, entityName, columnReferences, extra = {}) 
 export const DESIGN_DEPS = {
   withDependents: depsPayload(true, [
     depRef("RULE", "rule-usage-1", "Acme Usage Health", [{ dbName: "GSID", displayName: "GSID" }, { dbName: "LAST_VISIT" }]),
-    depRef("REPORT", "rep-usage-1", "Acme Days Since Last Visit", [{ dbName: "Name", displayName: "Name" }], { properties: {} }),
+    // column naming, every branch of the CLI's own fold: displayName first, a
+    // blank displayName falls to `name`, then `dbName`; a column with no name
+    // at all is dropped
+    depRef("REPORT", "rep-usage-1", "Acme Days Since Last Visit", [{ dbName: "Name", displayName: "Name" }, { displayName: "", name: "Segment", dbName: "SEGMENT__gc" }, { dbName: null }], { properties: {} }),
   ], "This dataspace has dependencies and is used in the product areas below. Deleting it might break things elsewhere. (2 dependencies across 2 areas)"),
   none: depsPayload(true, [], "No Dependencies Found — deleting this dataspace won't affect any other areas."),
   notEligible: depsPayload(false, [], "Not eligible for dependency check (design may not be materialized). Dependency status is unknown via this API."),
@@ -986,7 +989,7 @@ export const DESIGN_INBOUND = {
   eligible: true,
   dependents: [
     { area: "RULE", id: "rule-usage-1", name: "Acme Usage Health", fields: ["GSID", "LAST_VISIT"], collectionId: "c0ffee00-0000-4000-8000-00000000d5a1" },
-    { area: "REPORT", id: "rep-usage-1", name: "Acme Days Since Last Visit", fields: ["Name"], collectionId: "c0ffee00-0000-4000-8000-00000000d5a1" },
+    { area: "REPORT", id: "rep-usage-1", name: "Acme Days Since Last Visit", fields: ["Name", "Segment"], collectionId: "c0ffee00-0000-4000-8000-00000000d5a1" },
   ],
 };
 

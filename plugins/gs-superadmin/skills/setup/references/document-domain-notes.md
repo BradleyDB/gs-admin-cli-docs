@@ -108,8 +108,11 @@ one-off payloads captured outside the batch, the standalone path is
 store the semantic flow skeleton; canvas geometry (most of the ~287 KB payload)
 is dropped and the full payload is re-fetchable with `jo p describe --id`."
 Existing raw program docs from earlier plugin versions stay as they are — the
-operator MAY regenerate them compact by re-running the domain through
-`describe-batch.mjs` with `--statuses documented` (a workspace-side choice; the
+operator MAY regenerate them compact by re-queueing the domain's documented entries
+(`manifest.mjs mark --domain <domain> --from-status documented --status stale`) and
+re-running the ordinary loop — never by looping `describe-batch.mjs` on `--statuses
+documented`, which re-selects the same first entries on every invocation (a
+workspace-side choice; the
 plugin never deletes or rewrites existing docs unasked). Omit `--if-changed` on
 such a conversion run: the content fingerprint sees unchanged tenant content and
 would skip the re-render, leaving the old-format doc in place. Applies to
@@ -179,8 +182,10 @@ summary-only docs written by earlier plugin versions upgrade on the next re-run 
 a workspace that moves from CLI 1.0.12 or earlier to 1.0.14 re-documents every
 template once: the template payload gained a key per task row there, so each reads
 as changed the first time, and a composite left incomplete starts over) —
-to upgrade an existing KB deliberately, run the domain once with `--statuses
-documented`. The mode verifies the drilldown flags and the template's task count
+to upgrade an existing KB deliberately, re-queue the domain's documented entries
+(`manifest.mjs mark --domain <domain> --from-status documented --status stale`, spelled
+out under "Data Designs" below) and run the ordinary loop: a loop on `--statuses
+documented` re-selects the same first entries forever. The mode verifies the drilldown flags and the template's task count
 against the catalog and payload before spawning anything and refuses if either no
 longer matches (a CLI adoption re-derives the drilldown grammar — the plugin's
 `MAINTAINERS.md`, "Designer drilldown grammar"). **The first time a run documents
@@ -194,8 +199,8 @@ row."
 
 A Data Design (`dd d describe --config-id`) is documented exactly as the section above
 describes a template: the same designer doc-mode, selected by the recorded describe
-command whatever the domain is named, the same budget, resume, permanent-gap and
-`--if-changed` rules, the same composite doc — with `configId` where a template has
+command whatever the domain is named, the same budget (one call more per design, priced
+below), resume, permanent-gap and `--if-changed` rules, the same composite doc — with `configId` where a template has
 `templateId`. Two things differ, both measured on a sandbox at 1.0.14 (2026-11-28):
 
 - **The task rows carry no counts.** Every task row of a design shows its field and
@@ -204,8 +209,9 @@ command whatever the domain is named, the same budget, resume, permanent-gap and
 - **One more call per design: Gainsight's dependency check** (`dd d dependencies
   --config-id`), made first and stored in the doc with the time it answered. It has
   three outcomes and they are three different statements — never merge them:
-  dependents **listed** (the rules and reports that read the design's output, and the
-  fields each reads); checked, **none found**; and **not eligible** — the check does
+  dependents **listed** (the assets that read the design's output, each with its
+  product area and the fields it reads — rules and reports on the sandbox measured;
+  the check covers other areas too); checked, **none found**; and **not eligible** — the check does
   not run for a design that is not materialized, so its dependents are UNKNOWN. On
   that sandbox 13 of 20 designs were not eligible. A check that fails is retried on the
   next run and keeps the entry failed meanwhile, like a failed task.
@@ -214,10 +220,29 @@ A design costs 2 + tasks + show-fields calls. Measured: 2.4–2.9 s per call ove
 calls in 194 s; 40 calls in 114 s), the dependency check itself 3–5 s when not eligible
 and 9–13 s when it runs. The stored answer is not refreshed by `--if-changed` while the
 design itself is unchanged — a report built on a design last week is not in its doc
-until the design is re-documented: a run that re-enters a design whose doc is already
+until the design is re-documented. A run that re-enters a design whose doc is already
 complete asks the check again and reuses the drilldowns (one design describe and one
-check per design), so `--statuses documented` WITHOUT `--if-changed` re-asks for the
-whole domain. A run resuming an unfinished design keeps the answer it already has. deps-report prints the date beside every answer. **The first time a run
+check per design); a run resuming an unfinished design keeps the answer it already has.
+If a re-check fails, the earlier answer stays in the doc with its own date and a note
+that the re-check failed — it is never replaced by a failure.
+
+**Re-asking (or upgrading) a whole domain — re-queue it, never loop on `--statuses
+documented`.** `--statuses documented` selects the same first entries on every
+invocation (an entry is `documented` again the moment it is re-documented), so a loop on
+it never ends and never reaches the rest. Mark the domain's documented entries stale
+once, then run the ordinary Phase 5 loop, which drains as it goes:
+
+`node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest.json --domain <designs-domain> --from-status documented --status stale`
+
+`<designs-domain>` is the domain `report`'s `domains_indexed` shows recorded from the
+designs list. Then document as usual WITHOUT `--if-changed` (with it, an unchanged
+design that already holds an answer is skipped, which is the point of that flag). Use
+this same command for a workspace that adopted the list before plugin 0.60.0: its
+entries are `documented` summary docs, the ordinary loop never selects a documented
+entry, and nothing upgrades them until they are re-queued. A re-ask pass is all
+describe-and-check pairs, and a check that runs takes 9–13 s: pass `--spawn-budget 10`
+on such a pass so one invocation stays inside the shell's two-minute limit (the default
+of 30 is priced for drilldowns at about 2.5 s a call). deps-report prints the date beside every answer. **The first time a run
 documents Data Designs, tell the user**: "Design docs store the design describe, its
 task and field drilldowns, and Gainsight's dependency check for the design as of the
 run; the check does not run for a design that is not materialized, and for those the

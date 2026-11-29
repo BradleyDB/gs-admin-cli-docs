@@ -133,9 +133,12 @@ never under a name already taken:
   wording of that check's three outcomes are in `document-domain-notes.md` under "Data
   Designs".
 - **A workspace that adopted this list before plugin 0.60.0** holds summary docs for it
-  (the design's header and one row per task). Nothing has to be re-indexed: the next
-  documenting run over the domain re-documents each entry once, into the full doc —
-  say that this is why the first run after the update is long.
+  (the design's header and one row per task), and they are marked documented, so no
+  ordinary run selects them again: they stay summary docs until re-queued. Nothing has
+  to be re-indexed — re-queue the domain once (the `manifest.mjs mark --domain …
+  --from-status documented --status stale` command in `document-domain-notes.md` under
+  "Data Designs") and the next documenting runs re-document each entry into the full
+  doc. Offer this to the user when `report` shows such a domain; never run it unasked.
 
 The list's flags and paging names are read from the 1.0.14 package and were seen on one
 sandbox (2026-11-27); the describe's three levels and the dependency check were run

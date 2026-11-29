@@ -456,7 +456,17 @@ if (docMode === "designer" && designerDescribe && "inbound" in designerDescribe)
         `${res.cmd?.path !== ib.path ? `resolves that to ${res.cmd?.path ?? "nothing"}` : `declares [${[...declaredIb].join(", ")}] for it`} — ` +
         `the command changed at this CLI pin: re-derive it (MAINTAINERS.md "Designer drilldown grammar") before documenting Data Designs.`
     );
-  inboundArgv = (id) => ["--json", ...pathTokens, ib.idFlag, id];
+  // The call goes to the SAME tenant, under the same global flags, as the
+  // describe it accompanies: everything the recorded command carries before
+  // its command path (`--json`, a one-off `--base-url <url>`, …) leads this
+  // argv too (review round: a fresh argv dropped them, so a describe aimed at
+  // one tenant by flag was followed by a check of the saved one). The path
+  // starts at the first non-flag word the resolver read (`rest[0]`).
+  const all = tokens.slice(1);
+  const pathStart = rest.length ? all.indexOf(rest[0]) : -1;
+  const globals = pathStart > 0 ? all.slice(0, pathStart) : [];
+  const lead = globals.includes("--json") ? globals : ["--json", ...globals];
+  inboundArgv = (id) => [...lead, ...pathTokens, ib.idFlag, id];
 }
 
 // ── Resolve how to run the CLI (no shell — argv is passed verbatim) ─────────
@@ -575,7 +585,7 @@ let budgetLeft = spawnBudget;
 let budgetExhausted = false;
 const drill = {
   spawns: { template: 0, task: 0, field: 0, inbound: 0 }, // inbound: a Data Design's dependency check, one per design
-  thisRun: { tasksOk: 0, tasksFailed: 0, fieldsOk: 0, fieldsFailed: 0, fieldsUnresolvable: 0, fieldsSkippedUnresolvable: 0, inboundOk: 0, inboundFailed: 0 },
+  thisRun: { tasksOk: 0, tasksFailed: 0, fieldsOk: 0, fieldsFailed: 0, fieldsUnresolvable: 0, fieldsSkippedUnresolvable: 0, inboundOk: 0, inboundFailed: 0, inboundRecheckFailed: 0 },
   resumedEntries: 0,
   entries: { documented: 0, failed: 0, cutOff: 0 },
 };
@@ -700,9 +710,11 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
   // (--if-changed would have skipped it), so the check is asked again while
   // every task and field is reused. A run resuming an UNFINISHED composite
   // keeps the answer it has — a budget-cut design is not re-asked on every
-  // re-invocation. Only with budget left for the call: a stored answer is
-  // never traded for "pending".
-  if (inboundArgv && resumable && prior.complete && budgetLeft > 0) kb.inbound = { status: "pending" };
+  // re-invocation. The stored answer is NEVER given up to ask (review round,
+  // 2026-11-28: the first cut reset the record to pending before the call, so
+  // a token death or a timeout on the re-check erased an answer that had been
+  // on file): the record stays as it is until a new answer replaces it.
+  const recheck = !!inboundArgv && !!resumable && prior.complete && kb.inbound?.status === "ok";
   const target = resolve(outDir, `${base}.md`);
   const write = () =>
     writeFileAtomicSync(
@@ -733,17 +745,28 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
   // frozen split: only the CLI's not-found sentence for a field is permanent)
   // — the record says failed, the entry stays failed, the next run asks again.
   // The answer is stamped with WHEN it was given: it is live state.
-  if (inboundArgv && kb.inbound && kb.inbound.status !== "ok") {
+  // A RE-CHECK (the record already holds an answer) that fails keeps that
+  // answer with its own date, notes the failed attempt beside it, and leaves
+  // the entry complete: an older answer said as older is still an answer. A
+  // re-check owed with no budget left stops the entry like any budget cut —
+  // nothing is marked, so the next run re-enters it and asks — rather than
+  // documenting it with the re-check silently skipped.
+  if (inboundArgv && kb.inbound && (kb.inbound.status !== "ok" || recheck)) {
     if (budgetLeft <= 0) stopped = true;
     else {
       budgetLeft--; drill.spawns.inbound++;
-      const r = spawnCli(inboundArgv(String(entry.id)));
+      // The design's id as the payload just described states it (the table's
+      // root id key); the manifest's entry id only when the body carries none.
+      const designId = designerDescribe && core[designerDescribe.idKey] != null ? String(core[designerDescribe.idKey]) : String(entry.id);
+      const r = spawnCli(inboundArgv(designId));
       if (!r.ok && isAuthDeath(r)) { authDead = printable(r.why, 200); stopped = true; }
       else {
         let rec = null;
         if (r.ok) { try { rec = designInboundFromPayload(JSON.parse(r.stdout)); } catch { /* non-JSON: a failed capture, below */ } }
+        const why = r.ok ? "dependency check output is not the expected JSON shape" : printable(r.why, 200);
         if (rec) { kb.inbound = { status: "ok", capturedAt: new Date().toISOString(), ...rec }; drill.thisRun.inboundOk++; }
-        else { kb.inbound = { status: "failed", error: r.ok ? "dependency check output is not the expected JSON shape" : printable(r.why, 200) }; drill.thisRun.inboundFailed++; }
+        else if (recheck) { kb.inbound = { ...kb.inbound, recheckFailed: { at: new Date().toISOString(), error: why } }; drill.thisRun.inboundRecheckFailed++; }
+        else { kb.inbound = { status: "failed", error: why }; drill.thisRun.inboundFailed++; }
         write();
       }
     }

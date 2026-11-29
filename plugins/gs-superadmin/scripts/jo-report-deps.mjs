@@ -96,7 +96,9 @@
 //   is OUT OF REACH and the report says so: a dataset cannot be traced to the
 //   design that produces it (CLI 1.0.12 and earlier have no design describe;
 //   on 1.0.14 and later `dd d describe` exists but its header names no output
-//   object — measured on a sandbox, 2026-11-27 — so the link is still absent),
+//   object — measured on a sandbox, 2026-11-27. A design's stored dependency
+//   check does carry its output object's id, for designs that have at least
+//   one dependent; THIS report does not read it — a reader gap, stated),
 //   dataset columns carry no lookup provenance, and the feeding system is
 //   NEVER inferred from payload text (payloads mention connector names in
 //   unrelated UI metadata — a known red herring). The index stays a faithful

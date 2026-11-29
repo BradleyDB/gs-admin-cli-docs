@@ -181,7 +181,12 @@
  *                                          dependents UNKNOWN, never "none"
  * @property {Array<{area: ?string, id: ?string, name: ?string, fields: string[],
  *             collectionId: ?string}>} [dependents]  designInboundFromPayload's rows
+ * @property {{at: string, error: string}} [recheckFailed]  an `ok` record only: a
+ *                                          later re-check failed and this earlier
+ *                                          answer was kept (cleared by the next
+ *                                          answer)
  *
+ * (The envelope rule below is the KB doc contract's, not this typedef's.)
  * Envelope rule: describe payloads may wrap the asset in { data: {...} } —
  * unwrap exactly one level, object-shaped only. Read-side homes, complete as
  * of v5 (every production spelling in the tree at 2026-09-02): describe-batch's
@@ -1021,7 +1026,8 @@ export function renderDesignerDoc({ name, key, id, payload, envelope, kb, captur
     (s.inbound === "ok"
       ? kb.inbound?.eligible === false
         ? ", dependents unknown (the dependency check is not eligible for this design)"
-        : `, ${(kb.inbound?.dependents ?? []).length} dependent(s) as of ${kb.inbound?.capturedAt ?? "?"}`
+        : `, ${(kb.inbound?.dependents ?? []).length} dependent(s) as of ${kb.inbound?.capturedAt ?? "?"}` +
+          (kb.inbound?.recheckFailed ? ` (a re-check on ${kb.inbound.recheckFailed.at} failed; this earlier answer is kept)` : "")
       : s.inbound === "failed" ? ", dependency check failed (retried next run)"
         : s.inbound === "pending" ? ", dependency check not yet run" : "") +
     (s.complete ? "" : "; INCOMPLETE — resumes on the next describe-batch run");
@@ -1054,12 +1060,21 @@ export function designerDocProgress(core) {
     if (!isRec(m)) return null;
     for (const rows of Object.values(m)) if (!Array.isArray(rows)) return null;
   }
-  // The optional inbound record: absent is fine; present, it must be the
-  // typedef's shape, and an "ok" one must carry its answer.
-  if (kb.inbound !== undefined) {
-    const ib = kb.inbound;
-    if (!isRec(ib) || !STATUSES.has(ib.status)) return null;
-    if (ib.status === "ok" && (typeof ib.eligible !== "boolean" || !Array.isArray(ib.dependents) || ib.dependents.some((d) => !isRec(d) || !Array.isArray(d.fields)))) return null;
+  // The optional inbound record: absent is fine. Present and NOT the typedef's
+  // shape (a status outside the three, an "ok" with no answer, a dependent
+  // that is not a row), it is DROPPED from the view and the rest of the
+  // composite stands — the record is additive, and one bad optional key must
+  // not cost the doc its drilldowns (review round, 2026-11-28: the first cut
+  // returned null, so tenant-deps read such a doc as summary-only and
+  // describe-batch re-drilled every task and field). Dropped reads as "no
+  // check on file": the writer asks again, the report says not captured.
+  const ib = kb.inbound;
+  const inboundOk = ib === undefined ||
+    (isRec(ib) && STATUSES.has(ib.status) &&
+      (ib.status !== "ok" || (typeof ib.eligible === "boolean" && Array.isArray(ib.dependents) && ib.dependents.every((d) => isRec(d) && Array.isArray(d.fields)))));
+  if (!inboundOk) {
+    const { inbound: _dropped, ...rest } = kb;
+    return { kb: /** @type {KbDesignerComposite} */ (rest), ...designerDrilldownStats(/** @type {KbDesignerComposite} */ (rest)) };
   }
   return { kb: /** @type {KbDesignerComposite} */ (kb), ...designerDrilldownStats(kb) };
 }
@@ -1834,7 +1849,7 @@ export const RECORDED_LANES = Object.freeze({
   // CLI 1.0.14 and later (CP-7): Data Designs — the assets themselves, where
   // `designers` holds design TEMPLATES. A workspace catalog older than 1.0.14
   // does not carry this list path; `since` lets the resolver stay quiet about
-  // a lane that catalog could never have recorded (LANE_SINCE below).
+  // a lane that catalog could never have recorded (laneSince below).
   designs: { path: "data-designer designs list", folder: "data-designer-designs", since: "1.0.14" },
   scorecards: { path: "scorecard list", folder: "scorecard" },
 });
@@ -1949,7 +1964,8 @@ export function laneTable(map) {
  * @param {string} args.bundledCatalogPath  the plugin's reference/catalog.json
  * @returns {{ dirs: Record<string, string>, basis: Record<string, string>, warnings: string[] }}
  *   basis per lane: "manifest recording" | "manifest recording (ambiguous)" | "flag --<lane>-domain" |
- *   "default (no recording)" | "default (no catalog)" | "default (list path not in this catalog)"
+ *   "default (no recording)" | "default (no catalog)" | "default (list path not in this catalog)" |
+ *   "default (list command needs CLI <version>; the catalog is <version>)" (a lane newer than the catalog — no warning)
  */
 export function resolveRecordedDomains({ startDir, domainsIndexed, inventory = null, lanes, defaults, overrides = {}, bundledCatalogPath }) {
   const dirs = { ...defaults };

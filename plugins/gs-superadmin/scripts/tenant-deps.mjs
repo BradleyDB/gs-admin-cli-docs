@@ -1318,7 +1318,9 @@ const DOMAIN_TABLE = {
   designs: { dir: DOMAINS.designs, title: "Data designs", csv: "tenant-deps-data-designs.csv", extract: extractDesignerUsages, designerShaped: true,
     // CP-7 e: each matching design's stored dependency check is reported as
     // "read by" — its own section and CSV, with the date the tenant answered.
-    inbound: { csv: "tenant-deps-data-design-dependents.csv" } },
+    // (the name minus .csv is 29 characters: the skill's --xlsx step names a
+    // sheet after it, and a sheet name holds 31)
+    inbound: { csv: "tenant-deps-design-dependents.csv" } },
   datasets: { dir: DOMAINS.datasets, title: "Journey datasets (journey-data-designer)", csv: "tenant-deps-journey-datasets.csv", extract: extractDatasetUsages },
 };
 

@@ -20,29 +20,42 @@ describe a design.
 - **deps-report lists designs.** A search for an object, field or connection now has a
   "Data designs" section beside "Data designers" (design templates): which designs read
   the object, which fields, through which connection. The report finds the domain from
-  the manifest's recorded list command, never from the folder's name.
+  the manifest's recorded list command, whatever its folder is called (the default
+  folder name is read only when nothing is recorded). With `--csv-dir` the rows are in
+  `tenant-deps-data-designs.csv`.
 - **And what reads each matching design.** Each design's doc stores Gainsight's own
   dependency check for it (`dd d dependencies`, one more call per design), and
-  deps-report prints it as "Read by": the rules and reports that read the design's
-  output, the fields each reads, and the date the tenant answered. The check does not
-  run for a design that is not materialized; the report says **unknown** for those,
-  never "none" (on the sandbox it was measured on, 13 of 20 designs). The stored answer
-  is as old as the design's doc: a report built on a design afterwards appears once the
-  design is re-documented.
-- **What your first run after updating does.** A workspace that indexed the designs list
-  under 0.58.1 or 0.59.0 holds summary docs for it; the next documenting run
-  re-documents each design once, at 2 + tasks + fields calls per design (about 2.5 to 3
-  seconds a call, measured). Design template docs are not touched by this version.
-  Workspaces that never indexed the list see it as an undecided candidate at setup, as
-  before.
+  deps-report prints it as "Read by": the assets that read the design's output (rules
+  and reports where measured), the fields each reads, and the date the tenant answered.
+  The check does not run for a design that is not materialized; the report says
+  **unknown** for those, never "none" (on the sandbox it was measured on, 13 of 20
+  designs), and **not captured** for a design whose doc holds no check. The stored
+  answer is as old as the design's doc: an asset built on a design afterwards appears
+  once the design is re-documented, and if a later re-check fails the earlier answer is
+  kept with its date. The report gains two caveats and five counts for this, and with
+  `--csv-dir` a `tenant-deps-design-dependents.csv` with a `state` column.
+- **If you indexed the designs list under 0.58.1 or 0.59.0, nothing upgrades by
+  itself.** Those docs are summary docs marked documented, and a documenting run never
+  selects a documented entry. Re-queue the domain once and document as usual:
+  `manifest.mjs mark --domain <the designs domain> --from-status documented --status
+  stale`. Each design then costs 2 + tasks + fields calls (about 2.5 to 3 seconds a
+  call, measured; the dependency check itself 3 to 13). Design template docs are not
+  touched by this version. Workspaces that never indexed the list see it as an undecided
+  candidate at setup, as before.
+- **Re-documenting a whole domain now has a command that finishes.** `manifest.mjs
+  mark --domain <d> --from-status documented --status stale` re-queues every documented
+  entry of one domain; the ordinary loop then drains it. The notes used to recommend
+  looping on `--statuses documented`, which re-selects the same first entries on every
+  invocation and never ends; they now say to re-queue (design templates and journey
+  programs included).
 - **A design doc without its field detail no longer reads as "no field usage".** A
   design's task rows show their counts as "?", and deps-report used to flag a row as
   carrying no field names only when a count was a number. It now flags both.
 - **The object dependency check's Data Designer entries are matched against designs
   too.** With `--live-deps`, a Data Designer dependent used to be looked up among design
   templates only; most of them are designs (90 of 102 on one sandbox).
-- **deprecate** resolves a design by name and reads its dependents on CLI 1.0.14 and
-  later, and still asks for the schedule; on 1.0.12 and earlier it asks for everything,
+- **deprecate** finds a design by name, describes it and runs its dependency check live
+  on CLI 1.0.14 and later, and still asks for the schedule; on 1.0.12 and earlier it asks for everything,
   as before. The email-report caveat about tracing a dataset to its design now says what
   each CLI version can and cannot read.
 - The helper scripts accept `dd d dependencies` as a read (it sends a query, no write).

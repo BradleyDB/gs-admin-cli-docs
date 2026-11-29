@@ -9,7 +9,7 @@
 // JSON.parse of a level's stdout inside describe-batch lands on the
 // `dd t describe` label. Nothing here parses a label string. Anything else
 // (an unknown template, a field the fixture lacks) fails the way the CLI does.
-import { readFileSync } from "node:fs";
+import { readFileSync, appendFileSync } from "node:fs";
 import { DESIGNER_DRILLDOWN, DESIGN_DRILLDOWN, DESIGN_DEPS } from "./reader-payloads.mjs";
 
 // FAKE_DD_OVERRIDE (the tracer's deletion probes): a JSON file holding a
@@ -38,19 +38,36 @@ const fail = (msg) => { process.stderr.write(msg + "\n"); process.exit(1); };
 // design's dependency check. FAKE_DD_DEPS picks the outcome — a key of
 // DESIGN_DEPS (default withDependents), `fail` for a transport-style failure,
 // or `garbage` for output that is not the payload.
-if (a.includes("dependencies")) {
+// FAKE_DD_LOG: append this call's argv (after the script path) as one JSON
+// line — the suites assert the exact argv of a call from it, where the
+// script's own counters could not see a dropped flag.
+if (process.env.FAKE_DD_LOG) appendFileSync(process.env.FAKE_DD_LOG, JSON.stringify(a.slice(2)) + "\n");
+// FAKE_DD_ANY_ID: answer for any design id (a two-design batch over the one
+// corpus design). Unset, only the corpus id is known, like a real tenant.
+const anyId = process.env.FAKE_DD_ANY_ID === "1";
+
+// The dependency check is recognised by its COMMAND WORDS in order, never by
+// a stray argv element (a `--field dependencies` drilldown is a describe).
+const depsAt = a.indexOf("dependencies");
+if (depsAt > 0 && a[depsAt - 1] === "designs" && a[depsAt - 2] === "data-designer") {
   const which = process.env.FAKE_DD_DEPS ?? "withDependents";
-  if (at("--config-id") !== DESIGN_DRILLDOWN.configId) fail("No design found");
+  // `fail` exits synchronously, so each line below is reached only when the
+  // ones above did not apply.
+  if (!anyId && at("--config-id") !== DESIGN_DRILLDOWN.configId) fail("No design found");
   if (which === "fail") fail("boom: simulated dependency-check failure");
   // the CLI's own expired-token sentence (dist/core/auth/index.js at 1.0.14)
   if (which === "auth") fail("Error: Access token has expired. Run `gs-admin login` to re-authenticate.");
-  if (which === "garbage") finish(JSON.stringify({ result: true, data: { unexpected: true } }));
+  // a value the fixture does not know is a FIXTURE error, loud and distinct
+  if (which !== "garbage" && !Object.hasOwn(DESIGN_DEPS, which)) { process.stderr.write(`fake-dd-cli: unknown FAKE_DD_DEPS "${which}"\n`); process.exit(3); }
+  // a real CLI without --json prints a table, which is not the payload
+  if (!a.includes("--json")) finish("Application Area  Dependency In  Fields Used");
+  else if (which === "garbage") finish(JSON.stringify({ result: true, data: { unexpected: true } }));
   else finish(JSON.stringify(DESIGN_DEPS[which]));
 } else {
   if (!(a.includes("dd") && a.includes("describe"))) fail("fake-dd-cli: only dd t describe, dd d describe and dd d dependencies are faked");
   const task = at("--task-id");
   const field = at("--field");
-  if (isDesign ? at("--config-id") !== DD.configId : at("--template-id") !== DD.templateId) fail(isDesign ? "No design found" : "No template found");
+  if (!anyId && (isDesign ? at("--config-id") !== DD.configId : at("--template-id") !== DD.templateId)) fail(isDesign ? "No design found" : "No template found");
   if (!task) finish(JSON.stringify(DD.template));
   else if (!field) {
     const t = DD.tasks[task];

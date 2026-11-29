@@ -1483,12 +1483,12 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
       check(`CP-7 e inbound (${name}): a dependency check that ${name === "fail" ? "exits non-zero" : "answers with another shape"} is a RETRYABLE failure — recorded failed with its reason and no answer, the drilldowns still captured, the entry FAILED (doc kept) and counted, never a design documented without its check`,
         f.rr.json?.documented === 0 && f.rr.json?.failed === 1 && f.kb?.inbound?.status === "failed" && why.test(f.kb.inbound.error ?? "") && f.kb.inbound.eligible === undefined &&
           Object.values(f.kb.tasks).every((t) => t.status === "ok") && f.rr.json?.drilldowns?.thisRun?.inboundFailed === 1 && entry?.status === "failed" &&
-          /1 of \d+ drilldown\(s\) failed \(retryable\); doc kept/.test(entry.error ?? "") && /dependency check failed \(retried next run\)/.test(f.text) && /INCOMPLETE/.test(f.text),
+          new RegExp(`^1 of ${taskN + fieldN + 1} drilldown\\(s\\) failed \\(retryable\\); doc kept`).test(entry.error ?? "") && /dependency check failed \(retried next run\)/.test(f.text) && /INCOMPLETE/.test(f.text),
         { summary: f.rr.json, inbound: f.kb?.inbound, entry });
       // …and the next run asks again and completes, re-spending nothing else.
       const again2 = batch(["--domain", f.domain, "--out-dir", f.out, "--bin", FAKE_DD_CLI, "--command", CMD]);
       check(`CP-7 e inbound (${name}): the next run retries ONLY the dependency check (one design describe, one check, no task or field call) and the entry documents`,
-        again2.json?.documented === 1 && again2.json?.drilldowns?.spawns?.inbound === 1 && again2.json?.drilldowns?.spawns?.task === 0 && again2.json?.drilldowns?.spawns?.field === 0 && kbOf(f.out)?._kb?.inbound?.status === "ok", again2.json ?? again2.stderr);
+        again2.json?.documented === 1 && again2.json?.drilldowns?.spawns?.template === 1 && again2.json?.drilldowns?.spawns?.inbound === 1 && again2.json?.drilldowns?.spawns?.task === 0 && again2.json?.drilldowns?.spawns?.field === 0 && kbOf(f.out)?._kb?.inbound?.status === "ok", again2.json ?? again2.stderr);
     }
     // The token dying ON the dependency check is not the design's failure
     // (F-458's rule, one spawn further): the run stops, nothing is marked,
@@ -1570,6 +1570,75 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     check("CP-7 e re-ask: re-documenting a complete, unchanged design without --if-changed makes one design describe and ONE dependency check, no task or field call, and the doc carries the NEW answer (2 dependents before, none now)",
       re.json?.documented === 1 && re.json?.drilldowns?.resumedEntries === 1 && re.json?.drilldowns?.spawns?.inbound === 1 && re.json?.drilldowns?.spawns?.task === 0 && re.json?.drilldowns?.spawns?.field === 0 &&
         before?.dependents?.length === 2 && after?.status === "ok" && after.eligible === true && after.dependents.length === 0, { summary: re.json, before, after });
+  }
+  // A RE-CHECK that does not answer never costs the answer on file (review
+  // round: the first cut reset the record to pending before the call).
+  {
+    const stale = () => manifest("mark", ["--key", `zz-designs/${DSN.configId}`, "--status", "stale"]);
+    const statusOf = () => JSON.parse(readFileSync(M, "utf8")).inventory[`zz-designs/${DSN.configId}`]?.status;
+    const held = kbOf(OUT_D)?._kb?.inbound; // the `none` answer of the re-ask above
+    stale();
+    const failed = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_DEPS: "fail" });
+    const afterFail = kbOf(OUT_D)?._kb?.inbound;
+    const lineFail = readFileSync(join(OUT_D, `${DSN.configId}.md`), "utf8").split("\n")[2];
+    check("CP-7 e re-check (fails): the answer on file is KEPT with its own date, the failed attempt is noted beside it (record, provenance line, a run counter of its own), and the entry stays documented — never a stored answer replaced by `failed`",
+      failed.json?.documented === 1 && failed.json?.failed === 0 && failed.json?.drilldowns?.thisRun?.inboundRecheckFailed === 1 && failed.json?.drilldowns?.thisRun?.inboundFailed === 0 &&
+        afterFail?.status === "ok" && afterFail.capturedAt === held?.capturedAt && isDeepStrictEqual(afterFail.dependents, held?.dependents) && /boom: simulated dependency-check failure/.test(afterFail.recheckFailed?.error ?? "") &&
+        /0 dependent\(s\) as of .* \(a re-check on \d{4}-\d\d-\d\dT[^ ]* failed; this earlier answer is kept\)/.test(lineFail) && !/INCOMPLETE/.test(lineFail) && statusOf() === "documented",
+      { summary: failed.json, afterFail, lineFail });
+    stale();
+    const dead = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_DEPS: "auth" });
+    const afterDead = kbOf(OUT_D)?._kb?.inbound;
+    check("CP-7 e re-check (token): the token dying on a re-check aborts the run as auth with the answer on file untouched (same date, same rows, still ok) and the entry left as it was",
+      dead.json?.aborted?.reason === "auth" && dead.json?.documented === 0 && afterDead?.status === "ok" && afterDead.capturedAt === held?.capturedAt && statusOf() === "stale", { summary: dead.json, afterDead });
+    const healed = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD]);
+    const afterHeal = kbOf(OUT_D)?._kb?.inbound;
+    check("CP-7 e re-check (answers again): the next answer replaces the record whole — new date, 2 dependents, the failed-attempt note gone",
+      healed.json?.documented === 1 && afterHeal?.status === "ok" && afterHeal.dependents.length === 2 && afterHeal.capturedAt !== held?.capturedAt && afterHeal.recheckFailed === undefined, { afterHeal });
+  }
+  // The check goes to the same tenant under the same global flags as the
+  // describe: the EXACT argv of the dependency call, read from the fake's log.
+  {
+    const log = join(ROOT, "dsn-argv.log");
+    register("zz-designs-argv");
+    const out = join(ROOT, "acme-sbx", "zz-designs-argv");
+    const rr = batch(["--domain", "zz-designs-argv", "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", "gs-admin --json --base-url https://acme--sbx.gainsightcloud.com dd d describe --config-id {id}"], { FAKE_DD_LOG: log });
+    const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
+    const deps = calls.filter((c) => c.includes("dependencies"));
+    check("CP-7 e argv: the dependency call is exactly the command's leading global flags (--json and a one-off --base-url with its value), the catalog path, --config-id and the design's id — one call, and every describe call carries the same globals",
+      rr.json?.documented === 1 && deps.length === 1 &&
+        isDeepStrictEqual(deps[0], ["--json", "--base-url", "https://acme--sbx.gainsightcloud.com", "data-designer", "designs", "dependencies", "--config-id", DSN.configId]) &&
+        calls.filter((c) => !c.includes("dependencies")).every((c) => c[0] === "--json" && c[1] === "--base-url" && c[2] === "https://acme--sbx.gainsightcloud.com"),
+      { deps, summary: rr.json ?? rr.stderr });
+  }
+  // The budget boundaries around the check need a SECOND design in the batch
+  // (one design always has a call left after its describe).
+  {
+    const two = join(ROOT, "dsn-two.json");
+    writeFileSync(two, JSON.stringify({ data: [{ configId: "dsn-a", name: "Acme A" }, { configId: "dsn-b", name: "Acme B" }] }));
+    const reg2 = (domain) => manifest("upsert-batch", ["--file", two, "--domain", domain, "--id-field", "configId", "--name-field", "name"]);
+    const kb2 = (out, id) => { try { return JSON.parse(readFileSync(join(out, `${id}.md`), "utf8").split("```json")[1].split("```")[0]).data._kb; } catch { return null; } };
+    const ANY = { FAKE_DD_ANY_ID: "1" };
+    const perDesign = 2 + taskN + fieldN; // describe + check + tasks + fields
+    // fresh: the budget ends exactly on the second design's describe
+    reg2("zz-two-fresh");
+    const outF = join(ROOT, "acme-sbx", "zz-two-fresh");
+    const fresh = batch(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", String(perDesign + 1)], ANY);
+    check("CP-7 e budget (fresh): a budget that ends on the second design's describe does NOT spend the check — one check in the run, the second doc says the check is not yet run, the entry is cut off (not marked), and the budget never goes negative",
+      fresh.json?.documented === 1 && fresh.json?.drilldowns?.budgetExhausted === true && fresh.json?.drilldowns?.spawnsUsed === perDesign + 1 && fresh.json?.drilldowns?.spawns?.inbound === 1 &&
+        fresh.json?.drilldowns?.entries?.cutOff === 1 && kb2(outF, "dsn-b")?.inbound?.status === "pending", { summary: fresh.json, b: kb2(outF, "dsn-b")?.inbound });
+    const fresh2 = batch(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", "40"], ANY);
+    // re-check: both complete, re-entered with a budget of 3
+    for (const id of ["dsn-a", "dsn-b"]) manifest("mark", ["--key", `zz-two-fresh/${id}`, "--status", "stale"]);
+    const heldB = kb2(outF, "dsn-b")?.inbound;
+    const re3 = batch(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", "3"], { ...ANY, FAKE_DD_DEPS: "none" });
+    const invNow = JSON.parse(readFileSync(M, "utf8")).inventory;
+    check("CP-7 e budget (re-check): a re-check owed with no call left is a budget cut, not a skipped re-check — the first design is re-asked and documented, the second is left stale with its stored answer intact, and the run says the budget ran out",
+      fresh2.json?.documented === 1 && heldB?.status === "ok" && re3.json?.documented === 1 && re3.json?.drilldowns?.budgetExhausted === true && re3.json?.drilldowns?.spawns?.inbound === 1 && re3.json?.drilldowns?.spawnsUsed === 3 &&
+        invNow["zz-two-fresh/dsn-a"]?.status === "documented" && invNow["zz-two-fresh/dsn-b"]?.status === "stale" &&
+        kb2(outF, "dsn-a")?.inbound?.dependents?.length === 0 && isDeepStrictEqual(kb2(outF, "dsn-b")?.inbound, heldB), { summary: re3.json, a: kb2(outF, "dsn-a")?.inbound, b: kb2(outF, "dsn-b")?.inbound });
+    const re4 = batch(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", "3"], { ...ANY, FAKE_DD_DEPS: "none" });
+    check("CP-7 e budget (re-check): the next run re-enters the second design and asks", re4.json?.documented === 1 && re4.json?.drilldowns?.spawns?.inbound === 1 && kb2(outF, "dsn-b")?.inbound?.dependents?.length === 0, re4.json);
   }
   // The flag gate reads THIS command's catalog row, not the template's.
   const catPath = join(ROOT, ".gs-superadmin", "catalog.json");
