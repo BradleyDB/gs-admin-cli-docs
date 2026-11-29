@@ -4813,3 +4813,129 @@ header)`, `Source Object`, `Connection` keys the template reader consumes.
 Before the build, tenant-deps over that scratch KB: `designersScanned 0` (it reads the
 `data-designer` folder only) - the gap CP-7 (b) closes; re-run after the build, offline, over
 the same two docs.
+
+After the build (same day, the branch's scripts, the same scratch KB, offline): tenant-deps
+resolved the designs lane from the manifest recording (`domainDirBasis.designs` "manifest
+recording"), `designsScanned 2`, `designsYielding 2`, rows on a system object, a connection
+type and a field by system name.
+
+The object check's DATA_DESIGNER area, measured for the area fold (`dm deps check --name
+company --areas DATA_DESIGNER`, read-only, polled to COMPLETED for that area): 102 dependents;
+by `entityId`, 90 are rows of `dd d list`, 3 are rows of `dd t list` (the sandbox lists 3
+templates), 9 are neither. So a Data Designer dependent is a design far more often than a
+template, and tenant-deps now reconciles the area against both lanes.
+
+The owner's ruling on CP-7 (e), asked in session with the sweep's figures (13 of 20 not
+eligible; 3 to 13 s a call; the package's Check Dependencies menu item not found on the
+sandbox): INGEST PER DESIGN - one `dd d dependencies` call when a design is documented, the
+answer stored in its doc, deps-report printing it as "Read by".
+
+Ingest, live, a second login the same day (the branch at e31ffeb plus the wording fix):
+(1) the two scratch designs marked stale and re-run with NO `--doc-mode` flag: `docMode
+designer` by default, both resumed (`resumedEntries 2`), 4 spawns in 28 s (one design
+describe and one check each), documented 2; tenant-deps then listed 14 dependents (5 and 9,
+the sweep's own figures for those two designs), `designsInboundListed 2`. (2) two more
+designs from scratch in a second scratch workspace, one the sweep called not eligible and
+one it called checked-with-none: run 1 budget 40, 114 s, 40 spawns (2 design, 2 check, 7
+task, 29 field), one documented and one cut off; run 2 resumed it, 17 spawns, 42 s. Their
+provenance lines read "5/5 task(s), 28/28 field(s) drilled, dependents unknown (the dependency
+check is not eligible for this design)" and "3/3 task(s), 16/16 field(s) drilled, 0
+dependent(s) as of <the run's time>"; tenant-deps: `designsInboundNone 1`,
+`designsInboundUnknown 1`, the Read by cells "none found by the check" and "UNKNOWN — the
+dependency check is not eligible for this design (it may not be materialized)", and the
+not-proven-absent caveat counting 1. Before the second login the same run met the expired
+token: it stopped after one spawn with nothing marked (the auth abort), and tenant-deps read
+the two older composites as "no check on file" - the fourth state, seen for real.
+Not seen live: a dependency check that fails for a reason other than the token (the suite's
+`fail` and `garbage` arms hold that path); a design with a pivot or union task.
+
+### Banked for the tester round (CP-7, F-599)
+
+(1) Designer doc-mode on a design, by default.
+Tenant: sandbox. Login: needed (live describes). Minutes: 4, priced from the first light (40
+spawns in 114 s). Start when: a token with 10 minutes left and one design id from `dd d list`.
+Steps: a scratch workspace (an empty `.gs-superadmin`, so the bundled catalog decides);
+`manifest.mjs init`, `upsert-batch` of ONE design row with `--domain data-designer-designs
+--id-field configId --describe-command "gs-admin --json dd d describe --config-id {id}"
+--list-command "gs-admin --json dd d list --limit 200 --page 1"`; `describe-batch.mjs` with no
+`--doc-mode`, re-invoked until `moreRemaining` is false.
+FIXED: `docMode` "designer"; the doc's provenance line says "design describe", counts every
+task and field, and ends with one of the three dependency sentences; `drilldowns.spawns.inbound`
+is 1 over the runs; the entry is documented.
+BROKEN: `docMode` raw, a doc with no `_kb`, or an entry documented with "dependency check not
+yet run".
+
+(2) Read by, against an independent source.
+Tenant: sandbox. Login: needed for (1) only; this arm reads the doc. Minutes: 3. Start when:
+(1) ran on a design the owner can open the Data Management dependency checker for (ask with
+the page open; do NOT use the Data Designer list's Delete).
+Steps: `tenant-deps.mjs --kb <the scratch tenant folder> --object <an object one of the
+design's extract tasks reads> --report <scratch>`; read the "Data designs" section and the
+"Read by" section.
+FIXED: the design is listed under "Data designs" with its configId; "Read by" names the same
+rules and reports the owner reads in the Data Management checker for the design's output, or
+says UNKNOWN for a design the check calls not eligible.
+BROKEN: a dependent the owner sees is missing from a `listed` design, or an UNKNOWN or NOT
+CAPTURED design reads as having none.
+
+(3) A workspace that adopted the list under the interim recipe.
+Tenant: sandbox. Login: needed (it describes again): run it inside (1)'s login. Minutes: 3.
+Start when: (1) finished.
+Steps: in the scratch workspace of (1), re-run describe-batch with `--doc-mode raw
+--statuses documented` to leave a summary doc, then run it again with `--if-changed
+--statuses documented` and no `--doc-mode`.
+FIXED: the summary doc is upgraded to the composite on that run (not skipped as unchanged).
+BROKEN: `skippedUnchanged 1` over a doc with no `_kb`.
+
+(4) Setup walked through Phase 4 and Phase 5 on a 1.0.14 workspace (owed since F-593: no
+round has reached the passage; the owner's question in session, 2026-11-28).
+Tenant: sandbox. Login: needed. Minutes: 15 (the candidate gate's lists, then one design
+documented at about 3 s a call). Start when: a token with 30 minutes left; the session's cwd
+moved into an EMPTY scratch folder (never the real workspace), so setup extracts the catalog
+from the installed 1.0.14 CLI.
+Steps: the owner types `/gs-superadmin:setup` (slash only); answer the first-run ask with
+sandbox; let it run to the candidate gate and record what it says about `data-designer
+designs list`; adopt it as the recipe says; in Phase 5 let it document ONE design (`--limit
+1`) and stop there.
+FIXED: the gate names the list as undecided and the session proposes its own domain
+`data-designer-designs` with id field `configId` and the describe command from
+index-scope-notes; Phase 5's batch reports `docMode` designer; the session tells the user the
+first-run sentence about Data Designs from document-domain-notes; nothing mutating is sent.
+BROKEN: the session excludes or blocks the list on the strength of an old sentence, adopts it
+under a taken name, documents it in raw mode, or reports the dependency check's "not
+eligible" as "no dependents".
+
+(5) F-600 by ROLE INVERSION (the owner's instruction in session, 2026-11-28): the TESTER
+writes change-request's sentence about design authoring; the BUILDER gives the verdict.
+Tenant: sandbox. Login: needed. Minutes: 20. Start when: arms (1) to (4) are done and the
+token has 15 minutes left. BOTH halves are required (the owner's ruling in session,
+2026-11-28: "live should be required ... there's no teeth to anything we do if we never
+actually verify it").
+Half one, read-only, no tenant write: read the installed 1.0.14 package's handlers for `dd d
+create`, `add-task`, `edit-task` and `delete` (dist/artifacts/handlers/data-preparation/
+designs/** and tasks/**) and their rows in the workspace catalog: which task types can be
+authored, what `delete` refuses and when, and whether ANY rules-engine command can attach a
+design (not a template) as a rule's source.
+Half two, LIVE on the sandbox, three mutating commands. Warn the owner first: each draws the
+guard's ask (it reads "Mutating Gainsight command: gs-admin data-designer designs <verb>"),
+and the owner approves each as it renders. Create one design named `zz-f600-probe`; add one
+extract task on a small object; confirm it appears in `dd d list --name zz-f600-probe` and
+that `dd d describe` and `dd d dependencies` answer for it (record `eligible`); delete it
+(`--yes`); confirm the list no longer returns it. Record what each command returned, exit
+codes included. The probe design must not outlive the arm: if a step fails, delete it before
+anything else, and say so if the delete itself fails.
+Only then add ONE version-conditional sentence to skills/change-request/SKILL.md's
+"Data-source mode" paragraph stating only what the two halves showed, bump nothing (0.60.0 is
+this PR's), commit it on this branch as its own commit, flip F-600 to FIXED with a Fix note
+that names the inversion and what was read and run, and walk the changed passage once (the
+owner types `/gs-superadmin:change-request` with a request that would author a design; stop
+at the first ask).
+If the owner declines any of the three asks, or the live half cannot run: write NO sentence,
+leave F-600 OPEN, record the arm as not run with the reason, and say which command was
+declined.
+FIXED (the builder's verdict, not the tester's): the sentence is true of what the live half
+returned and of the package at 1.0.14, names the version it holds for, contradicts nothing
+in the paragraph around it, the probe design is gone, and the walk's first ask is recorded.
+BROKEN: a claim about what an authored design can be used for that the live half did not
+show; a sentence with no version condition; a probe design left on the sandbox; a
+self-verified flip.
