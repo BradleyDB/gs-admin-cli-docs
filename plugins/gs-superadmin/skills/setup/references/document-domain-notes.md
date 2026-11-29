@@ -160,7 +160,8 @@ same template at ≈ 30 s there.
 INVOCATION, not per template: `--spawn-budget N` (default 30 calls ≈ 75 s) counts
 every call the run makes, and the composite doc is rewritten after each one. When
 the budget runs out mid-template the doc on disk says INCOMPLETE, the entry keeps
-its status, and the summary reports `budgetExhausted: true` with `moreRemaining:
+its status (except an entry the run re-described at status documented, which is
+marked stale so the ordinary loop resumes it), and the summary reports `budgetExhausted: true` with `moreRemaining:
 true` — re-invoke exactly as for any other domain and the next run resumes from
 the doc (skips what is captured, retries what failed). Size `--limit` at **1–2**
 templates per invocation and keep re-invoking until `moreRemaining: false`; the

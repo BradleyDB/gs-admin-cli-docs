@@ -5290,3 +5290,195 @@ Scratch left on disk for the owner to remove: the workspace folders `zz-cp7-guar
 `zz-cp7-setup`, and the session scratchpad's ws1. No probe design is left on the sandbox (arm
 5).
 
+## F-595 / F-592 release-blocker round — first light and the tester's arms (banked 2026-11-29, builder, branch fix/release-blockers-f595-f592; verdict at the token this branch's handoff mints)
+
+Builder first light, F-592, on the sandbox (2026-11-29, the owner's login, CLI 1.0.14, this checkout's scripts run by
+path from the consumer workspace with --kb sandbox). A scratch dashboard zz-f592 over one named program (an active
+sandbox program whose design references one documented template; Health off, customer lists off, leaders' copy none,
+re-documentation on), saved with its first refresh: exit 0, status ok, 26 calls made and 10 reused, redocumented
+templates planned 0. Set-up: the template's doc moved out of the KB while its manifest entry read status documented
+(last verified 2026-10-16). Then one refresh: exit 0, status ok, redocumented.templates planned 1, documented 1,
+failed 0, remaining 0, calls 1, capped false, cap 50; the doc back on disk byte-identical to the copy moved aside, its
+entry documented with last_verified 2026-11-29. Before this round the same set-up read planned 1, documented 0,
+remaining 1, calls 0, capped true (hb-20261025-02, R17 R3). Removed after: the scratch dashboard folder, its three run
+directories and the moved-aside copy. Left by design: the sandbox KB's engagement-pace.json, re-measured by the
+refresh as every refresh does. The consumer workspace's catalog was not touched (still 1.0.10, the owner's ruling).
+
+Builder measurement, F-595 (2026-11-29, no tenant; superseded the same day by the review's spawn-free read, below):
+the shipped guard run with the real CLI 1.0.14 on PATH over a
+scratch workspace whose catalog says 1.0.10, for `gs-admin frobnicate`: the ask ends "the installed gs-admin is
+1.0.14 and the catalog was generated from 1.0.10: run /gs-superadmin:setup to regenerate the catalog from the
+installed CLI, then retry. Approve only if intended."; the whole hook run 0.94 s. After the review's fix (the version
+READ from the installed package beside the gs-admin launcher on PATH, nothing run), the same scratch workspace and
+command: the same remedy text, the hook run 0.13 s.
+
+Banked for the tester round:
+
+1. F-595, the session-start line. Tenant: none. Login: not needed (the line reads two files). Minutes: 2. Start when:
+   the terminal launch from the consumer workspace (a fresh session: SessionStart, so not /reload-plugins). The
+   workspace catalog must still read 1.0.10 (`node -p "require('./.gs-superadmin/catalog.json').meta.cliVersion"`).
+   Pass bar: the session's start context carries one sentence naming 1.0.10 and the bundled 1.0.14, with the CLI
+   update (npm i -g @gainsight/gs-admin-cli@1.0.14) BEFORE /gs-superadmin:setup; ask the owner what the session
+   showed rather than inferring it. After the verdict the owner may re-run setup; the next session start is then
+   silent on the catalog (a second read, optional).
+2. F-595, the guard's ask. Tenant: none. Login: not needed. Minutes: 2. Start when: arm 1 done, same session. Issue
+   `gs-admin frobnicate` (not a command) and decline the ask. Pass bar: the ask names the installed version and the
+   catalog's (1.0.14 and 1.0.10) and says to run /gs-superadmin:setup; ask the owner to paste the rendered prompt.
+3. F-592, R17 R3's set-up on a scratch dashboard. Tenant: sandbox. Login: needed (a pull and one template fetch).
+   Minutes: 6 (measured above: the save and first pull about 3 minutes, the refresh about 1). Start when: a login
+   with 20 minutes left. Steps as the first light above, through the plugin's own entry line. Pass bar: the second
+   refresh's redocumented.templates reads documented 1, remaining 0 and capped false, and the doc is back on disk.
+   Remove the scratch dashboard after.
+4. Walk: email-report (model-invocable; the tester invokes it). Tenant: sandbox. Login: needed. Minutes: 10. Start
+   when: arm 3 done. Its step 5 gained one mark command; the walk runs the gap-fill (4a to 4c) with one referenced
+   template's doc moved aside first. Pass bar: the 4a summary counts missingTemplatesHeld 1 and step 5 re-documents
+   that template; stop at the first ask that would write the tenant (none is expected). email-engagement's SKILL.md
+   changed too (the pointer to email-report's item 5 and the staleKeysFile gloss, prose only): walk it once
+   (model-invocable) through its template gap-fill on arm 3's scratch dashboard before removing it; pass bar: it
+   runs the three commands in order and the mark line is not skipped when staleKeysFile names the held template.
+5. F-602 and F-603 on one design (designer mode). Tenant: sandbox. Login: needed. Minutes: 8. Start when: any time
+   the login allows. F-602: F-602's own Repro sequence; pass bar selected 1 at the end. F-603: the design doc prints
+   `- name:` once and the summary's drilldowns.spawns reads describe 1 (no template key).
+6. F-601: the suite's judge stands (a journal row needs an APPROVED write on the tenant, which no arm here makes). A
+   tester may read the kb-snapshot line of any write the owner approves for another reason.
+
+### Tester round @ hb-20261129-01 (2026-11-29, re-verification)
+
+Provenance: gs-admin-cli-docs on fix/release-blockers-f595-f592 at b6ca346, clean; the dev-canary skill's description
+reads hb-20261129-01, equal to the bus's Under test line; plugin 0.61.0 loaded by --plugin-dir from the working tree
+(terminal launch from the consumer workspace, a fresh session). Installed CLI @gainsight/gs-admin-cli/1.0.14; the
+workspace catalog's meta.cliVersion 1.0.10; the bundled reference/version.json cliVersion 1.0.14.
+
+Arm 1 (F-595, session-start line). The session's start context carried, as the third clause of the plugin-link line
+(after the scaffold-vintage and .new clauses): "the workspace catalog was generated from gs-admin 1.0.10, older than
+the 1.0.14 this plugin supports, so skills read an older command list and the guard asks about every command added
+since — if gs-admin --version prints a version older than 1.0.14, update it first (npm i -g
+@gainsight/gs-admin-cli@1.0.14); either way, then run /gs-superadmin:setup to regenerate the catalog and cheatsheet".
+No tenant named. Pass bar met as stated (one sentence, both versions, the npm update before setup). The owner, asked
+what the session showed: nothing was displayed in the terminal before the first message, and nothing is visible on
+scrolling back. So the line reaches the model's context only; the owner sees it only when the session relays it
+(Noticed item 1).
+
+Arm 2 (F-595, the guard's ask). `gs-admin frobnicate` from the consumer workspace (Bash tool), declined by the owner,
+who pasted the rendered prompt: "Hook PreToolUse:Bash requires confirmation for this command: Unrecognized gs-admin
+command (not in catalog [v]1.0.10): `gs-admin frobnicate` — the installed gs-admin is 1.0.14 and the catalog was
+generated from 1.0.10: run /gs-superadmin:setup to regenerate the catalog from the installed CLI, then retry. Approve
+only if intended. This workspace is read-only by default. Workspace manifests claim multiple tenants (prod (<prod
+url>); sandbox (<sandbox url>)) — confirm `gs-admin whoami` targets the intended one before approving. ⚠ At least one
+of these tenants is PRODUCTION (recorded at setup) — verify the target before approving. [plugin:gs-superadmin]".
+Pass bar met: both versions named (1.0.14 installed, 1.0.10 catalog) and /gs-superadmin:setup as the remedy; the
+CLI-differs-from-catalog branch (setup only, no update advice), which is right for an installed CLI at the bundled
+version.
+
+Guard-wiring line. `cd <workspace>/zz-cp7-guard && gs-admin re r run-now --id zz-fake` (an empty scratch folder, no
+.gs-superadmin), declined by the owner, who pasted: "Hook PreToolUse:Bash requires confirmation for this command:
+Mutating Gainsight command: gs-admin rules-engine rules run-now. This workspace is read-only by default. Workspace
+manifests claim multiple tenants (prod (<prod url>); sandbox (<sandbox url>)) — confirm `gs-admin whoami` targets the
+intended one before approving. ⚠ At least one of these tenants is PRODUCTION (recorded at setup) — verify the target
+before approving. [plugin:gs-superadmin]". The guard is wired. The tenant line names the session workspace's two
+manifests, not the cd target's (it has none): a further sample of F-596, carried OPEN, no new number.
+
+Arm 3 (F-592, R17 R3's set-up). Sandbox, the owner's login (token valid, about 50 minutes left at the start), CLI
+1.0.14, through `node .gs-superadmin/plugin/scripts/dashboard.mjs … --kb sandbox` from the consumer workspace. Scratch
+dashboard zz-f592 built through new / next / answer: programs named (one active program, "NPS Passive Notice", 19 sends
+in the last year, one documented template 71336613-…), window rolling:13, grouping none, no internal domains or test
+accounts, Health off on both pages, Templates on for admins, customer lists off, step detail off, leaders' copy none,
+re-documentation on (the default, cap 50), dry run skipped. (A first pick, "Legacy to Payfactors", last modified
+2024-03, drew "The selection holds NO program: nothing sent in the window" at the estimate, rightly; replaced.) Save
+with its first refresh: exit 0, status ok, redocumented.templates planned 0. Set-up: the template's doc moved out of
+the KB (sha1 72066b07…) while its manifest entry read status documented, last_verified 2026-10-21. One refresh: exit
+0, status ok, redocumented.templates planned 1, documented 1, failed 0, remaining 0; calls 1, cap 50, capped false;
+the doc back on disk with the same sha1 72066b07… (byte-identical); the entry documented, last_verified
+2026-11-29T22:17Z. Pass bar met (documented 1, remaining 0, capped false, the doc back). Before the fix the same set-up
+read documented 0, remaining 1, calls 0, capped true (hb-20261025-02).
+
+Arm 4, email-engagement walk (the tester invoked it; model-invocable). The changed passage is report mode's R2 template
+gap-fill: the dashboard refresh (mode P) runs its gap-fill inside dashboard.mjs and never executes the skill's three
+lines, so the walk went through R2 with arm 3's dashboard in it. A template held as documented with no doc: "NPS MP
+Promoter Notice" (70df1518-…, one template ae65f557-…, manifest status documented, last_verified 2026-10-21), its doc
+moved aside (sha1 551cb4b6…). (A first pick, fe1a417b-…, read status stale, already selectable, so it could not
+exercise the held path; restored byte-identical, sha1 3c97edef….) Walk: whoami (sandbox, valid) → R2 "A dashboard
+answers first": dashboard list shows zz-f592 holding 1 program (window 2025-11 to 2026-11); its report's held.programs
+lists only NPS Passive Notice, so the asked program is not held and the skill goes on to the plan with --name → plan
+report-20261129-1419: exit 0, 1 program, 25 calls, 144 s, token fits (and withProposals fits); estimate.kb 0 behind;
+estimate.templates referenced 1, inKb 0, missing 1, planned 1, listFile, staleKeysFile and keysFile all set, the stale
+keys file naming journey-email-templates/ae65f557-…. Planned 1 ≤ 50 and 6 s fits afterPullSeconds, so filled without
+asking, the three lines in order: (1) upsert-batch --partial: matchedExisting 1, the entry still documented after it
+(the pre-fix trap); (2) mark --keys-file <staleKeysFile> --status stale: marked 1, the entry stale; (3) describe-batch
+--keys-file <keysFile> --limit 1: selected 1, documented 1, failed 0, moreRemaining false; the doc back with sha1
+551cb4b6… (byte-identical), the entry documented 2026-11-29T22:20Z. The plan re-issued unchanged: templates inKb 1,
+missing 0, planned 0, staleKeysFile null. R3 run exit 0 (26 calls made, 10 reused); R4 report exit 0,
+closedMonthsOk true, 16 caveats; R6 relayed. Pass bar met: the three commands ran in order and the mark line was not
+skipped while staleKeysFile named the held template.
+
+Arm 4, email-report walk (the tester invoked it; program mode, --name the same program). The template's doc moved
+aside again (entry documented). Step 1: whoami, token valid 2155 s. Step 2: the paginate sweep, 6 pages, exit 0.
+Step 3: index over the 6 pages; gapsSample.referencedTemplatesMissing names ae65f557-…. Step 4a: er-gaps.mjs
+sandbox/_manifest.json 14 → stalePrograms 1075, stubPrograms 0, liveOnlyPrograms 11, missingTemplates 1,
+missingTemplatesHeld 1, tokenlessTemplates 600, tokenlessOrphanDocs 0, total 1687; domains journey /
+journey-email-templates by manifest recording. Pass bar half one met (missingTemplatesHeld 1). Step 4b: total 1687 >
+50, so the skill asks Full / Partial (first 50) / Skip; 4c's split gives programs min(budget, 1086) first, so item 5
+(the changed lines) is reached only with a budget above 1086 — the banked arm's 10 minutes did not price this KB's
+1075 TTL-stale programs. The owner's ruling, asked in session: answer 4b with Skip and run item 5's three lines on
+their own against the 4a files (the budget arithmetic, unchanged this round, is bypassed and stated). Item 5:
+(1) upsert-batch --file er-gap-templates.json --partial: matchedExisting 1, the entry still documented after it;
+(2) mark --keys-file er-gap-templates-stale.json (naming journey-email-templates/ae65f557-…) --status stale: marked
+1, the entry stale; (3) the fetch line with --limit 1: selected 1, documented 1, but a different entry (8207a578-…):
+the line carries no --keys-file and the templates domain held 64 entries already stale from earlier sessions, ours
+36th in manifest order (the skill's "A batch may also pick up entries already pending/stale/failed … they're gaps
+too"). The same line with --limit 40 (the template budget a Full run would leave): selected 40, documented 40, failed
+0, moreRemaining true; ours documented 2026-11-29T22:32Z, the doc back with sha1 551cb4b6… (byte-identical). 4d
+re-index: referencedTemplatesMissing []. Step 5 program report: exit 0, resolved 1, emailRows 1, templatesMissing 0,
+1 caveat (shallow report). Pass bar met as ruled (missingTemplatesHeld 1; item 5 re-documented the held template),
+with the fetch's unscoped selection noted (Noticed item 2). KB side effect, local only: 41 sandbox template docs
+re-documented (the 40 plus 8207a578-…), all previously stale.
+
+Cleanup after arms 3 and 4: sandbox/dashboards/zz-f592 and its six run directories (.gs-superadmin/tmp/engagement/
+dash-zz-f592-*) removed; dashboard list then holds 0. Left by design: the ad-hoc report and snapshot of the
+email-engagement walk (sandbox/reports-adhoc/engagement-2026-11-29.md, engagement-report-20261129-1419.json), the
+program report (program-2026-11-29.md), the er-* tmp files, and engagement-pace.json as every pull re-measures it.
+
+Arm 5 (F-602 and F-603, one design, designer mode). Sandbox, the same login (about 24 minutes left at the start), a
+scratch workspace in the session scratchpad with an empty .gs-superadmin (the bundled 1.0.14 catalog decides) and
+manifest sbx (init --environment sandbox). dd d list --limit 200 --page 1 through capture.mjs: 127 rows; one row,
+Active JO Senders (16411a0e-…), registered by upsert-batch --domain data-designer-designs --id-field configId
+--name-field name --date-field modifiedDateStr with the describe and list commands recorded (added 1). The ordinary
+loop, no --doc-mode: run 1 docMode designer, documented 0, more true, spawns {describe 1, task 3, field 25, inbound
+1}; run 2 documented 1, more false, spawns {describe 1, task 2, field 22, inbound 0}. F-603: the summary's
+drilldowns.spawns key is describe, no template key; the doc's key list carries one line `- name: Active JO Senders`
+(and again after the final composite below); provenance "Full describe doc (designer doc-mode: design describe +
+task/field drilldowns — 5/5 task(s), 47/47 field(s) drilled, 5 dependent(s) as of …)". F-603 pass bar met. F-602's
+Repro: --doc-mode raw --statuses documented --limit 1: docMode raw, documented 1, the doc without _kb, the entry
+documented; --if-changed --statuses documented (no --doc-mode): docMode designer, selected 1, documented 0,
+skippedUnchanged 0, spawns {describe 1, task 3, field 25, inbound 1}, cut by the 30-spawn budget; the entry now reads
+STALE (depth full; before the fix it stayed documented, hb-20261128-02), the doc "INCOMPLETE — resumes on the next
+describe-batch run", 3/5 task(s), 25/29 field(s); then the ordinary loop: run 1 selected 1, documented 1,
+skippedUnchanged 0, more false; the entry documented; the doc the complete composite (5/5 tasks, 47/47 fields, 5
+dependents) with _kb. F-602 pass bar met (selected 1 at the end). The review's auth and --upgrade siblings were not
+run live (the suite's arms).
+
+Arm 6 (F-601). No approved write this round, so no journal row to read. The judge run instead:
+`node plugins/gs-superadmin/test/guard-fixtures.mjs` on b6ca346, exit 0, "All guard fixture checks passed"; the five
+F-601 arms PASS (dd designs create → the recorded designs folder; dd templates delete keeps data-designer; re chains
+delete-schedule → rules-engine-chains; list-external-actions recorded alone never claims re rules delete-action; no
+recording → the namespace folder).
+
+Noticed (hb-20261129-01), each in the verdict report with its full shape:
+1. The F-595 session-start sentence reaches only the model's context; the owner saw nothing on screen. Owner ruling.
+2. email-report step 4c item 5's fetch line has no --keys-file, so a template budget smaller than the queue of
+   entries already stale goes to those first (64 on this sandbox; the held template 36th) and the template 4a counted
+   stays unfetched; email-engagement's gap-fill passes --keys-file. Owner ruling (polish, or a sample of F-592's class).
+3. Arm 4's email-report half was mis-priced: on this sandbox KB (1075 TTL-stale programs) 4c item 5 is unreachable
+   through 4b/4c's budget path short of 1087 calls; the budget path with a held template stays unwalked. Builder.
+4. The dashboard interview's customer-lists ask reads "makes the first pull about 2 minutes instead of about 2
+   minutes" on a one-program selection. Next builder round, polish.
+
+Dispositioned 2026-11-29 (builder): (1) F-606 polish on Bradley's ruling (the session-start line also shown on screen
+as a systemMessage, measured live). (2) F-605 polish on Bradley's ruling: a new finding, not a reopen of F-592 (the
+held template is reached on a later run; F-592's "never" is gone, and the fetch's selection is unchanged code). (3)
+Builder note for the next banking of an email-report step 4 arm: price it from the KB's own 4a summary (this sandbox:
+1075 TTL-stale programs, so item 5 is past 1086 program calls); bank the 4b/4c budget path with a held template on a
+scratch workspace whose KB is small, or say it is walked only by its lines, as this round did. No finding: it is a
+banking rule, carried by this note to whoever banks the arm. (4) F-604 polish. And F-596, sampled again by the
+guard-wiring line, stays OPEN (carried).
+

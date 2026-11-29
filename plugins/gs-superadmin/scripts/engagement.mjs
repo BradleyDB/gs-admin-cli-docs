@@ -2934,7 +2934,10 @@ export function fetchEngagement(ctx) {
   const kbInputs = { templateIds: tplRef.referenced, programIds: [...selectedIds].sort(cmpKey) };
   const kbStamp = kbDir ? kbManifestStamp(kbDir) : null;
   const kbCached = kbDir && existsSync(join(runDir, "kb-steps.json")) ? readJsonFile(join(runDir, "kb-steps.json")) : null;
-  const kbSteps = kbDir ? (kbCached && kbCached.stamp === kbStamp && JSON.stringify(kbCached.inputs ?? null) === JSON.stringify(kbInputs) ? kbCached : readKbSteps(kbDir, params.today, kbInputs)) : null;
+  // A cached copy written before bus F-592 lacks templatesDomain.documentedInManifest and would hand the plan an
+  // empty held set (a run directory planned on 0.60.0 and resumed on 0.61.0): such a copy is read again, not reused.
+  const kbShapeCurrent = (c) => Array.isArray(c?.templatesDomain?.documentedInManifest);
+  const kbSteps = kbDir ? (kbCached && kbShapeCurrent(kbCached) && kbCached.stamp === kbStamp && JSON.stringify(kbCached.inputs ?? null) === JSON.stringify(kbInputs) ? kbCached : readKbSteps(kbDir, params.today, kbInputs)) : null;
   if (kbDir && kbSteps !== kbCached) writeFileAtomicSync(join(runDir, "kb-steps.json"), JSON.stringify(kbSteps));
   // The row budget (S3b): a unit whose count-first read says it exceeds MAX_PAGES pages is not read.
   const rowBudget = params.pageSize * (params.maxPages ?? MAX_PAGES);
@@ -3075,6 +3078,11 @@ export function fetchEngagement(ctx) {
   const clickedBefore = new Set(Object.entries(previous?.meta?.metricAvailability?.clicks?.templates ?? {}).filter(([, t]) => t?.evidence?.clickHistory?.everClicked === true).map(([id]) => id));
   const tplGap = kbSteps ? templateGap({ referenced: planReferenced, lastSend: tplRef.lastSend, templates: kbSteps.templates, clicked: clickedBefore }) : { missing: [], behind: [], unread: [] };
   const tplKeys = [...tplGap.missing, ...tplGap.behind, ...tplGap.unread];
+  // A missing template the manifest still holds as documented (its doc deleted or moved by hand, bus F-592) is
+  // registered like the rest and ALSO marked stale, or the fetch — which selects pending, stale and failed — would
+  // select nothing for it.
+  const heldDocumented = new Set(kbSteps?.templatesDomain?.documentedInManifest ?? []);
+  const tplStale = [...tplGap.missing.filter((id) => heldDocumented.has(id)), ...tplGap.behind, ...tplGap.unread];
   // `referenced` here counts the sends' templates AND the selected programs' design templates; the snapshot's
   // honesty.templates.referenced counts the sends' alone (the dimension), so `designOnly` is the difference.
   const templatesPlan = {
@@ -3083,7 +3091,7 @@ export function fetchEngagement(ctx) {
     planned: tplKeys.length, seconds: tplKeys.length * table.template, secondsEach: table.template,
     domain: kbSteps?.templatesDomain?.folder ?? null, idField: kbSteps?.templatesDomain?.idField ?? null,
     listFile: tplGap.missing.length ? join(runDir, TEMPLATE_GAP_LIST_FILE) : null,
-    staleKeysFile: tplGap.behind.length + tplGap.unread.length ? join(runDir, TEMPLATE_GAP_STALE_FILE) : null,
+    staleKeysFile: tplStale.length ? join(runDir, TEMPLATE_GAP_STALE_FILE) : null,
     keysFile: tplKeys.length ? join(runDir, TEMPLATE_GAP_KEYS_FILE) : null,
   };
   // The sample reads leave the remainder as they land (F-580, found by F-575's live arm): the plan counts them whole as
@@ -3168,7 +3176,7 @@ export function fetchEngagement(ctx) {
   if (tplKeys.length) {
     const tplKey = (id) => `${templatesPlan.domain}/${id}`;
     if (tplGap.missing.length) writeFileAtomicSync(join(runDir, TEMPLATE_GAP_LIST_FILE), JSON.stringify(tplGap.missing.map((id) => ({ [templatesPlan.idField]: id })), null, 2));
-    if (tplGap.behind.length + tplGap.unread.length) writeFileAtomicSync(join(runDir, TEMPLATE_GAP_STALE_FILE), JSON.stringify([...tplGap.behind, ...tplGap.unread].map(tplKey), null, 2));
+    if (tplStale.length) writeFileAtomicSync(join(runDir, TEMPLATE_GAP_STALE_FILE), JSON.stringify(tplStale.map(tplKey), null, 2));
     writeFileAtomicSync(join(runDir, TEMPLATE_GAP_KEYS_FILE), JSON.stringify(tplKeys.map(tplKey), null, 2));
   }
   if (kbPlan.undocumented + kbPlan.behind) {
@@ -3484,11 +3492,16 @@ function readKbSteps(kbDir, today = null, inputs = { templateIds: [], programIds
   // recording) and the id field its list was indexed with (what a gap registration passes); the defaults otherwise.
   const folder = index.domains?.dirs?.templates ?? "journey-email-templates";
   let idField = "templateId";
+  // The wanted templates the manifest still holds as documented (bus F-592): a doc deleted or moved by hand leaves
+  // its entry at status documented, which no fetch selects, so the plan marks the ones it counts missing stale.
+  const documentedInManifest = [];
   try {
-    idField = readJsonFile(join(kbDir, "_manifest.json")).domains_indexed?.[folder]?.idField ?? idField;
-  } catch { /* no readable manifest: the default id field */ }
+    const mf = readJsonFile(join(kbDir, "_manifest.json"));
+    idField = mf.domains_indexed?.[folder]?.idField ?? idField;
+    for (const id of [...wanted].sort(cmpKey)) if (mf.inventory?.[`${folder}/${id}`]?.status === "documented") documentedInManifest.push(id);
+  } catch { /* no readable manifest: the default id field, nothing held */ }
   return {
-    source: "kb", programs, schedules, templates, templatesDomain: { folder, idField },
+    source: "kb", programs, schedules, templates, templatesDomain: { folder, idField, documentedInManifest },
     inputs: { templateIds: [...(inputs.templateIds ?? [])].sort(cmpKey), programIds: [...(inputs.programIds ?? [])].sort(cmpKey) },
     warnings: warnings.length, today, stamp: kbManifestStamp(kbDir),
   };

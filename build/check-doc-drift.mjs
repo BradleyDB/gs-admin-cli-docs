@@ -554,7 +554,9 @@ const SANCTIONED_PORTABILITY_COPIES = {
   // is-a-link gate spells the reparse-point test itself. It never FOLLOWS a
   // dirent (the primitive's rule); it decides whether the link path IS a link
   // before the only removal call — a deliberate second home, not a regrown copy.
-  "plugins/gs-superadmin/scripts/plugin-link.mjs": ["reparse-point dirent follow"],
+  // Bus F-595: its catalog-vintage read strips one leading BOM from the two
+  // version files (the guard's readJsonFileTolerant shape), for the same reason.
+  "plugins/gs-superadmin/scripts/plugin-link.mjs": ["reparse-point dirent follow", "single-leading-BOM strip"],
   "plugins/gs-superadmin/scripts/extract-catalog.mjs": ["single-leading-BOM strip"],
   "build/extract-catalog.mjs": ["single-leading-BOM strip"],
   "plugins/gs-superadmin/scripts/render-cheatsheet.mjs": ["CLI-entry realpath test"],
