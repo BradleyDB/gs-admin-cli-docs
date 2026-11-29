@@ -4939,3 +4939,349 @@ in the paragraph around it, the probe design is gone, and the walk's first ask i
 BROKEN: a claim about what an authored design can be used for that the live half did not
 show; a sentence with no version condition; a probe design left on the sandbox; a
 self-verified flip.
+
+### Tester round @ hb-20261128-02 (2026-11-28, ACCEPTANCE of F-599 and F-594; F-600 by role inversion; checkpoint, written as the arms land)
+
+Round type: acceptance (a new mechanism): the banked arms, then probes past the list. Branch
+data-designs-domain at 7600d0e, clean, level with origin; canary, Under test line and
+Pointer all hb-20261128-02; plugin loaded by --plugin-dir from the checkout. CLI 1.0.14
+(`--version` read), sandbox (`whoami`), token valid at the start (3271 s), no login asked.
+
+Pass bars, stated before measuring (the arms' FIXED/BROKEN lines above, plus the Fix
+notes' stated claims):
+- Arm 1: as banked. Plus F-599's claim: the mode is chosen from the catalog row, not a
+  hardcoded path.
+- Arm 2: as banked; the independent source is the owner's read of the Data Management
+  dependency checker for the design's output object, never the Data Designer list.
+- Arm 3: the kickoff refines the banked bar. F-599's Fix note says documented entries are
+  never re-selected, so the banked step (`--if-changed --statuses documented` upgrading the
+  summary) is measured as written and judged against the Fix note's claim, not the banked
+  line. FIXED: either the summary doc is upgraded on that run, or the run says plainly that
+  it skipped it, and the re-queue verb (`manifest.mjs mark --domain data-designer-designs
+  --from-status documented --status stale`) followed by the ordinary loop (no
+  `--statuses`, no `--doc-mode`) drains to a composite with `_kb`. BROKEN: a summary doc
+  left in place while the run reports it documented or up to date, or a re-queue that the
+  loop does not drain.
+- Arm 4, F-594's walk, arm 5: as banked.
+- Probes past the list (acceptance): a design with a union task, a design name carrying a
+  quote and a slash, a recorded command with `--base-url` (the check must carry it: F-599's
+  review fix), and the four Read by states in one real report. A probe defect in the
+  mechanism REOPENS F-599. A probe outside it is a Noticed item.
+
+Pre-arm read (read-only, picks the designs): `dd d list --limit 200 --page 1` 127 rows; `dd d
+dependencies --config-id` on five, each exit 0: Active JO Senders eligible true, 5 (REPORT x5);
+Combined CSAT eligible true, 0; <org> Combined CSAT Responses v2 eligible true, 12 (REPORT
+x9 and JOURNEY_ORCHESTRATOR x3, an area the first light did not see); <person>'s copy Union Clone
+of Support Test 4/5/23 and Union Clone of Support Test 4/5/23 eligible false, 0. A
+`for id in …` loop over the same command was refused by the guard ("The gs-admin subcommand
+here is a shell variable (`gs-admin dd d dependencies $id`)") with the variable in a flag
+value: this workspace's catalog is 1.0.10, which has no dd d rows, so `--config-id` is not
+known to take a value (F-595's class; Noticed).
+
+Arm 1 PASS. Scratch workspace (empty `.gs-superadmin`, manifest `sbx`), one row (Active JO
+Senders, 16411a0e…) by `upsert-batch` exactly as banked (`--name-field name --date-field
+modifiedDateStr`). describe-batch with no `--doc-mode`: run 1 75 s, exit 0, `docMode
+designer`, spawns template 1 / task 3 / field 25 / inbound 1, documented 0, moreRemaining
+true; run 2 57 s, exit 0, `docMode designer`, spawns template 1 / task 2 / field 22 / inbound
+0, documented 1, moreRemaining false. Inbound over the runs: 1 (the stored answer was not
+re-asked on the resume). Provenance line, literal: "Full describe doc (designer doc-mode:
+design describe + task/field drilldowns — 5/5 task(s), 47/47 field(s) drilled, 5
+dependent(s) as of 2026-11-29T04:53:44.168Z)". `_kb` present, `_kb.inbound.dependents` 5;
+manifest entry `documented`, depth full. Cosmetic, not verdicts: the summary's spawn counter
+names the design describe `template`; the doc's key list prints `name:` twice.
+
+Arm 2 PASS. `tenant-deps.mjs --kb sbx --object email_log_v2` exit 0: `designsScanned 1`,
+`designsRows 16`, `designsInboundListed 1`, `designDependents 5`; "Data designs" lists
+Active JO Senders (16411a0e…) with 16 rows (source object, show fields, filters); "Read by"
+lists five REPORT rows checked 2026-11-29T04:53:44.168Z: From Emails Used in Active
+Programs, Reply to Emails Used in Active Programs, Reply to Emails By Program, From Emails
+By Program, List of Active Programs. The owner's read of the Data Management dependency
+checker for the design's output object (aaf64750-f1fa-4762-b55c-8096656457ab), asked with
+the five names in the question: "Same 5, nothing else". Not findable from the CLI: that
+object id is in no row of `dm objects list --limit 2000` (by id or by the design's name), so
+the KB still cannot name a design's output object (the first light's note stands).
+
+Arm 3 PASS on the bar stated above. In arm 1's workspace: `--doc-mode raw --statuses
+documented` exit 0, `docMode raw`, documented 1, the doc 2667 bytes with no `_kb`, and
+`moreRemaining true` over a domain of one documented entry (the never-ending shape the Fix
+note retired). Then `--if-changed --statuses documented`, no `--doc-mode`: exit 0, `docMode
+designer`, `skippedUnchanged 0`, spawns template 1 / task 3 / field 25 / inbound 1: the
+summary was NOT skipped, and the upgrade began on that run. The 30-spawn budget cut it, so the
+doc came out INCOMPLETE (3/5 tasks, 25/29 fields), with `_kb`. Re-queue: `manifest.mjs mark
+--domain data-designer-designs --from-status documented --status stale` exit 0, `marked 1`;
+the ordinary loop (no `--statuses`, no `--doc-mode`) ran once, exit 0, resumed the composite
+(task 2, field 22, inbound 0), documented 1, `moreRemaining false`, provenance 5/5 tasks,
+47/47 fields, 5 dependents. Drains.
+Probe past the bar (same workspace, repeated to measure): raw summary, then `--if-changed
+--statuses documented` cut by the budget, then the ordinary loop: selected 0, documented 0,
+`moreRemaining false`. The entry stays `documented` (depth full) while its doc reads,
+literally, "INCOMPLETE — resumes on the next describe-batch run" (doc-lib.mjs line 1033).
+No ordinary run resumes it, only a re-queue. Not a reopen: the banner is shared with
+template mode and predates F-599, and the state needs a `--statuses documented` run, which
+the round's own prose forbids (refresh SKILL.md line 404, document-domain-notes.md line 230).
+The banked arm 3 step itself drives that path, which is how this round reached it. Noticed.
+
+Guard wiring PASS. A temporary `zz-cp7-guard` folder under the workspace holding only an empty
+`.gs-superadmin` (no catalog.json, so the bundled 1.0.14 catalog decides), the SESSION's cwd
+moved into it (the harness reported the primary working directory changed). Warned first,
+then `gs-admin dd d delete --config-id 00000000-0000-0000-0000-000000000000`; the ask rendered
+(the owner's report) and was declined; its text as pasted: "Hook PreToolUse:Bash requires
+confirmation for this command: Mutating Gainsight command: gs-admin data-designer designs
+delete. This workspace is read-only by default. Confirm the active tenant (`gs-admin whoami`)
+is the intended target before approving. [plugin:gs-superadmin]". The command did not run.
+No tenant line: the folder holds no manifest.
+
+Arm 4 PASS (setup walked through Phase 4 and into Phase 5, scoped as stated here). The
+owner logged in once before it (whoami `valid (expires in 3592s)`). Session cwd moved into
+an EMPTY folder `zz-cp7-setup` under the workspace (0 entries); the owner typed
+`/gs-superadmin:setup`. Phase 1: `@gainsight/gs-admin-cli/1.0.14`, `Token: valid (expires
+in 3514s)`. Phase 2: no slug, no manifest, so the first-run ask, relayed as written with the
+hostname hint as a hint; the owner answered Sandbox; plugin-link printed
+".gs-superadmin/plugin -> …\gs-admin-cli-docs\plugins\gs-superadmin (created)"; `init`
+environment sandbox. Phase 3: scaffold apply copied 2 (refreshed 0, adopted 0, offered 0);
+pack ask, the owner chose start blank (marker written); bundle copied; extract and render
+exit 0, catalog 1.0.14 with 196 commands, cheatsheet header "Generated from CLI v1.0.14 · 196
+commands / 190 MCP tools", version.json 1.0.14; deny 2 and MCP ask 91 merged; allow-rules
+ask, the owner said Yes (2 added); .gitignore and the CLAUDE.md block written. Phase 4,
+scoped: `domain-candidates diff` exit 0, 38 undecided, `pinFacts.applied` true at 1.0.14,
+`notEnumerableBare` 4; the row "data-designer designs list | suggestedName
+data-designer-designs", no collision. The session put the recipe to the owner
+(index-scope-notes "Data Designer designs"): domain `data-designer-designs`, id `configId`,
+describe `gs-admin --json dd d describe --config-id {id}`, with the sweep (`capture.mjs
+--paginate --page-flag page … dd d list --limit 200`: verdict reconciled, 1 page, 127 rows)
+and the check (127 unique ids, 0 unresolved, noneIndexed true). The owner chose Adopt;
+upsert-batch added 127, no warnings. Scope cut, the tester's: the other 37 candidates were
+not listed or decided (a full workspace build is outside the arm's 15 minutes), so
+`diff --require-decided` exits 1 with "gate not passed — 37 candidate(s) undecided"; report
+domainCounts indexed 1, withAssets 1, empty 0; the designs row's scope null. Phase 5: crawl
+ask relayed (the skill recommends shallow at 127 > 100); the owner chose Deep. The
+checkpoint ask was not put: with `--limit 1` no domain completes this run, so it could not
+fire. The first-run Data Designs notice from document-domain-notes was relayed verbatim.
+describe-batch `--limit 1`, no `--command`: exit 0 in 6 s, `docMode designer`, spawns
+template 1 / inbound 1, documented 1, on IMPLEMENT CSAT Master Report (008bbfc7…), whose
+provenance reads "0/0 task(s), 0/0 field(s) drilled, dependents unknown (the dependency check
+is not eligible for this design)". A direct `dd d describe` returns `_taskCount 0` and
+`_tasks []`, so the doc is faithful (an empty design). Quiescent report: byStatus pending 126
+and documented 1; byDepth full 1, metadata 0, listOnly 0, unrecorded 0. Phase 6 not reached
+(126 pending). The walk issued no command the catalog marks mutating (read from the
+session's own commands; prompts are invisible to the session, so a rendered ask is
+unmeasured).
+
+Arm 5, half one (read-only; the installed 1.0.14 package under the global npm root, and the
+catalog setup generated at 1.0.14). Catalog rows: `dd d create` (mutating; `--name`
+required, 3–120 chars, must not start with a digit; `--description`, `--folder-id`; "Create
+a new Data Design shell. Returns the new configId"); `dd d add-task` (mutating; summary "Add
+a task (extract or merge) to a Data Design"; "EXTRACT types fully wired: mdaExtract,
+sfdcExtract, s3Extract, snowflakeExtract", merge as `join`); `dd d edit-task` (mutating;
+"Incrementally edit an extract task (MDA / SFDC / SNOWFLAKE / S3) in place"); `dd d delete`
+(mutating; `--yes` required, `--force`, `--areas`). Handlers:
+tasks/add-task/index.js lines 8–10, "Routes by capability-matrix category: extract →
+buildExtractTaskBody, join → buildMergeTaskBody. Other categories (transform/pivot/union/
+aiTransform) currently surface a clear "not yet wired" error"; tasks/index.js lines 6–9 mark
+transform, pivot, union and ai-transform "stub — not yet wired". designs/delete/index.js:
+`--yes` is required; it runs the dependency check first and, line 59, `blocked =
+(!depResult.eligible || depResult.dependencyCount > 0) && !input?.force`, with the messages
+"dependency check is not eligible (status unknown) — delete aborted. Pass --force to delete
+anyway." and "has N dependencies — delete aborted (UI equivalent: Don't Delete). Pass --force
+to delete anyway."; an unavailable entity list also aborts without `--force`. So delete
+refuses a NOT-ELIGIBLE design as well as one with dependents (the audit read named
+dependents only). No command in the package publishes, runs or schedules a design (none in
+the catalog's data-designer designs rows). Rules engine: no command takes a design.
+`re r set-source-template` (set-rule-source-template.js) attaches a Design Template:
+`templateId` from `--template-id` unchecked, or by name from the design-templates list,
+POSTed with the rule's own `ddConfigId`, `configType "DESIGN"`. Whether a design's configId
+passed as `--template-id` would be accepted is unread and untested (a write; out of scope).
+
+Arm 5, half two (LIVE on the sandbox; session cwd `zz-cp7-setup`, whose manifest is the
+sandbox's; `whoami` re-read before the first write, sandbox, 3114 s; `dd d list --name
+zz-f600-probe` 0 rows before). The owner was warned before each write and approved each ask
+(their report; prompts are invisible to the session). (i) `gs-admin --json dd d create --name
+zz-f600-probe`, exit 0: configId 625bd022-eaeb-4196-ada2-18b8108f701c, `"active": true`,
+`"materialized": false`. (ii) `gs-admin --json dd d add-task --config-id 625bd022… --type mda
+--name 'Probe Company' --object-name company --field Name`, exit 0: `_taskId t1`, type
+mdaExtract, `_fieldCount 1`. Reads, each exit 0: `dd d list --name zz-f600-probe` 1 row (the
+configId); `dd d describe` `_taskCount 1`, the row `{"taskId":"t1","taskType":"mdaExtract",
+"_object":"company",…,"_fieldCount":"?"}`; `dd d dependencies` `eligible false`,
+`notMaterializedOrIneligible true`, count 0, stderr "Not eligible for dependency check (design
+may not be materialized). Dependency status is unknown via this API." The owner's question
+at this point (can transform, merge and pivot tasks be created?) was answered from the
+package (merge wired; transform, pivot and union stubs) and NOT tested live, on their ruling
+("we don't need to live test those bits"). At their request the capability gap was appended
+to the existing upstream report for gs-fortress KI-031 (Additional occurrence, 2026-11-28).
+The delete, on the owner's ruling (measure the refusal live, then force): (iii) `dd d delete
+--config-id 625bd022… --yes`, exit 1, "Error: Design 625bd022-eaeb-4196-ada2-18b8108f701c:
+dependency check is not eligible (status unknown) — delete aborted. Pass --force to delete
+anyway."; (iv) `… --yes --force`, exit 0, `"deleted": true, "count": 1`. Gone: `dd d list
+--name zz-f600-probe` 0 rows; `dd d describe --config-id 625bd022…` exit 1 "Error: Invalid /
+blank bionic data set config Id". Four approved asks (the kickoff planned three; the fourth
+was the owner's choice). Journal (zz-cp7-setup/<slug>/changes/JOURNAL.md): four entries. The
+two delete entries read "outcome: ran — exit status not visible" because the tester chained
+`; echo "exit=$?"` onto them, which the operating model's "Run mutations unchained" bullet
+warns against (the tester's fault, not a finding). Every entry's kb-snapshot reads
+"<slug>/data-designer/" while the workspace keeps designs in `data-designer-designs/`:
+gs-admin-guard.mjs line 2241 `kbRef(domain)` builds the folder from the catalog namespace,
+not from the manifest's recorded domain (last changed at 0.43.3; every suffixed domain is
+affected). Noticed.
+
+Arm 5, the sentence and the walk. The sentence went into change-request SKILL.md's
+Data-source mode paragraph, after the set-source justification line, and was committed on its
+own as c4f9d6e. check-doc-drift and check-stale-facts both exit 0 on the tree with it. F-600
+flipped FIXED with `dev-utils flip … --role tester --judge … --commit` (acc6a2b); the Fix note
+names the inversion. Walk: the owner typed `/gs-superadmin:change-request 'Build a Data Design
+named zz-f600-walk that extracts the company Name field' --slug sandbox`, with the session in
+the workspace. Step 1: whoami on the sandbox, `sandbox/_manifest.json` environment sandbox,
+token valid. Step 2: plain text, no ticket. Step 3: area Data Designer, one Data Design to
+create, CLI reach `dd d create` and `dd d add-task` (catalog-mutating). The conventions pack is
+adopted, so the session loaded index.md, data-designer.md and query-building.md. The changed
+sentence was used here: query-building.md's "Always add a final transformation at the end of a
+query" cannot be met from the CLI at 1.0.14, and data-designer.md's "the output is a new MDA
+table after publication" has no CLI publish. That made the purpose a scope question, the
+skill's first ask (step 3, "If the ask is ambiguous about scope … ask the user now"), put as:
+what is the design for, with three options (a dataset others read, with manual UI steps for the
+final transformation and publish; a rule's source, which switches the plan to a Design Template
+through set-source-template; just the shell). The owner answered "A dataset others read" rather
+than declining; the walk stopped at that ask as banked. No plan file was written and nothing
+was sent to the tenant.
+
+Stray ask, not an arm (recorded so the record is whole): three read-only `dd d describe
+--config-id` calls, sent with a `cd zz-cp7-setup` inside the command while the session cwd was
+the workspace, drew an unwarned ask that the owner declined, pasted: "Unrecognized gs-admin
+command (not in catalog [v]1.0.10): `gs-admin dd d describe d18f34e0-…` … Workspace manifests
+claim multiple tenants (prod (https://<prod>.gainsightcloud.com); sandbox (…)) … ⚠ At least
+one of these tenants is PRODUCTION". These are samples of F-595 (the workspace catalog is 1.0.10;
+it does not know `--config-id` takes a value, hence `describe <id>`) and of F-596 (the tenant
+line is read from the session folder). The tester's fault: a cd inside the command does not move
+the hook's cwd, and the owner was not warned. The command did not run.
+
+Probes past the list (session cwd moved into `zz-cp7-setup`, the setup-built 1.0.14 workspace;
+all read-only), each PASS:
+(a) `--base-url` reaches the dependency check. `GS_BASE_URL=https://zz-no-such-tenant…` exported
+(a bare `whoami` then reads "Token: none"; `--base-url <sandbox> whoami` reads valid), and
+describe-batch with `--keys-file` (Combined CSAT, <person>'s copy Union Clone of Support Test
+4/5/23) and an explicit `--command "gs-admin --base-url https://<sandbox> --json dd d describe
+--config-id {id}"`: five runs, each exit 0, no `aborted`, `inbound` 1 on each design's first
+run, documented 2. Had the check dropped the flag, it would have met the tokenless host and
+aborted on auth.
+(b) A name with an apostrophe and a slash, and a union task: <person>'s copy Union Clone of Support
+Test 4/5/23 (tasks t1 mdaExtract, t2 sfdcExtract Case, t3 union) documented under its configId,
+provenance "3/3 task(s), 47/63 field(s) drilled, 16 field(s) unresolvable by the CLI (recorded
+gap), 4 duplicate label(s), dependents unknown (the dependency check is not eligible for this
+design)". The 16 are the union task's own labels that its `--field` refuses with the 1.0.14
+sentence ('Error: No field found on this task matching: "Subject"'), recorded `permanent: true`:
+the declared gap behaviour. Noticed (a CLI quirk: a union task refuses labels from its own
+merged list).
+(c) The four Read by states in one real report. In the same KB, <org> Combined CSAT Responses
+v2 (three runs, documented; "5/5 task(s), 58/58 field(s) drilled, 3 duplicate label(s), 2 field
+list(s) unparsed, 12 dependent(s)") and Union Clone of Support Test 4/5/23 left as a `--doc-mode
+raw` summary. `tenant-deps.mjs --kb <slug> --connection MDA`, exit 0: designsScanned 5,
+designsMatched 4, designsInboundListed 1, None 1, Unknown 1, NotCaptured 1. Read by rows,
+literal: "none found by the check"; "UNKNOWN — the dependency check is not eligible for this
+design (it may not be materialized)"; 12 rows for the listed design, nine REPORT and three
+JOURNEY_ORCHESTRATOR (an area the first light did not see, rendered with its fields); "NOT
+CAPTURED — no dependency check on file; re-document the design". The caveat keeps the four
+apart: "dependents listed for 1; checked with none for 1; UNKNOWN for 1 …; no check on file for
+1 (re-document to capture it)".
+
+Walk, deprecate (F-594; slash-only, typed by the owner, session in `zz-cp7-setup`). First
+typing, `/gs-superadmin:deprecate 'Combined CSAT'`: step 1 found no deprecation process (no
+tenant CONVENTIONS.md, no conventions pack, because the setup walk declined it, and no
+deprecation guidance in .gs-superadmin/CONVENTIONS.md), so it stopped as written ("If none
+defines a process, tell the user and stop"), reading nothing beyond whoami. On the owner's
+ruling the pack was adopted in the scratch folder only (decline marker removed, `scaffold.mjs
+apply --adopt-pack`, copied 7), and the owner typed the same line again. Step 1: deprecation.md's
+Data Designer section (rename prefix `D.MM.DD.YYYY `, "Deactivated [JIRA/ESC Ticket Number]",
+"Deactivated DD Pending Deletion Folder", unschedule first). Step 2, 1.0.14 branch: the
+manifest grep (`grep -F -B2`) returned four keys, all under `data-designer-designs`, the domain
+whose recorded listCommand is `gs-admin --json dd d list --limit 200`; one exact name match,
+d18f34e0… (the other three are longer names containing it). The describe captured through the
+helper, exit 0: `data.name` "Combined CSAT", `data.description` "", `data.configId` confirmed;
+the dependency check captured live, exit 0, stderr "No Dependencies Found — deleting this
+dataspace won't affect any other areas.", `eligible` true, 0 references (the "none found"
+state); the already-deprecated guard on the live name: false. First ask, step 2's "The describe
+carries no schedule: still ask the user for the schedule as shown in the UI": put to the owner
+with the resolved id and the live check; declined. Nothing planned or marked. Not walked: the
+ticket ask, step 3's table and step 6's mark, which are past the first ask. Noticed: the argument
+default is `--domain rules`, yet the manifest grep resolved a design without `--domain
+data-designer`, as step 2 says it does (finds the key whatever the prefix).
+
+Walk, refresh (slash-only, typed by the owner, session in `zz-cp7-setup`, no flags). Step 1:
+whoami valid (973 s); report total 127, environment sandbox (no backfill ask), lookback
+data-designer-designs `{days 1}`, changeDetection date, datelessEntries 0. Step 3: the
+designs list swept (`capture.mjs --paginate … dd d list --limit 200`, reconciled) and
+upserted with the recorded date field (`dateFieldSource "recorded"`): added 0, stale 0,
+unchanged 127, incomingCount 127 = existingEntries 127, no warnings. Candidate diff: 37
+undecided (the setup walk's scope cut), reported by name. Step 3b: power-list-gaps
+`journeyDirMissing true`, 0 programs. Step 4: fresh report, the same; "Not checked for change
+this run: none". No ask is reached without `--document`, so the walk's first artifact is the
+report block (relayed). The paragraph this round changed in step 4 (re-asking a design's
+dependency check runs only for re-documented designs; re-queue to re-ask all) runs under
+`--document` alone: read, not walked.
+
+Walk, deps-report (the tester invokes it; session in `zz-cp7-setup`): `--object company`. Step
+2: `capture.mjs --wait … dm deps check --name 'company'` exit 0, 1 attempt, 1.8 s, 3.7 MB.
+Step 3: terms file written with the file tool, `tenant-deps.mjs --terms-file … --live-deps …`
+exit 0: designsScanned 5, designsMatched 3, designsRows 8, designsInboundListed 1, None 1,
+Unknown 1, designDependents 12, liveCaptures 1, caveats 4. The live section's DATA_DESIGNER
+area holds 102 rows (the first light's figure). The 3 rows reading "yes" are the three documented
+designs on company (Combined CSAT, <person>'s copy Union Clone…, <org> Combined CSAT Responses
+v2); `[Design Template]` rows read "no" (this workspace never indexed `dd t list`), so the fold
+reconciles against the designs lane. Final block relayed.
+
+F-594 sibling sweep, re-run as the Fix note states it: 6 hits (deprecate SKILL.md lines 77, 115
+and 252; index-scope-notes.md lines 80 and 110; operating-model.md line 358), each carrying its
+"1.0.12 and earlier" condition; jo-report-deps.mjs lines 97–98 and 2248–2249 conditioned on
+both versions. The 1.0.14 half of that caveat ("a design's describe does not name its output
+object") held live this round (arm 2).
+
+Verdict: F-599 VERIFIED @ hb-20261128-02. Arms 1 to 4 met as stated; the four probes past the
+list passed (`--base-url` carried to the check, a quoted and slashed name with a union task, the
+four Read by states in one report, a JOURNEY_ORCHESTRATOR area rendered). No probe found a
+defect inside the mechanism. F-594 VERIFIED @ hb-20261128-02: the deprecate walk reached the
+1.0.14 branch (designs-domain key only, live describe, the live check stated as "none found")
+to its first ask; the sweep holds. F-600 FIXED by role inversion (c4f9d6e, acc6a2b), the
+builder's verdict owed.
+
+Noticed (hb-20261128-02), each with an owner:
+1. The guard journal's kb-snapshot names the catalog namespace folder (gs-admin-guard.mjs line
+   2241 `kbRef(domain)`): a `dd d` write reads "<slug>/data-designer/", the TEMPLATES folder,
+   while the workspace keeps designs in `data-designer-designs/`. Every suffixed domain (chains,
+   email templates, designs) gets the wrong pointer. Setup's own rule says readers resolve a
+   folder from `domains_indexed`'s recorded list command. The cost: a rollback reader opens the
+   wrong folder. Where: hooks/gs-admin-guard.mjs line 2241. Owner: the next builder round, as an
+   F-NNN polish entry. Trigger: that round's kickoff. Check: a `dd d create` journal entry in a
+   workspace with a designs domain names `<slug>/data-designer-designs/`.
+2. A budget-cut `--if-changed --statuses documented` run leaves the entry `documented` while its
+   doc reads "INCOMPLETE — resumes on the next describe-batch run" (doc-lib.mjs line 1033). No
+   ordinary run resumes it (measured: selected 0, moreRemaining false). It is reachable only
+   through a `--statuses documented` run, which the prose now forbids, and the banner is shared
+   with templates. The banked arm 3 step in this file drives that path, and its FIXED line
+   ("upgraded on that run") predates F-599's own correction. The cost: a half doc that looks
+   queued. Where: scripts/doc-lib.mjs line 1033; this file's "Banked for the tester round (CP-7,
+   F-599)" arm (3). Owner: the next builder round, as an F-NNN polish entry (the banner, or a mark
+   that leaves a cut entry selectable) plus a reword of the banked arm. Trigger: that round's
+   kickoff. Check: the probe sequence above ends with selected 1, or the banner says to re-queue.
+3. From the session workspace (catalog 1.0.10) the guard refused a `for id in …` loop over `dd
+   d dependencies --config-id $id` as "a shell variable" in the subcommand, and asked
+   "Unrecognized … (not in catalog [v]1.0.10)" on three literal `dd d describe --config-id` reads,
+   rendering them `describe <id>`: an unknown command's value flags are not known to take values.
+   These are samples of F-595 (DEFERRED: no mechanism keeps a workspace catalog current). The cost:
+   prompts and refusals on reads. Where: F-595. Owner: F-595's round, as evidence under that entry.
+   Trigger: F-595's reopen (the round after 0.58.1 ships, or the next release ceremony). Check:
+   from a workspace whose catalog is behind, the session-start line names the gap.
+4. The same stray ask named both workspace manifests, production included, for a sandbox read:
+   a sample of F-596. Owner: F-596's round, as evidence. Trigger: the next round touching the
+   guard's tenant line. Check: F-596's own Expected.
+5. A union task refuses, through `dd d describe --field`, 16 labels from its own show list ('No
+   field found on this task matching: "Subject"'; <person>'s copy Union Clone of Support Test 4/5/23,
+   task t3). The plugin records them as permanent gaps, as designed. The cost: those 16 columns
+   are invisible to field-term searches. Where: this section, probe (b). Owner: the owner's
+   ruling (a gs-fortress watch item, or leave). Trigger: the next gs-fortress audit. Check: a
+   `--task-id t3 --field 'Subject'` read on a newer CLI.
+6. Cosmetic: describe-batch's spawn summary counts the design describe under `template`; a
+   design doc's key list prints `name:` twice. Owner: the next builder round, as one F-NNN polish
+   entry. Trigger: that round's kickoff. Check: `drilldowns.spawns` names `design` for a designs
+   domain.
+Scratch left on disk for the owner to remove: the workspace folders `zz-cp7-guard` and
+`zz-cp7-setup`, and the session scratchpad's ws1. No probe design is left on the sandbox (arm
+5).
+
