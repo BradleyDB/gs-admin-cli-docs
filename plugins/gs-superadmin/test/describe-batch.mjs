@@ -1142,6 +1142,28 @@ check(
     r = dd(["--limit", "1", "--statuses", "stale"]);
     check("F-458 designer: the next invocation resumes from the partial composite and completes (resumedEntries 1, documented)",
       r.json?.documented === 1 && r.json?.drilldowns?.resumedEntries === 1 && r.json?.aborted === undefined && invOf("data-designer/dd-1").status === "documented", r.json);
+    // F-602's siblings (the review of its round): the token dying inside a drilldown of an entry taken at status
+    // documented strands it the same way a budget cut did, so it is re-queued too; and under --upgrade, whose queue
+    // SELECTS documented stubs, a budget cut leaves the stub documented so the next --upgrade run resumes it.
+    rmSync(join(DD_OUT, "dd-1.md"), { force: true });
+    resetLog(); resetSpawns();
+    r = dd(["--limit", "1", "--statuses", "documented"], { FAKE_SPAWN_LOG: SPAWN_LOG, FAKE_AUTH_AFTER: "2" });
+    check("F-602 sibling (auth): a documented entry re-described under --statuses documented whose token dies mid-drilldown is marked stale (the ordinary loop resumes it)",
+      r.json?.aborted?.reason === "auth" && invOf("data-designer/dd-1").status === "stale" && /INCOMPLETE/.test(fenceOf("dd-1.md").text), [r.json?.aborted, invOf("data-designer/dd-1")]);
+    resetLog(); resetSpawns();
+    r = dd(["--limit", "1"]);
+    check("F-602 sibling (auth): the ordinary loop then completes it", r.json?.documented === 1 && invOf("data-designer/dd-1").status === "documented", r.json);
+    manifest("mark", ["--key", "data-designer/dd-1", "--status", "documented", "--depth", "metadata"]);
+    rmSync(join(DD_OUT, "dd-1.md"), { force: true });
+    resetLog(); resetSpawns();
+    r = dd(["--limit", "1", "--upgrade", "--spawn-budget", "3"]);
+    const up602 = invOf("data-designer/dd-1");
+    check("F-602 sibling (--upgrade): a budget cut on a documented metadata stub leaves it documented at depth metadata, still in the --upgrade queue",
+      r.json?.drilldowns?.budgetExhausted === true && up602.status === "documented" && up602.depth === "metadata", [r.json?.drilldowns, up602]);
+    resetLog(); resetSpawns();
+    r = dd(["--limit", "1", "--upgrade"]);
+    check("F-602 sibling (--upgrade): the next --upgrade run resumes and completes it (depth full)",
+      r.json?.documented === 1 && r.json?.drilldowns?.resumedEntries === 1 && invOf("data-designer/dd-1").depth === "full", [r.json, invOf("data-designer/dd-1")]);
   }
 }
 

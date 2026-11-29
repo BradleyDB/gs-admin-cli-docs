@@ -2934,7 +2934,10 @@ export function fetchEngagement(ctx) {
   const kbInputs = { templateIds: tplRef.referenced, programIds: [...selectedIds].sort(cmpKey) };
   const kbStamp = kbDir ? kbManifestStamp(kbDir) : null;
   const kbCached = kbDir && existsSync(join(runDir, "kb-steps.json")) ? readJsonFile(join(runDir, "kb-steps.json")) : null;
-  const kbSteps = kbDir ? (kbCached && kbCached.stamp === kbStamp && JSON.stringify(kbCached.inputs ?? null) === JSON.stringify(kbInputs) ? kbCached : readKbSteps(kbDir, params.today, kbInputs)) : null;
+  // A cached copy written before bus F-592 lacks templatesDomain.documentedInManifest and would hand the plan an
+  // empty held set (a run directory planned on 0.60.0 and resumed on 0.61.0): such a copy is read again, not reused.
+  const kbShapeCurrent = (c) => Array.isArray(c?.templatesDomain?.documentedInManifest);
+  const kbSteps = kbDir ? (kbCached && kbShapeCurrent(kbCached) && kbCached.stamp === kbStamp && JSON.stringify(kbCached.inputs ?? null) === JSON.stringify(kbInputs) ? kbCached : readKbSteps(kbDir, params.today, kbInputs)) : null;
   if (kbDir && kbSteps !== kbCached) writeFileAtomicSync(join(runDir, "kb-steps.json"), JSON.stringify(kbSteps));
   // The row budget (S3b): a unit whose count-first read says it exceeds MAX_PAGES pages is not read.
   const rowBudget = params.pageSize * (params.maxPages ?? MAX_PAGES);

@@ -449,11 +449,12 @@ versions by hand. Two places say it:
 - **At session start**, when `meta.cliVersion` in `.gs-superadmin/catalog.json` is older
   than the CLI version the plugin bundles, one sentence names both versions and the
   remedy in order: if `gs-admin --version` is older than the bundled version, update the
-  CLI to it first; then re-run `/gs-superadmin:setup`. Relay it to the user. (The line
+  CLI to it first; either way, then re-run `/gs-superadmin:setup`. Relay it to the user. (The line
   reads two files and runs nothing, so it cannot tell which of the two is behind; it
   says nothing when the workspace catalog is at or past the bundled version.)
-- **On an unrecognized command**, the mutation guard's ask checks the installed
-  `gs-admin --version` and names the one step that applies: update the CLI, re-run
+- **On an unrecognized command**, the mutation guard's ask reads the installed CLI's
+  version (the npm package beside the `gs-admin` on PATH; it runs nothing) and names the
+  one step that applies: update the CLI, re-run
   setup, or check the command for a typo. This also covers a CLI newer than both
   catalogs.
 

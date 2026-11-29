@@ -294,8 +294,8 @@ function main() {
       notes.push(
         `the workspace catalog was generated from gs-admin ${vintage.workspace}, older than the ${vintage.bundled} this plugin supports, ` +
           `so skills read an older command list and the guard asks about every command added since — ` +
-          `if gs-admin --version prints a version older than ${vintage.bundled}, update it first (npm i -g @gainsight/gs-admin-cli@${vintage.bundled}), ` +
-          `then run /gs-superadmin:setup to regenerate the catalog and cheatsheet`,
+          `if gs-admin --version prints a version older than ${vintage.bundled}, update it first (npm i -g @gainsight/gs-admin-cli@${vintage.bundled}); ` +
+          `either way, then run /gs-superadmin:setup to regenerate the catalog and cheatsheet`,
       );
     }
   }

@@ -404,7 +404,7 @@ try {
     const iSetup = said.indexOf("/gs-superadmin:setup");
     check("A18 behind (BOM-led catalog): exit 0, one note naming 1.0.10 and 1.0.14, the CLI update before setup",
       beh.status === 0 && /generated from gs-admin 1\.0\.10, older than the 1\.0\.14 this plugin supports/.test(said) &&
-        /if gs-admin --version prints a version older than 1\.0\.14, update it first/.test(said) && iUpdate > 0 && iSetup > iUpdate &&
+        /if gs-admin --version prints a version older than 1\.0\.14, update it first/.test(said) && /either way, then run \/gs-superadmin:setup/.test(said) && iUpdate > 0 && iSetup > iUpdate &&
         said.replace(/^gs-superadmin plugin link: /, "").split(" · ").length === 1, beh);
 
     const eq = run3(wsWith("ws-cat-equal", cat("1.0.14")), ["--hook"]);

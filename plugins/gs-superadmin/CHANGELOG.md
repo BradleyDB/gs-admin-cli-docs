@@ -13,13 +13,14 @@ history when this file was introduced.
   command "unrecognized". Now, when the workspace catalog is older than the CLI version
   the plugin supports, each session starts with one sentence naming both versions and
   the remedy: if `gs-admin --version` is older than that version, update the CLI to it
-  first, then re-run `/gs-superadmin:setup`. The check reads two files and runs nothing.
+  first; either way, then re-run `/gs-superadmin:setup`. The check reads two files and
+  runs nothing.
   An older CLI stays supported: the plugin never asks for a version past the one it
   bundles.
 - **The guard's "Unrecognized gs-admin command" ask names the one step that applies.**
-  It checks the installed `gs-admin --version` (once, only when that ask is already
-  showing) and says whether to update the CLI, re-run setup, or check the command for a
-  typo. That also covers a CLI newer than both catalogs.
+  It reads the installed CLI's version (from the npm package beside the `gs-admin` on
+  your PATH, running nothing) and says whether to update the CLI, re-run setup, or check
+  the command for a typo. That also covers a CLI newer than both catalogs.
 - **A template whose doc was deleted or moved by hand is fetched again.** The dashboard
   refresh, email-engagement's gap-fill and email-report's gap-fill counted such a
   template as missing, but its manifest entry still said documented, so the fetch
@@ -34,7 +35,9 @@ history when this file was introduced.
 - **A re-describe cut short by the spawn budget resumes on the next ordinary run.** A
   designer-mode run under `--statuses documented` that ran out of budget left the entry
   documented while its doc said INCOMPLETE, so no ordinary run picked it up. The entry
-  is now marked stale, as the doc's banner promised.
+  is now marked stale, as the doc's banner promised; the same holds when the login
+  expires mid-drilldown. A deep `--upgrade` run is unchanged (its queue already resumes
+  the entry).
 - describe-batch's designer summary counts the parent describe as `spawns.describe`
   (it said `template`, also for a design), and a designer doc prints `- name:` once.
 

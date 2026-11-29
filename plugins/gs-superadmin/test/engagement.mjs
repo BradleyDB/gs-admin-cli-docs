@@ -2136,6 +2136,19 @@ try {
         e592.missing === 1 && e592.planned === 1 && isDeepStrictEqual(readJson(e592.listFile), [{ templateId: "tpl-nps" }]) && isDeepStrictEqual(readJson(e592.staleKeysFile), [tplKey("tpl-nps")]) &&
           isDeepStrictEqual(readJson(e592.keysFile), [tplKey("tpl-nps")]) && readJson(join(p592.runDir, "kb-steps.json")).templatesDomain.documentedInManifest.includes("tpl-nps"),
         [e592, e592.staleKeysFile && readJson(e592.staleKeysFile)]);
+      // The review's cache case: the run's kb-steps.json as a 0.60.0 plan wrote it (no documentedInManifest), the
+      // manifest unchanged so its stamp still matches. Re-planned over the same run directory, the copy is read again
+      // rather than reused, and the held template is still on the mark-stale list.
+      {
+        const kbFile = join(p592.runDir, "kb-steps.json");
+        const old = readJson(kbFile);
+        delete old.templatesDomain.documentedInManifest;
+        writeFileSync(kbFile, JSON.stringify(old));
+        const again = pull({ kb: KB_GAP, phase: "plan", runDir: p592.runDir }).summary.estimate.templates;
+        check("F-592 cache: a kb-steps copy without documentedInManifest (an older plugin's) is re-read, not reused — the held template stays on the mark-stale list",
+          again.staleKeysFile !== null && isDeepStrictEqual(readJson(again.staleKeysFile), [tplKey("tpl-nps")]) && Array.isArray(readJson(kbFile).templatesDomain.documentedInManifest),
+          [again, again.staleKeysFile && readJson(again.staleKeysFile)]);
+      }
       const callsBefore = readFileSync(join(ROOT, "fake-state-gap", "argv.jsonl"), "utf8").split("\n").filter(Boolean).length;
       const reg592 = run(MANIFEST, ["upsert-batch", "--manifest", manifestPath, "--domain", TEMPLATES_DOMAIN, "--file", e592.listFile, "--id-field", e592.idField, "--partial"]);
       const mark592 = run(MANIFEST, ["mark", "--manifest", manifestPath, "--keys-file", e592.staleKeysFile, "--status", "stale"]);

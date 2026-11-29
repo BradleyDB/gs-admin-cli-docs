@@ -57,7 +57,9 @@
 // describes included; the composite doc is REWRITTEN after every spawn, so
 // an interruption loses at most one call — the per-asset guarantee above,
 // one level down. When the budget runs out mid-entry the doc on disk says
-// INCOMPLETE, the entry keeps its status (nothing is marked), the summary
+// INCOMPLETE, the entry keeps its status (nothing is marked; the one
+// exception, bus F-602: an entry this run took at status documented outside
+// --upgrade is marked stale, since no ordinary run selects documented), the summary
 // reports budgetExhausted + moreRemaining, and the next invocation resumes:
 // it re-runs the template describe, reads the doc's `_kb`, skips items
 // already ok, retries RETRYABLE failures, and restarts the template when its
@@ -863,6 +865,11 @@ for (const entry of batch.entries) {
   // one drilldown to make progress (the floor on --spawn-budget says why).
   if (docMode === "designer" && budgetLeft <= 0) { budgetExhausted = true; break; }
   attempted++;
+  // A designer entry cut short (budget or token) resumes from its INCOMPLETE doc on the next run that SELECTS it
+  // (bus F-602): only an entry this run took at status documented outside --upgrade would not be selected again.
+  const requeueIfStranded = () => {
+    if (!upgrade && entry.status === "documented") runManifest(["mark", "--key", entry.key, "--status", "stale"]);
+  };
   const markFailed = (msg, extra = []) => {
     runManifest(["mark", "--key", entry.key, "--status", "failed", "--error", printable(msg, 200), ...extra]);
     failures.push({ key: entry.key, error: printable(msg, 200) });
@@ -1005,8 +1012,11 @@ for (const entry of batch.entries) {
       // one case that would not stay selectable — no ordinary run selects
       // documented — so it is marked stale here, keeping the banner's promise
       // (bus F-602); every other selected status (pending, stale, failed) is
-      // already selectable and is left as it is.
-      if (entry.status === "documented") runManifest(["mark", "--key", entry.key, "--status", "stale"]);
+      // already selectable and is left as it is. Not under --upgrade: `next
+      // --upgrade` SELECTS documented (and failed) stubs at depth metadata, so
+      // there the entry is already in the queue that resumes it, and a stale
+      // mark would take it out (review of this round).
+      requeueIfStranded();
       budgetExhausted = true;
       drill.entries.cutOff++;
       progress();
@@ -1018,7 +1028,10 @@ for (const entry of batch.entries) {
       // pending — nothing is marked, and the run stops; the next invocation
       // resumes from the doc exactly as after a budget cut. The top-level
       // `aborted` is the one record of it (no per-entry counter: a template-
-      // spawn death takes the same route one level up).
+      // spawn death takes the same route one level up). The status rule is the
+      // budget cut's (bus F-602, the review's sibling): a documented entry
+      // outside --upgrade is marked stale so an ordinary run resumes it.
+      requeueIfStranded();
       abort("auth", result.error);
       break;
     }

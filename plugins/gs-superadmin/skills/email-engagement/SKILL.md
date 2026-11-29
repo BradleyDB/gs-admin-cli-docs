@@ -280,8 +280,8 @@ stays "Cannot judge yet"; say so.
   commands below with the chosen budget, then re-issue the plan command unchanged (same
   `<run>`: the plan re-reads the knowledge base it moved) and read the summary again. On
   none, go on; the report's caveats name the gap. The pull itself never fetches a
-  template: this is email-report's own gap-fill (its step 4c, item 5: register, then
-  describe), driven from the files the plan wrote.
+  template: this is email-report's own gap-fill (its step 4c, item 5: register, mark
+  stale, then describe), driven from the files the plan wrote.
 
 The template gap-fill, from `estimate.templates` (three commands, in this order;
 `<templates-domain>` is `estimate.templates.domain`, the manifest's email-templates
@@ -295,7 +295,9 @@ node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifes
 ```
 
 Skip the first when `estimate.templates.listFile` is null (nothing is missing) and the
-second when `staleKeysFile` is null (nothing to read again); the third fetches the named
+second when `staleKeysFile` is null (nothing to read again: no behind or unread doc, and
+no missing template the manifest still holds as documented, a doc deleted or moved by
+hand, which the mark is what lets the fetch select); the third fetches the named
 templates one at a time, within the budget, and files each in the knowledge base as it
 lands (re-invoke it until `moreRemaining` is false, or the budget is spent). A template
 whose fetch fails stays marked `failed` in the manifest; the report's caveats count it
