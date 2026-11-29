@@ -3780,8 +3780,11 @@ arm 3 in VALIDATION reworded to re-queue and drain instead of driving that path;
 guard refusing or asking on dd d reads from a workspace whose catalog is 1.0.10 - a sample
 of F-595, no new number, read with that entry at its reopen; (4) a sandbox read's ask
 naming the production manifest - a sample of F-596, no new number; (5) a union task's
---field refusing 16 labels from its own list - the owner's ruling, asked in session, not
-yet given; the plugin records them as permanent gaps, as designed; (6) the spawn summary's
+--field refusing 16 labels from its own list - the owner's ruling, given in session
+2026-11-28: on the gs-fortress watch list with an upstream report, registered there as
+KI-037 (the cause read in the 1.0.14 package: the union listing is built from the join
+chain's field mapping, the --field lookup searches the show list alone); the plugin records
+them as permanent gaps, as designed; (6) the spawn summary's
 template label on a design describe and name printed twice - logged F-603, polish. None
 gates this PR: F-599's mechanism met every arm and probe, and the three logged items go to
 the next builder round's polish batch. The scratch folders the tester left (zz-cp7-guard,
