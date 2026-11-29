@@ -5361,7 +5361,7 @@ scrolling back. So the line reaches the model's context only; the owner sees it 
 
 Arm 2 (F-595, the guard's ask). `gs-admin frobnicate` from the consumer workspace (Bash tool), declined by the owner,
 who pasted the rendered prompt: "Hook PreToolUse:Bash requires confirmation for this command: Unrecognized gs-admin
-command (not in catalog v1.0.10): `gs-admin frobnicate` — the installed gs-admin is 1.0.14 and the catalog was
+command (not in catalog [v]1.0.10): `gs-admin frobnicate` — the installed gs-admin is 1.0.14 and the catalog was
 generated from 1.0.10: run /gs-superadmin:setup to regenerate the catalog from the installed CLI, then retry. Approve
 only if intended. This workspace is read-only by default. Workspace manifests claim multiple tenants (prod (<prod
 url>); sandbox (<sandbox url>)) — confirm `gs-admin whoami` targets the intended one before approving. ⚠ At least one
