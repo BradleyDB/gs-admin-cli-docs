@@ -3737,13 +3737,15 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-600 — OPEN
+## F-600 — FIXED
 Reported: 2026-11-28 (builder)
 Severity: polish — what the skill says is still true (a rule's prepared source is attached through a template, and there is no inline builder); the new commands are a capability the skill does not mention, not a wrong instruction
 Source: CP-7 round, consumer walk of the skills against the new domain (owner's question in session 2026-11-28); gs-fortress audit-1.0.14 section 3 item 4 suggested one sentence at adoption and no session carried it
 What: change-request says nothing about authoring a Data Design: CLI 1.0.14 adds dd d create, add-task, edit-task and delete, and the skill's data-source paragraph still names design templates as the only thing a plan can author
 Repro: read skills/change-request/SKILL.md Data-source mode: no mention of dd d create / add-task / edit-task / delete
 Expected: one version-conditional sentence after a live read of what a design authored by the CLI can be used for (the audit read: extract and merge tasks only, no publish or schedule, delete refuses with dependents unless forced), walked once; proposed DEFERRED past 0.60.0 with the trigger: the next round touching change-request
+Fix: 2026-11-28 (tester) — By ROLE INVERSION (the owner instruction in session, 2026-11-28): the TESTER wrote the fix, the BUILDER gives the verdict. Commit c4f9d6e on data-designs-domain adds one version-conditional sentence to the change-request SKILL.md Data-source mode paragraph: on CLI 1.0.14 and later a plan can also author a Data Design (dd d create, then add-task or edit-task), within limits read from the 1.0.14 package and run once on the sandbox. Half one, read: tasks/add-task/index.js lines 8-10 and 51 route only extract and join (merge); tasks/index.js marks transform, pivot, union and ai-transform as stubs not yet wired; designs/delete/index.js line 59 aborts a delete when the check is not eligible or finds dependents, unless --force; set-rule-source-template.js attaches a templateId, and no rules-engine command takes a design. Half two, LIVE on the sandbox, four approved asks: dd d create --name zz-f600-probe (materialized false); dd d add-task, one mdaExtract task on company; list, describe and dependencies each answered (eligible false); dd d delete --yes refused with dependency check is not eligible (status unknown) - delete aborted; dd d delete --yes --force deleted it; the list then returns 0 rows. Merge was not run live (package only, the owner ruling). Bumps nothing (0.60.0). The walk of the changed passage follows (the owner types /gs-superadmin:change-request). Record: VALIDATION, tester round @ hb-20261128-02, arm 5.
+Judge: The builder verdict, independent of the tester: the sentence against the installed 1.0.14 package and against the live record of arm 5 in VALIDATION (exit codes and literal outputs), and that it contradicts nothing in the paragraph around it
 
 ## F-599 — FIXED
 Reported: 2026-11-28 (builder)
