@@ -83,6 +83,9 @@ const manifest = {
     "journey-email-templates/t-tokenless": { domain: "journey-email-templates", depth: "full", status: "documented" },
     "journey-email-templates/t-none": { domain: "journey-email-templates", depth: "full", status: "documented" },
     // t-orphan deliberately absent: rekey cleanup keeps doc files by design.
+    // F-592: tm-2 is referenced and has no doc (the index lists it missing) while its
+    // entry still says documented — a doc deleted or moved by hand. tm-1 has no entry.
+    "journey-email-templates/tm-2": { domain: "journey-email-templates", depth: "full", status: "documented" },
   },
 };
 
@@ -123,6 +126,9 @@ try {
   check("templates list: keyed by the fallback id field",
     JSON.stringify(readList("er-gap-templates.json")) === JSON.stringify([{ id: "tm-1" }, { id: "tm-2" }]),
     readList("er-gap-templates.json"));
+  check("F-592 held list: the missing templates the manifest still holds as documented, as full keys for mark --keys-file (tm-2 only; tm-1 has no entry and is registered pending), counted apart and inside missingTemplates",
+    JSON.stringify(readList("er-gap-templates-stale.json")) === JSON.stringify(["journey-email-templates/tm-2"]) && sum?.missingTemplatesHeld === 1 && sum.missingTemplates === 2,
+    [readList("er-gap-templates-stale.json"), sum?.missingTemplatesHeld]);
   check("tokenless list: joined against the manifest (orphan and id-less entries excluded)",
     JSON.stringify(readList("er-gap-tokenless.json")) === JSON.stringify(["journey-email-templates/t-tokenless"]),
     readList("er-gap-tokenless.json"));

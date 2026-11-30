@@ -162,7 +162,31 @@
  * @property {Object<string, Object<string, Array<{_key: string, _value: string}>>>} fieldDetails
  *                                          keyed taskId, then label — the
  *                                          `_taskFieldDetail` rows verbatim
+ * @property {KbDesignInbound} [inbound]    Data Designs only (CLI 1.0.14 and
+ *                                          later; additive, so `version` stays 1
+ *                                          and a composite without the key reads
+ *                                          as "never captured"): the design's
+ *                                          dependency check, one call per design
+ * @typedef {object} KbDesignInbound
+ * @property {"pending"|"ok"|"failed"} status  "failed" is retryable (the entry
+ *                                          stays failed and the call is made
+ *                                          again next run), like a failed task
+ * @property {string}  [error]
+ * @property {string}  [capturedAt]         ISO — WHEN the check answered: the
+ *                                          answer is live state and goes stale
+ *                                          without the design changing, so every
+ *                                          surface that prints it prints this
+ * @property {boolean} [eligible]           false = the check could not run for
+ *                                          this design (not materialized):
+ *                                          dependents UNKNOWN, never "none"
+ * @property {Array<{area: ?string, id: ?string, name: ?string, fields: string[],
+ *             collectionId: ?string}>} [dependents]  designInboundFromPayload's rows
+ * @property {{at: string, error: string}} [recheckFailed]  an `ok` record only: a
+ *                                          later re-check failed and this earlier
+ *                                          answer was kept (cleared by the next
+ *                                          answer)
  *
+ * (The envelope rule below is the KB doc contract's, not this typedef's.)
  * Envelope rule: describe payloads may wrap the asset in { data: {...} } —
  * unwrap exactly one level, object-shaped only. Read-side homes, complete as
  * of v5 (every production spelling in the tree at 2026-09-02): describe-batch's
@@ -955,7 +979,11 @@ export function designerDrilldownStats(kb) {
     tasksTotal: tasks.length, tasksOk: 0, tasksFailed: 0, tasksPending: 0,
     fieldsTotal: fields.length, fieldsOk: 0, fieldsFailed: 0, fieldsPermanentlyFailed: 0, fieldsPending: 0,
     duplicateLabels: 0, unparsedFieldLists: 0, complete: false,
+    // The design's dependency check (Data Designs only): "none" when the
+    // composite carries no `inbound` record — a template's never does.
+    /** @type {"none"|"pending"|"ok"|"failed"} */ inbound: "none",
   };
+  if (kb.inbound && typeof kb.inbound === "object" && typeof kb.inbound.status === "string" && STATUSES.has(kb.inbound.status)) s.inbound = kb.inbound.status;
   for (const t of tasks) {
     if (!t) continue;
     if (t.status === "ok") s.tasksOk++; else if (t.status === "failed") s.tasksFailed++; else if (t.status === "pending") s.tasksPending++;
@@ -968,7 +996,7 @@ export function designerDrilldownStats(kb) {
     else if (f.status === "pending") s.fieldsPending++;
     if (typeof f.duplicates === "number") s.duplicateLabels += f.duplicates;
   }
-  s.complete = s.tasksPending === 0 && s.tasksFailed === 0 && s.fieldsPending === 0 && s.fieldsFailed === 0;
+  s.complete = s.tasksPending === 0 && s.tasksFailed === 0 && s.fieldsPending === 0 && s.fieldsFailed === 0 && s.inbound !== "pending" && s.inbound !== "failed";
   return s;
 }
 
@@ -977,10 +1005,12 @@ export function designerDrilldownStats(kb) {
 // states the drilldown outcome — so a partial doc SAYS it is partial.
 /**
  * @param {{name: ?string, key: string, id: string, payload: *, envelope: boolean,
- *          kb: KbDesignerComposite, capturedAt: string}} p
+ *          kb: KbDesignerComposite, capturedAt: string, noun?: string}} p
  *   `envelope` true = the body is payload.data (the caller's unwrap decided).
+ *   `noun` names the described asset in the provenance line — DESIGNER_DESCRIBES'
+ *   noun for the resolved command ("template" | "design"); "template" when omitted.
  */
-export function renderDesignerDoc({ name, key, id, payload, envelope, kb, capturedAt }) {
+export function renderDesignerDoc({ name, key, id, payload, envelope, kb, capturedAt, noun = "template" }) {
   // Shallow copies keep the caller's payload unmutated and `_kb` last in key
   // order (byte-identical to a deep clone's fence, without re-serializing the
   // template on every per-spawn write — W9 review round).
@@ -993,10 +1023,22 @@ export function renderDesignerDoc({ name, key, id, payload, envelope, kb, captur
     (s.fieldsPermanentlyFailed ? `, ${s.fieldsPermanentlyFailed} field(s) unresolvable by the CLI (recorded gap)` : "") +
     (s.duplicateLabels ? `, ${s.duplicateLabels} duplicate label(s)` : "") +
     (s.unparsedFieldLists ? `, ${s.unparsedFieldLists} field list(s) unparsed` : "") +
+    (s.inbound === "ok"
+      ? kb.inbound?.eligible === false
+        ? ", dependents unknown (the dependency check is not eligible for this design)"
+        : `, ${(kb.inbound?.dependents ?? []).length} dependent(s) as of ${kb.inbound?.capturedAt ?? "?"}` +
+          (kb.inbound?.recheckFailed ? ` (a re-check on ${kb.inbound.recheckFailed.at} failed; this earlier answer is kept)` : "")
+      : s.inbound === "failed" ? ", dependency check failed (retried next run)"
+        : s.inbound === "pending" ? ", dependency check not yet run" : "") +
     (s.complete ? "" : "; INCOMPLETE — resumes on the next describe-batch run");
+  // The header already prints `- name:`; the body's own `name` scalar repeated it on every designer doc (bus F-603).
+  // Dropped from the bullets only when it is the same text — a body name that differs from the header's is a fact
+  // and stays. The fence keeps the whole payload either way.
+  const { name: bodyName, ...rest } = body;
+  const core = typeof bodyName === "string" && bodyName === name ? rest : body;
   return renderRawDescribeDoc({
-    name, key, id, core: body, fenceText: JSON.stringify(p, null, 2),
-    provenance: `> Full describe doc (designer doc-mode: template describe + task/field drilldowns — ${outcome}) — generated by describe-batch.mjs, captured ${capturedAt}.`,
+    name, key, id, core, fenceText: JSON.stringify(p, null, 2),
+    provenance: `> Full describe doc (designer doc-mode: ${noun} describe + task/field drilldowns — ${outcome}) — generated by describe-batch.mjs, captured ${capturedAt}.`,
   });
 }
 
@@ -1022,6 +1064,22 @@ export function designerDocProgress(core) {
   for (const m of Object.values(kb.fieldDetails)) {
     if (!isRec(m)) return null;
     for (const rows of Object.values(m)) if (!Array.isArray(rows)) return null;
+  }
+  // The optional inbound record: absent is fine. Present and NOT the typedef's
+  // shape (a status outside the three, an "ok" with no answer, a dependent
+  // that is not a row), it is DROPPED from the view and the rest of the
+  // composite stands — the record is additive, and one bad optional key must
+  // not cost the doc its drilldowns (review round, 2026-11-28: the first cut
+  // returned null, so tenant-deps read such a doc as summary-only and
+  // describe-batch re-drilled every task and field). Dropped reads as "no
+  // check on file": the writer asks again, the report says not captured.
+  const ib = kb.inbound;
+  const inboundOk = ib === undefined ||
+    (isRec(ib) && STATUSES.has(ib.status) &&
+      (ib.status !== "ok" || (typeof ib.eligible === "boolean" && Array.isArray(ib.dependents) && ib.dependents.every((d) => isRec(d) && Array.isArray(d.fields)))));
+  if (!inboundOk) {
+    const { inbound: _dropped, ...rest } = kb;
+    return { kb: /** @type {KbDesignerComposite} */ (rest), ...designerDrilldownStats(/** @type {KbDesignerComposite} */ (rest)) };
   }
   return { kb: /** @type {KbDesignerComposite} */ (kb), ...designerDrilldownStats(kb) };
 }
@@ -1682,6 +1740,14 @@ export function recordedDomainsByPath(domainsIndexed, resolveLine) {
 // handler descends subfolders — and records 1.0.11, never a pin, because
 // 1.0.11's dist is byte-identical to 1.0.12's: every entry re-verified
 // against the 1.0.12 package is verified against 1.0.11 by the same reading.
+// The 1.0.14 adoption (gs-fortress audit-1.0.14 §1.14) found no entry
+// changed, so nothing drops and 1.0.12 joins 1.0.11: every handler file that
+// carries one of the four rules-engine refusal sentences is byte-identical
+// from 1.0.12 (the rules-engine manifest differs only in two flag
+// descriptions of the rule describe, and still declares none of the four
+// flags required), and the three
+// journey entries' handler and manifest are byte-identical too — compared
+// file by file against the 1.0.14 package at that adoption.
 // test/domain-candidates.mjs holds every id to the bundled catalog and
 // refuses a notEnumerableBare entry the catalog has started to declare (a
 // dead entry).
@@ -1695,8 +1761,8 @@ export function recordedDomainsByPath(domainsIndexed, resolveLine) {
  */
 /** @type {Readonly<{ cliVersion: string, alsoVerifiedOn: ReadonlyArray<string>, commands: Readonly<Record<string, Readonly<GsPinFact>>> }>} */
 export const CLI_PIN_FACTS = Object.freeze({
-  cliVersion: "1.0.12",
-  alsoVerifiedOn: Object.freeze(["1.0.11"]),
+  cliVersion: "1.0.14",
+  alsoVerifiedOn: Object.freeze(["1.0.11", "1.0.12"]),
   commands: Object.freeze({
     "rules-engine:rules:events": Object.freeze({
       notEnumerableBare: "--topic <topic>",
@@ -1785,8 +1851,76 @@ export const RECORDED_LANES = Object.freeze({
   jobs: { path: "connectors jobs", folder: "connectors-jobs" },
   connections: { path: "connectors list", folder: "connectors" },
   designers: { path: "data-designer templates list", folder: "data-designer" },
+  // CLI 1.0.14 and later (CP-7): Data Designs — the assets themselves, where
+  // `designers` holds design TEMPLATES. A workspace catalog older than 1.0.14
+  // does not carry this list path; `since` lets the resolver stay quiet about
+  // a lane that catalog could never have recorded (laneSince below).
+  designs: { path: "data-designer designs list", folder: "data-designer-designs", since: "1.0.14" },
   scorecards: { path: "scorecard list", folder: "scorecard" },
 });
+// The describe commands whose payload is the three-level data-prep describe
+// (header + `_tasks[]` summary rows, `--task-id` and `--field` drilldowns) —
+// the ONE table of "which command is designer-shaped, what its root id key is
+// called, and what to call the asset in prose". describe-batch keys its
+// designer doc-mode on it and tenant-deps reads the asset id through it. Read
+// from the installed package at the 1.0.14 adoption: both handlers build the
+// body from the same functions (common/describe-data-prep.js loadDataPrepTasks
+// + attachTaskDrilldown, task-detail.js buildTaskOverviewRows); only the
+// parent id differs. Measured live on a sandbox, 2026-11-27 and 2026-11-28
+// (MAINTAINERS.md, "Designer drilldown grammar", Data Designs).
+export const DESIGNER_DESCRIBES = Object.freeze({
+  "data-designer templates describe": Object.freeze({ idKey: "templateId", noun: "template" }),
+  // `inbound` (the owner's ruling, 2026-11-28, CP-7 e: ingest per design): the
+  // sibling read that answers "which rules and reports read this design" —
+  // one call per design at documenting time, stored under `_kb.inbound`.
+  "data-designer designs describe": Object.freeze({
+    idKey: "configId", noun: "design",
+    inbound: Object.freeze({ path: "data-designer designs dependencies", idFlag: "--config-id" }),
+  }),
+});
+/**
+ * One `dd d dependencies` payload → the record the composite stores, or null
+ * when the payload is not the shape read at the 1.0.14 adoption (never a
+ * guessed "no dependents": a shape this reader does not know is a FAILED
+ * capture, said so). Read from the installed package
+ * (handlers/data-preparation/common/design-dependencies.js
+ * summarizeDesignDependencies) and measured on a sandbox 2026-11-28
+ * (MAINTAINERS.md, "Designer drilldown grammar"): `data.eligible` is the CLI's fold of the
+ * server's per-chunk flag — FALSE means the check could not run for this
+ * design ("may not be materialized"), which is UNKNOWN, never "none";
+ * `data.references[]` are the server's rows, each naming the dependent
+ * (`entityType`, `entityId`, `entityName`), the columns it reads
+ * (`columnReferences[]`, named displayName → name → dbName as the CLI's own
+ * flattening does) and `collectionId` — the design's OUTPUT object, which the
+ * describe header never names. The handler spreads the same keys at the
+ * payload root; the `data` copy is the one read.
+ * @param {*} payload  the parsed stdout
+ * @returns {?{eligible: boolean, dependents: Array<{area: ?string, id: ?string, name: ?string, fields: string[], collectionId: ?string}>}}
+ */
+export function designInboundFromPayload(payload) {
+  const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  const d = isObj(payload) && isObj(payload.data) ? payload.data : null;
+  if (!d || typeof d.eligible !== "boolean" || !Array.isArray(d.references)) return null;
+  const str = (v) => (typeof v === "string" && v !== "" ? v : null);
+  const dependents = [];
+  for (const r of d.references) {
+    if (!isObj(r)) return null; // a row that is not a row: the shape moved
+    const fields = [];
+    for (const c of Array.isArray(r.columnReferences) ? r.columnReferences : []) {
+      const n = isObj(c) ? str(c.displayName) ?? str(c.name) ?? str(c.dbName) : null;
+      if (n !== null) fields.push(n);
+    }
+    dependents.push({ area: str(r.entityType), id: str(r.entityId), name: str(r.entityName), fields, collectionId: str(r.collectionId) });
+  }
+  return { eligible: d.eligible, dependents };
+}
+/** The root id keys of a designer-shaped describe body, in table order. */
+export const DESIGNER_ID_KEYS = Object.freeze(Object.values(DESIGNER_DESCRIBES).map((d) => d.idKey));
+/** @param {string} path  a lane's list path  @returns {?string} the CLI version that lane's list command arrived at, when it is not in every supported catalog */
+const laneSince = (path) => {
+  for (const row of Object.values(RECORDED_LANES)) if (row.path === path) return "since" in row && typeof row.since === "string" ? row.since : null;
+  return null;
+};
 /**
  * A script's lane subset as the resolver's two inputs, keyed the way that
  * script reports them.
@@ -1835,7 +1969,8 @@ export function laneTable(map) {
  * @param {string} args.bundledCatalogPath  the plugin's reference/catalog.json
  * @returns {{ dirs: Record<string, string>, basis: Record<string, string>, warnings: string[] }}
  *   basis per lane: "manifest recording" | "manifest recording (ambiguous)" | "flag --<lane>-domain" |
- *   "default (no recording)" | "default (no catalog)" | "default (list path not in this catalog)"
+ *   "default (no recording)" | "default (no catalog)" | "default (list path not in this catalog)" |
+ *   "default (list command needs CLI <version>; the catalog is <version>)" (a lane newer than the catalog — no warning)
  */
 export function resolveRecordedDomains({ startDir, domainsIndexed, inventory = null, lanes, defaults, overrides = {}, bundledCatalogPath }) {
   const dirs = { ...defaults };
@@ -1881,6 +2016,16 @@ export function resolveRecordedDomains({ startDir, domainsIndexed, inventory = n
     if (flagged.has(lane)) continue; // an explicit flag decided this lane — no recording warning applies
     if (!known.has(path)) {
       basis[lane] = "default (list path not in this catalog)";
+      // A lane whose list command arrived at a later CLI than this catalog's
+      // is absent by construction, not by drift: the basis says so, and no
+      // warning rides every report of a workspace on the older CLI. A catalog
+      // AT or past the lane's version that lacks the path still warns.
+      const since = laneSince(path);
+      const catVersion = typeof catalog?.meta?.cliVersion === "string" ? catalog.meta.cliVersion : null;
+      if (since && catVersion && cmpVersions(catVersion, since) < 0) {
+        basis[lane] = `default (list command needs CLI ${since}; the catalog is ${catVersion})`;
+        continue;
+      }
       warnings.push(`lane ${lane}: list path "${path}" is not in the installed catalog — folder ${defaults[lane]} read by default name`);
       continue;
     }
@@ -1959,8 +2104,12 @@ export function indexedElsewhere(inventory, ids, excludeDomain = null) {
 // The catalog `mutating` flag alone is NOT read-only enforcement, even now
 // that upstream closed the mislabeled-writer class at CLI 1.0.8 (the counting
 // rule — catalog `mutating: false` AND a declared PUT/DELETE/PATCH endpoint —
-// went 29 → 0; counting POSTs too, 59 → 20, all 20 read-shaped fetches
-// reviewed upstream; check-stale-facts pins both counts here). Checks 4 and 5
+// went 29 → 0; counting POSTs too, 59 → 22 as counted today, all 22
+// read-shaped fetches: 1.0.8 left 20, reviewed upstream, and 1.0.14 added
+// two, `dd d list` and `dd d dependencies`, whose handlers (designs/list/index.js,
+// common/design-dependencies.js) were read at that adoption — a list body and
+// the UI's dependency check, neither a write; check-stale-facts pins both
+// counts here). Checks 4 and 5
 // predate that fix and stay as the forward guard against a future mislabel.
 // `shapeNoun`/`runsNoun` parameterize the caller-specific message fragments
 // ("a describe-shaped read" / "read-only describes") so each script's refusals
@@ -1972,17 +2121,36 @@ export function indexedElsewhere(inventory, ids, excludeDomain = null) {
 // copy). The constraint is the action VERB, not "declares a GET endpoint":
 // `jo p describe` is POST-only and a legitimate, shipped describe, so a GET
 // requirement would refuse the whole journey lane. This set admits the
-// read actions in the v1.0.12 catalog beyond the describe/list name shapes — the
+// read actions in the v1.0.14 catalog beyond the describe/list name shapes — the
 // two per-item describes under other names (`jo e template`, `sc measures`),
 // `jo dd get`, `jo s get`, the two `list-and-describe` combos, and the six
 // scheduling/Events-Framework reads added at 1.0.6 — and is re-audited by
 // hand at each CLI adoption (check-stale-facts pins the version stamp in
-// this sentence). Callers COMPOSE on it through isDescribeRead below:
+// this sentence). The 1.0.14 re-audit (gs-fortress audit-1.0.14 §1.3), ruled
+// over the four read actions that release adds, changes nothing in the set:
+// `dd d list` is list-shaped and `dd d describe` is admitted by
+// DESCRIBE_SHAPE_RE on its verb and its actionKey (describe-design), so
+// neither needs an entry; `dd d preview` stays out, like `dd t preview` (it
+// starts a server-side preview job per task and polls it); `dd d
+// dependencies` stayed out until a reader of the Data Designs domain consumed
+// it, and joined with that reader's rationale (the comment above the set).
+// Every member still names a
+// non-mutating command of the 1.0.14 catalog. Callers COMPOSE on it through isDescribeRead below:
 // describe-batch uses that predicate as its whole policy; capture adds list
 // shapes and `check`.
+// `dependencies` joined on 2026-11-28 (CP-7 e, the owner's ruling: ingest per
+// design), with its reader: describe-batch's designer doc-mode makes one `dd d
+// dependencies --config-id <id>` call per Data Design and stores the answer in
+// the design's doc (designInboundFromPayload above; tenant-deps prints it).
+// Why it is a read: the handler (common/design-dependencies.js, read in the
+// 1.0.14 package) GETs the dependency-area list and POSTs the design id with
+// five areas at a time to the check endpoint — a query body, no write verb;
+// run on a sandbox over 20 designs, every call exit 0 and nothing changed. The
+// only catalog command the word names at 1.0.14 is `dd d dependencies`.
 export const READ_VERB_EXACT = new Set([
   "template", "measures", "get", "list-and-describe",
   "schedules", "topics", "events", "s3-tasks", "event-curl",
+  "dependencies",
 ]);
 // The describe-shaped read predicate BOTH spawn-capable scripts compose on
 // (F-456). The gate hands it the resolved path's trailing word AND the
@@ -2014,7 +2182,8 @@ export function isDescribeRead(verb, cmd) {
 }
 
 // The CLI's re-login instruction — the sentence every auth-path throw in the
-// v1.0.12 package's dist/core/auth/index.js ends with (F-458). Two literals,
+// v1.0.14 package's dist/core/auth/index.js ends with (F-458; the file is
+// byte-identical from 1.0.12, re-read at the 1.0.14 adoption). Two literals,
 // both session-wide (the CLI cannot obtain a bearer token; no command after
 // them succeeds until `gs-admin login`): "No stored token found. Run
 // `gs-admin login` to authenticate."; "Access token has expired. Run
@@ -2282,7 +2451,9 @@ export function listMdFiles(dir) {
 //     (GP-B5 DS-43): the workspace plugin-link writer is builtins-only by
 //     declaration (it runs at every plugin session start), so it spells the
 //     reparse-point test itself — to decide whether `.gs-superadmin/plugin`
-//     IS a link before its one removal call, never to follow a dirent;
+//     IS a link before its one removal call, never to follow a dirent; and,
+//     for the same reason, its catalog-vintage read (bus F-595) spells the
+//     single-leading-BOM strip on the two version files it reads;
 //   - plugins/gs-superadmin/scripts/jo-report.mjs's error-reporting
 //     fence-parse variant (DS-24 review round): it consumes the raw
 //     extractFencedJson primitive and records the JSON error's text into

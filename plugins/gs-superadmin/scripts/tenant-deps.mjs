@@ -79,7 +79,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { parseDocJson, docMeta, normalizeText, listMdFiles, designerDocProgress, designerTaskFieldLabels, splitTrailingGroup, laneTable } from "./doc-lib.mjs";
+import { parseDocJson, docMeta, normalizeText, listMdFiles, designerDocProgress, designerTaskFieldLabels, splitTrailingGroup, laneTable, DESIGNER_ID_KEYS } from "./doc-lib.mjs";
 // Portability primitives (doc-lib): NFC fold on term dedup (F-127), the one
 // sq/shq/caveat copy (F-123), pinned comparators (F-128), junction-tolerant
 // CLI-entry test (F-117).
@@ -140,6 +140,7 @@ const { lanes: LANE_LIST_PATHS, defaults: DOMAINS } = laneTable({
   reports: "reports",
   jobs: "jobs",
   designers: "designers",
+  designs: "designs", // Data Designs (CLI 1.0.14 and later, CP-7) — the designer-shaped describe with configId
   datasets: "datasets",
   objects: "objects", // the Gainsight object registry (F-487 reopen) — read, never scanned as a dependent domain
   connections: "connections",
@@ -183,14 +184,20 @@ export const INTERNAL_CONNECTIONS = new Set(["MDA", "GAINSIGHT_API"]);
 // dm-deps-check dependency areas → the domain of THIS scan they reconcile
 // against. Areas absent here (connector areas, C360, …) render as-is in the
 // live section with no KB-side verdict — shown, never dropped.
-export const AREA_DOMAIN = {
-  RULE: "rules",
-  JOURNEY_ORCHESTRATOR: "journeys",
-  REPORT: "reports",
-  SC_REPORT: "reports",
-  DATA_DESIGNER: "designers",
-  SCORECARD: "scorecards",
-};
+// One area may reconcile against SEVERAL domains: the check's DATA_DESIGNER
+// area names Data Designs and design templates alike, by id (measured on a
+// sandbox 2026-11-28, CLI 1.0.14: of 102 DATA_DESIGNER dependents of one
+// object, 90 were ids of `dd d list`, 3 of `dd t list`, 9 of neither) — so a
+// dependent is "in the KB report" when EITHER lane matched its id.
+/** @type {Readonly<Record<string, readonly string[]>>} */
+export const AREA_DOMAIN = Object.freeze({
+  RULE: ["rules"],
+  JOURNEY_ORCHESTRATOR: ["journeys"],
+  REPORT: ["reports"],
+  SC_REPORT: ["reports"],
+  DATA_DESIGNER: ["designers", "designs"],
+  SCORECARD: ["scorecards"],
+});
 
 // ── shared row helpers ───────────────────────────────────────────────────────
 
@@ -642,6 +649,15 @@ export function extractJobUsages(payload) {
  * legacy keys are the 1.0.4-era describe (no task-detail.js yet; raw task
  * spread). Re-derive at every CLI adoption — follow the manifest's handler
  * pointer, then the re-export chain — a key renamed upstream must fail HERE.
+ * Re-derived at the 1.0.14 adoption from the installed package: summarizeTask
+ * is unchanged from 1.0.12 (the same nine keys, the same "?" for a count with
+ * no array behind it), and the describe now builds `_tasks[]` through
+ * buildTaskOverviewRows (task-detail.js), which adds `_index` to each row —
+ * declared below so the shape is whole, read by nothing here. It IS part of
+ * the payload describe-batch fingerprints (doc-lib canonicalFingerprint drops
+ * only modified/updated keys), so a template documented on 1.0.12 reads as
+ * changed on its first describe on 1.0.14 and is re-documented once. The same two
+ * functions build a Data Design's rows (`dd d describe`, 1.0.14 and later).
  * @typedef {object} DesignerTask
  * @property {string} [taskId]           live summary (task-detail.js summarizeTask)
  * @property {string} [taskName]
@@ -656,6 +672,7 @@ export function extractJobUsages(payload) {
  * @property {number|"?"} [_fieldCount]  summarizer: "?" when no field array exists
  * @property {number|"?"} [_filterCount]
  * @property {number} [_groupByCount]
+ * @property {number} [_index]           1.0.14 and later: the row's 1-based position; not read
  * @property {string} [id]               legacy raw task (1.0.4-era docs)
  * @property {string} [name]
  * @property {string} [type]
@@ -778,15 +795,37 @@ const fieldSourceObject = (v, taskObjectName, taskObjectLabel) => {
   if (taskObjectName && bare.toLowerCase() === String(taskObjectName).toLowerCase()) return { name: taskObjectName, label: taskObjectLabel ?? null };
   return { name: null, label: bare };
 };
+// What a design's stored dependency check SAYS, as one of four states — the
+// one fold every surface (the markdown section, the CSV, the counts, the
+// caveat) reads, so "unknown" can never be printed as "none" on one of them:
+//   listed       — checked, and it names dependents
+//   none         — checked (eligible), and it names none
+//   unknown      — the check is not eligible for this design (not
+//                  materialized): Gainsight did not look, so nothing is known
+//   not-captured — no stored answer (the call failed or has not run, or the
+//                  doc predates the check): re-document the design
+/** @param {import("./doc-lib.mjs").KbDesignInbound | null | undefined} ib */
+export function designInboundState(ib) {
+  if (!ib || ib.status !== "ok") return { state: "not-captured", why: ib?.status === "failed" ? `the check failed: ${ib.error ?? "?"}` : "no dependency check on file" };
+  if (ib.eligible !== true) return { state: "unknown", why: "the dependency check is not eligible for this design (it may not be materialized)" };
+  return (ib.dependents ?? []).length ? { state: "listed", why: null } : { state: "none", why: null };
+}
 export function extractDesignerUsages(payload) {
   const outer = payload && typeof payload === "object" ? payload : {};
   const p = outer.data && typeof outer.data === "object" && !Array.isArray(outer.data) ? outer.data : outer;
-  const asset = { id: p.templateId ?? null, name: p.name ?? null, status: null };
+  // The asset id is the body's root id key, whichever designer-shaped describe
+  // produced it: `templateId` (a design template) or `configId` (a Data
+  // Design, CLI 1.0.14 and later) — doc-lib's DESIGNER_ID_KEYS, in table order.
+  const idKey = DESIGNER_ID_KEYS.find((k) => p[k] != null);
   /** @type {UsageRow[]} */
   const rows = [];
   // The W9 composite, when the doc carries one (null for summary-only /
   // legacy docs — every row below then reads exactly as before W9).
   const kb = designerDocProgress(p)?.kb ?? null;
+  // `inbound` (Data Designs, CP-7 e): the composite's dependency-check record
+  // as written, or null when the doc carries none — the report decides what
+  // each state says (designInboundState below); nothing is inferred here.
+  const asset = { id: idKey ? p[idKey] : null, name: p.name ?? null, status: null, inbound: kb?.inbound ?? null };
   for (const raw of Array.isArray(p._tasks) ? p._tasks : []) {
     if (!raw || typeof raw !== "object") continue;
     const t = /** @type {DesignerTask} */ (raw);
@@ -955,7 +994,14 @@ export function extractDesignerUsages(payload) {
     // With a composite, the source-object row is blind only when the task's
     // drilldown produced NO system-named field row; the reason names the
     // level that is missing.
-    const summaryBlind = !show.length && !conds.length && (isCount(t._fieldCount) || isCount(t._filterCount));
+    // A count the summarizer could not compute is the string "?" — on a Data
+    // Design EVERY task row carries it (measured live at CLI 1.0.14: the
+    // design's task list has no field arrays behind it), where a template's
+    // extract rows carry numbers. Unknown-how-many is still "fields exist that
+    // this row cannot name": it is blind exactly like a counted row, never a
+    // row with nothing to say (CP-7 — before this, a design doc without its
+    // drilldowns read as "no field usage" with no caveat).
+    const summaryBlind = !show.length && !conds.length && [t._fieldCount, t._filterCount].some((c) => isCount(c) || c === "?");
     const fieldNamesUnavailable = summaryBlind && namedFieldRows === 0;
     const blindReason = !fieldNamesUnavailable ? null
       : !kb || !tid ? "summary-shape"
@@ -1263,7 +1309,18 @@ const DOMAIN_TABLE = {
   journeys: { dir: DOMAINS.journeys, title: "Journey programs", csv: "tenant-deps-journeys.csv", journeyDoc: true },
   reports: { dir: DOMAINS.reports, title: "Reports", csv: "tenant-deps-reports.csv", extract: extractReportUsages },
   jobs: { dir: DOMAINS.jobs, title: "Connector jobs", csv: "tenant-deps-connector-jobs.csv", extract: extractJobUsages },
-  designers: { dir: DOMAINS.designers, title: "Data designers", csv: "tenant-deps-data-designers.csv", extract: extractDesignerUsages },
+  designers: { dir: DOMAINS.designers, title: "Data designers", csv: "tenant-deps-data-designers.csv", extract: extractDesignerUsages, designerShaped: true },
+  // Data Designs (CLI 1.0.14 and later, CP-7): the same three-level describe,
+  // so the same extractor; the lane is resolved from the manifest's recorded
+  // `data-designer designs list`, never from the folder's name. `designers`
+  // above keeps its title — it holds design TEMPLATES (the title predates the
+  // split and is pinned by reports already written).
+  designs: { dir: DOMAINS.designs, title: "Data designs", csv: "tenant-deps-data-designs.csv", extract: extractDesignerUsages, designerShaped: true,
+    // CP-7 e: each matching design's stored dependency check is reported as
+    // "read by" — its own section and CSV, with the date the tenant answered.
+    // (the name minus .csv is 29 characters: the skill's --xlsx step names a
+    // sheet after it, and a sheet name holds 31)
+    inbound: { csv: "tenant-deps-design-dependents.csv" } },
   datasets: { dir: DOMAINS.datasets, title: "Journey datasets (journey-data-designer)", csv: "tenant-deps-journey-datasets.csv", extract: extractDatasetUsages },
 };
 
@@ -1598,6 +1655,7 @@ export async function run(argv) {
           name: out.asset.name ?? meta.name ?? "(unnamed)",
           status: out.asset.status,
           docPath: path,
+          ...(spec.inbound ? { inbound: out.asset.inbound ?? null } : {}),
         };
         stats.matchedAssets++;
         stats.rows += matched.length;
@@ -1794,6 +1852,50 @@ export async function run(argv) {
     );
   }
 
+  // ── Read by: the dependents of each MATCHING Data Design (CP-7 e) ──────────
+  // A matching design reads the searched term; what reads the design's output
+  // is one hop further, and it is the tenant's own dependency check, stored
+  // when the design was documented. One row per dependent, or one row saying
+  // which of the other three states the design is in — never an empty cell.
+  /** @type {Array<{asset: *, state: string, why: ?string, checked: ?string, dep: ?{area: ?string, id: ?string, name: ?string, fields: string[]}}>} */
+  const inboundRows = [];
+  const inboundTally = { designs: 0, listed: 0, none: 0, unknown: 0, "not-captured": 0, dependents: 0 };
+  for (const k of domainKeys.filter((dk) => DOMAIN_TABLE[dk].inbound)) {
+    for (const { asset } of results[k].assets) {
+      const { state, why } = designInboundState(asset.inbound);
+      const checked = asset.inbound?.status === "ok" ? asset.inbound.capturedAt ?? null : null;
+      inboundTally.designs++;
+      inboundTally[state]++;
+      if (state === "listed") {
+        for (const dep of asset.inbound.dependents) { inboundRows.push({ asset, state, why, checked, dep }); inboundTally.dependents++; }
+      } else inboundRows.push({ asset, state, why, checked, dep: null });
+    }
+  }
+  const inboundCell = (r) =>
+    r.state === "listed" ? `${r.dep.name ?? "(unnamed)"} (${r.dep.id ?? "id unknown"})`
+      : r.state === "none" ? "none found by the check"
+        : r.state === "unknown" ? `UNKNOWN — ${r.why}`
+          : `NOT CAPTURED — ${r.why}; re-document the design`;
+  if (inboundRows.length)
+    sections.push(
+      [
+        `## Read by — dependents of the ${inboundTally.designs} matching Data design(s)`,
+        "",
+        "What reads each matching design's output, from Gainsight's own dependency check as stored when the design was documented (the `checked` column — the answer is not refreshed by this report).",
+        "",
+        mdTable(
+          ["design", "checked", "area", "dependent", "fields read"],
+          inboundRows.map((r) => [
+            `${r.asset.name} (${r.asset.id ?? "id unknown"})`,
+            r.checked ?? "—",
+            r.dep?.area ?? "—",
+            inboundCell(r),
+            r.dep ? r.dep.fields.join(", ") || "—" : "—",
+          ])
+        ),
+      ].join("\n")
+    );
+
   if (matchedConnections.length)
     sections.push(
       [
@@ -1849,21 +1951,23 @@ export async function run(argv) {
       lines.push("**⚠ capture incomplete** — the check's progressStatus was not COMPLETED; this list may be partial. Re-capture and re-run.", "");
     const areaRows = [];
     for (const [area, deps] of Object.entries(live.areas)) {
-      const domainKey = AREA_DOMAIN[area] ?? null;
+      const domainKeys = Object.hasOwn(AREA_DOMAIN, area) ? AREA_DOMAIN[area] : [];
+      // the lanes of this area this scan actually holds a match set for
+      const scanned = domainKeys.filter((k) => matchedIds[k]);
       for (const dep of deps) {
         let verdict = "area not scanned by this tool";
-        if (domainKey === "scorecards")
+        if (domainKeys.includes("scorecards"))
           // per-dependent: THIS scorecard must be one a matching rule scores —
           // a coarse any-scoring-rule check would mark unrelated scorecards covered
           verdict =
             (dep.id != null && matchedScorecardIds.has(dep.id)) || (dep.name != null && matchedScorecardNames.has(dep.name))
               ? "yes — see the scorecard section"
               : "no — not set by any matching scoring rule";
-        else if (domainKey && matchedIds[domainKey])
+        else if (scanned.length)
           // the matchedIds guard keeps an AREA_DOMAIN value that drifts from
           // DOMAIN_TABLE's keys reading as unscanned, never as a false "no"
           verdict =
-            dep.id != null && matchedIds[domainKey].has(String(dep.id))
+            dep.id != null && scanned.some((k) => matchedIds[k].has(String(dep.id)))
               ? "yes"
               : "no — usage kind not visible in KB docs, or asset not documented";
         areaRows.push([area, `${dep.name ?? "(unnamed)"} (${dep.id ?? "id unknown"})`, verdict, dep.columns.join(", ") || "—"]);
@@ -1903,8 +2007,11 @@ export async function run(argv) {
   // reason vocabulary is DESIGNER_BLIND_REASONS) instead of letting a zero
   // under --field read as "no designer uses it". Label spellings still match
   // wherever a label is on the row.
-  if (results.designers.stats.blindFieldRows > 0 && terms.fieldTerms.length) {
-    const by = results.designers.stats.blindByReason;
+  // One caveat per designer-shaped domain (templates, and Data Designs from CLI
+  // 1.0.14), each under its own title.
+  for (const dk of domainKeys.filter((k) => DOMAIN_TABLE[k].designerShaped)) {
+    if (!(results[dk].stats.blindFieldRows > 0 && terms.fieldTerms.length)) continue;
+    const by = results[dk].stats.blindByReason;
     // Rendered from the OBSERVED keys, in the table's order, with anything
     // outside the table in an explicit "other" bucket — the parts always sum
     // to the total (W9 review round).
@@ -1915,11 +2022,23 @@ export async function run(argv) {
       ...(other ? [`${other} for an unlisted reason (a reader bug — report it)`] : []),
     ].join("; ");
     caveats.push(
-      `Data designers: ${results.designers.stats.blindFieldRows} row(s) carry no system field name — ${breakdown} — ` +
+      `${DOMAIN_TABLE[dk].title}: ${results[dk].stats.blindFieldRows} row(s) carry no system field name — ${breakdown} — ` +
         `a --field term spelled as a system name cannot match those rows (a label spelling still matches where the row carries one); ` +
         `source-object and connection-type rows still match --object / --connection terms.`
     );
   }
+  // The "Read by" section's honesty line: how many matching designs the
+  // tenant actually answered for. Unknown and not-captured are NOT "none".
+  if (inboundTally.unknown + inboundTally["not-captured"] > 0)
+    caveats.push(
+      `Data designs — read by: of ${inboundTally.designs} matching design(s): dependents listed for ${inboundTally.listed}; checked with none for ${inboundTally.none}; ` +
+        `UNKNOWN for ${inboundTally.unknown} (Gainsight's dependency check is not eligible for a design that is not materialized); ` +
+        `no check on file for ${inboundTally["not-captured"]} (re-document to capture it) — for the ${inboundTally.unknown + inboundTally["not-captured"]} not answered, what reads the design's output is NOT proven absent.`
+    );
+  if (inboundTally.designs > 0)
+    caveats.push(
+      "Data designs — read by: each design's dependents are the tenant's answer at that design's `checked` time, stored with its doc — a rule or report built on the design since then is not listed until the design is re-documented."
+    );
   if (journeyStubs > 0)
     caveats.push(`${journeyStubs} journey doc(s) are metadata-only stubs — participant sources unknown, not scannable.`);
   caveats.push(
@@ -2140,6 +2259,21 @@ export async function run(argv) {
   if (flags["csv-dir"]) {
     csvDir = resolve(flags["csv-dir"]);
     mkdirSync(csvDir, { recursive: true });
+    // CP-7 e: the "Read by" rows, one file per lane that reports them — the
+    // state column carries the four states verbatim, so a sheet filter on
+    // "listed" never sweeps an unknown design in as dependent-free.
+    for (const k of domainKeys.filter((dk) => DOMAIN_TABLE[dk].inbound)) {
+      const mine = inboundRows.filter((r) => r.asset.domain === k);
+      if (!mine.length) continue;
+      writeFileSync(
+        join(csvDir, DOMAIN_TABLE[k].inbound.csv),
+        toCsv(
+          ["design_id", "design_name", "state", "checked_at", "area", "dependent_id", "dependent_name", "fields_read", "note"],
+          mine.map((r) => [r.asset.id, r.asset.name, r.state, r.checked, r.dep?.area ?? null, r.dep?.id ?? null, r.dep?.name ?? null, r.dep ? r.dep.fields.join(", ") : null, r.why])
+        ),
+        "utf8"
+      );
+    }
     const HEAD = ["asset_id", "asset_name", "status", "usage_class", "object", "object_label", "field", "field_label", "connection", "connection_type", "matched", "detail"];
     for (const k of domainKeys) {
       if (!results[k].assets.length) continue;
@@ -2214,6 +2348,12 @@ export async function run(argv) {
         [`${k}Matched`, results[k].stats.matchedAssets],
         [`${k}Rows`, results[k].stats.rows],
       ]),
+      // CP-7 e: the "Read by" section on the JSON surface
+      ["designsInboundListed", inboundTally.listed],
+      ["designsInboundNone", inboundTally.none],
+      ["designsInboundUnknown", inboundTally.unknown],
+      ["designsInboundNotCaptured", inboundTally["not-captured"]],
+      ["designDependents", inboundTally.dependents],
       ["connectionsRegistry", registry.length],
       ["connectionsMatched", matchedConnections.length],
       // F-487: Power List resolution on the JSON surface too

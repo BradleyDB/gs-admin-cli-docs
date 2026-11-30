@@ -374,6 +374,63 @@ try {
       brk.status === 0 && isLink(linkB) && /scaffold vintage could not be read/.test(ctx(brk)) && /gs-superadmin:setup/.test(ctx(brk)), brk);
   }
 
+  // ── A18–A23 catalog vintage (bus F-595) ───────────────────────────────────
+  // A third fake plugin carries reference/version.json (the bundled catalog's
+  // version) and no scaffold script, so outside a git work tree (the temp
+  // dir) the catalog-vintage sentence is the only note the hook can draw.
+  //   A18 behind: workspace catalog 1.0.10, bundled 1.0.14 → one note naming
+  //       both versions, the CLI update FIRST, then setup (the ruled order)
+  //   A19 equal → silent        A20 workspace newer → silent
+  //   A21 no workspace catalog / unreadable catalog / a non-X.Y.Z version → silent
+  //   A22 no bundled version.json (a plugin build without it) → silent
+  //   A23 CLI mode (setup's fence) never prints the note: setup regenerates it
+  {
+    const PLUGIN3 = join(ROOT, "fake-plugin-3");
+    mkdirSync(join(PLUGIN3, "scripts"), { recursive: true });
+    copyFileSync(SHIPPED, join(PLUGIN3, "scripts", "plugin-link.mjs"));
+    writeFiles(PLUGIN3, { "reference/version.json": JSON.stringify({ cliVersion: "1.0.14" }) + "\n" });
+    const WRITER3 = join(PLUGIN3, "scripts", "plugin-link.mjs");
+    const run3 = (ws, args) => runNode(WRITER3, args, { cwd: ws, env: baseEnv });
+    const wsWith = (name, catalogText) => {
+      const { ws } = newWs(name);
+      if (catalogText !== null) writeFileSync(join(ws, ".gs-superadmin", "catalog.json"), catalogText, "utf8");
+      return ws;
+    };
+    const cat = (v) => JSON.stringify({ meta: { cliVersion: v }, commands: [] });
+
+    const beh = run3(wsWith("ws-cat-behind", "\uFEFF" + cat("1.0.10")), ["--hook"]);
+    const said = ctx(beh);
+    const iUpdate = said.indexOf("npm i -g @gainsight/gs-admin-cli@1.0.14");
+    const iSetup = said.indexOf("/gs-superadmin:setup");
+    check("A18 behind (BOM-led catalog): exit 0, one note naming 1.0.10 and 1.0.14, the CLI update before setup",
+      beh.status === 0 && /generated from gs-admin 1\.0\.10, older than the 1\.0\.14 this plugin supports/.test(said) &&
+        /if gs-admin --version prints a version older than 1\.0\.14, update it first/.test(said) && /either way, then run \/gs-superadmin:setup/.test(said) && iUpdate > 0 && iSetup > iUpdate &&
+        said.replace(/^gs-superadmin plugin link: /, "").split(" · ").length === 1, beh);
+
+    const eq = run3(wsWith("ws-cat-equal", cat("1.0.14")), ["--hook"]);
+    check("A19 equal: workspace catalog at the bundled version → hook silent", eq.status === 0 && eq.stdout === "", eq);
+    const ahead = run3(wsWith("ws-cat-ahead", cat("1.0.15")), ["--hook"]);
+    check("A20 ahead: workspace catalog newer than the bundled one (a newer installed CLI) → hook silent", ahead.status === 0 && ahead.stdout === "", ahead);
+    // Numeric, not lexical: 1.0.9 against 1.0.14 is behind although "1.0.9" > "1.0.14" as text.
+    const lex = run3(wsWith("ws-cat-lexical", cat("1.0.9")), ["--hook"]);
+    check("A18b numeric compare: 1.0.9 is behind 1.0.14 (a text compare would call it ahead)", lex.status === 0 && /gs-admin 1\.0\.9, older than the 1\.0\.14/.test(ctx(lex)), lex);
+
+    const none = run3(wsWith("ws-cat-none", null), ["--hook"]);
+    const junk = run3(wsWith("ws-cat-junk", "{ not json"), ["--hook"]);
+    const odd = run3(wsWith("ws-cat-odd", cat("1.0.10-beta")), ["--hook"]);
+    check("A21 no catalog / unreadable catalog / a version not X.Y.Z → each hook silent, exit 0",
+      [none, junk, odd].every((r) => r.status === 0 && r.stdout === ""), { none, junk, odd });
+
+    rmSync(join(PLUGIN3, "reference"), { recursive: true, force: true });
+    const nob = run3(wsWith("ws-cat-nobundled", cat("1.0.10")), ["--hook"]);
+    check("A22 no bundled version.json → hook silent, exit 0", nob.status === 0 && nob.stdout === "", nob);
+    writeFiles(PLUGIN3, { "reference/version.json": JSON.stringify({ cliVersion: "1.0.14" }) + "\n" });
+
+    const cli = run3(wsWith("ws-cat-cli", cat("1.0.10")), []);
+    check("A23 CLI mode: one stdout line (the link), no catalog note on either stream",
+      cli.status === 0 && cli.stdout.trim().split("\n").length === 1 && !/older than/.test(cli.stdout + cli.stderr), cli);
+  }
+
 } finally {
   removeTempDir(ROOT);
 }

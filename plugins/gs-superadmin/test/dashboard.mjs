@@ -1803,6 +1803,25 @@ try {
   check("F-581: a call the CLI answers with 'run gs-admin login' while whoami still reads the token valid is made once more after one whoami read, and the refresh completes (exit 0, the line said on stderr, a second whoami in the argv log); only a second death, or a whoami that reads expired, stops the run",
     liveToken.code === 0 && liveToken.json?.status === "ok" && /the CLI reported the token expired, but it reads live: trying once more/.test(liveToken.stderr) && after581.filter((a) => a === "whoami").length >= 2 && !/stopped: the token expired/.test(liveToken.stderr),
     [liveToken.code, liveToken.json?.status ?? liveToken.json?.error, liveToken.json?.pull?.calls, liveToken.stderr?.split("\n").filter((l) => /token/.test(l)).slice(0, 3)]);
+  // F-592, end to end (VALIDATION § R17 R3's set-up): one template doc this suite's refreshes documented is moved out
+  // of the KB while its manifest entry still says documented. The next refresh re-documents it (one describe of that
+  // id, the doc back on disk) and says capped false, the cap unspent — before the fix it read planned 1, documented 0,
+  // calls 0, capped true. Judge: the stand-in CLI's own argv log and the file on disk, not the summary alone.
+  {
+    const inv592 = manifest().inventory;
+    const key592 = Object.keys(inv592).find((k) => k.startsWith(`${TEMPLATES_DOMAIN}/`) && inv592[k].status === "documented" && typeof inv592[k].doc_path === "string" && existsSync(resolve(WS, inv592[k].doc_path)));
+    const id592 = key592 ? inv592[key592].id : null;
+    const doc592 = key592 ? resolve(WS, inv592[key592].doc_path) : null;
+    if (doc592) renameSync(doc592, join(ROOT, "f592-aside.md"));
+    const callsBefore592 = argvLines().length;
+    const r592 = run("refresh", [SLUG]);
+    const fetched592 = argvLines().slice(callsBefore592).filter((a) => a.includes("jo email template --id"));
+    const t592 = r592.json?.redocumented;
+    check("F-592: a refresh after a documented template's doc was moved aside re-documents it (one describe of that id, the doc back on disk, its entry documented) and says capped false with the cap unspent",
+      key592 != null && r592.code === 0 && t592?.templates?.documented >= 1 && t592.templates.remaining === 0 && t592.capped === false && t592.calls < t592.cap &&
+        fetched592.some((a) => a.includes(`--id ${id592}`)) && existsSync(doc592) && manifest().inventory[key592]?.status === "documented",
+      [key592, r592.code, t592, fetched592, r592.json?.error ?? r592.stderr?.slice(-300)]);
+  }
   check("F-534 reopen's class: no output of any verb this suite ran (stdout or stderr) prints a structured value as \"[object …]\"", objectWords.length === 0, objectWords.slice(0, 5));
 } finally {
   lateCleanup();

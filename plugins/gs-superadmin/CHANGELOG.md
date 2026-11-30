@@ -5,6 +5,173 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.61.0 — 2026-11-29
+
+- **The plugin now says when your workspace catalog is behind.** Setup generates
+  `.gs-superadmin/catalog.json` from the installed CLI, and nothing used to notice when
+  it went stale after a CLI or plugin update; the only sign was the guard calling a real
+  command "unrecognized". Now, when the workspace catalog is older than the CLI version
+  the plugin supports, each session starts with one sentence naming both versions and
+  the remedy: if `gs-admin --version` is older than that version, update the CLI to it
+  first; either way, then re-run `/gs-superadmin:setup`. The check reads two files and
+  runs nothing.
+  An older CLI stays supported: the plugin never asks for a version past the one it
+  bundles.
+- **The guard's "Unrecognized gs-admin command" ask names the one step that applies.**
+  It reads the installed CLI's version (from the npm package beside the `gs-admin` on
+  your PATH, running nothing) and says whether to update the CLI, re-run setup, or check
+  the command for a typo. That also covers a CLI newer than both catalogs.
+- **A template whose doc was deleted or moved by hand is fetched again.** The dashboard
+  refresh, email-engagement's gap-fill and email-report's gap-fill counted such a
+  template as missing, but its manifest entry still said documented, so the fetch
+  selected nothing and the refresh said `capped` with the cap unspent. They now mark it
+  stale so it is re-documented, and `capped` is said only when the cap was spent.
+  email-report's step 5 gains one `mark` command for this. Other documenting runs are
+  unchanged.
+- **The change journal points at the right KB folder.** For a write in a domain with
+  its own folder (designs, chains, external actions, connector jobs), the journal's
+  `kb-snapshot` line named the catalog namespace's folder. It now names the folder the
+  manifest recorded for that command group's list.
+- **A re-describe cut short by the spawn budget resumes on the next ordinary run.** A
+  designer-mode run under `--statuses documented` that ran out of budget left the entry
+  documented while its doc said INCOMPLETE, so no ordinary run picked it up. The entry
+  is now marked stale, as the doc's banner promised; the same holds when the login
+  expires mid-drilldown. A deep `--upgrade` run is unchanged (its queue already resumes
+  the entry).
+- describe-batch's designer summary counts the parent describe as `spawns.describe`
+  (it said `template`, also for a design), and a designer doc prints `- name:` once.
+
+## 0.60.0 — 2026-11-28
+
+Data Designs become a documented KB domain (gs-fortress audit-1.0.14, CP-7). Needs CLI
+1.0.14 or later; on 1.0.12 and earlier nothing changes, because that CLI cannot list or
+describe a design.
+
+- **Designs are documented with field names.** When setup has indexed the designs list
+  (`dd d list`, the domain the candidate gate proposes as `data-designer-designs`), the
+  documenting run now reads each design at three levels — the design, each task, each
+  field — the way it already reads design templates, and writes one doc per design that
+  names fields by system name. The mode is chosen from the recorded describe command,
+  whatever the domain is called.
+- **deps-report lists designs.** A search for an object, field or connection now has a
+  "Data designs" section beside "Data designers" (design templates): which designs read
+  the object, which fields, through which connection. The report finds the domain from
+  the manifest's recorded list command, whatever its folder is called (the default
+  folder name is read only when nothing is recorded). With `--csv-dir` the rows are in
+  `tenant-deps-data-designs.csv`.
+- **And what reads each matching design.** Each design's doc stores Gainsight's own
+  dependency check for it (`dd d dependencies`, one more call per design), and
+  deps-report prints it as "Read by": the assets that read the design's output (rules
+  and reports where measured), the fields each reads, and the date the tenant answered.
+  The check does not run for a design that is not materialized; the report says
+  **unknown** for those, never "none" (on the sandbox it was measured on, 13 of 20
+  designs), and **not captured** for a design whose doc holds no check. The stored
+  answer is as old as the design's doc: an asset built on a design afterwards appears
+  once the design is re-documented, and if a later re-check fails the earlier answer is
+  kept with its date. The report gains two caveats and five counts for this, and with
+  `--csv-dir` a `tenant-deps-design-dependents.csv` with a `state` column.
+- **If you indexed the designs list under 0.58.1 or 0.59.0, nothing upgrades by
+  itself.** Those docs are summary docs marked documented, and a documenting run never
+  selects a documented entry. Re-queue the domain once and document as usual:
+  `manifest.mjs mark --domain <the designs domain> --from-status documented --status
+  stale`. Each design then costs 2 + tasks + fields calls (about 2.5 to 3 seconds a
+  call, measured; the dependency check itself 3 to 13). Design template docs are not
+  touched by this version. Workspaces that never indexed the list see it as an undecided
+  candidate at setup, as before.
+- **Re-documenting a whole domain now has a command that finishes.** `manifest.mjs
+  mark --domain <d> --from-status documented --status stale` re-queues every documented
+  entry of one domain; the ordinary loop then drains it. The notes used to recommend
+  looping on `--statuses documented`, which re-selects the same first entries on every
+  invocation and never ends; they now say to re-queue (design templates and journey
+  programs included).
+- **A design doc without its field detail no longer reads as "no field usage".** A
+  design's task rows show their counts as "?", and deps-report used to flag a row as
+  carrying no field names only when a count was a number. It now flags both.
+- **The object dependency check's Data Designer entries are matched against designs
+  too.** With `--live-deps`, a Data Designer dependent used to be looked up among design
+  templates only; most of them are designs (90 of 102 on one sandbox).
+- **deprecate** finds a design by name, describes it and runs its dependency check live
+  on CLI 1.0.14 and later, and still asks for the schedule; on 1.0.12 and earlier it asks for everything,
+  as before. The email-report caveat about tracing a dataset to its design now says what
+  each CLI version can and cannot read.
+- The helper scripts accept `dd d dependencies` as a read (it sends a query, no write).
+
+## 0.59.0 — 2026-11-27
+
+CLI pin 1.0.12 → 1.0.14 (gs-fortress audit-1.0.14, CP-1 and CP-6). There is no 1.0.13 to
+install: 1.0.14 is the first release published since 1.0.12. What a user gets by updating:
+
+- **Reference bundle regenerated from 1.0.14** (catalog, cheatsheet, ask-rules, version).
+  The command surface grows by the eight `dd d` commands for Data Designs — list,
+  describe, preview, dependencies, create, add-task, edit-task, delete — to 196 commands,
+  190 tools over MCP, the same 10 domains. Nothing is removed or renamed and no existing
+  command's `mutating` flag moves; the four new writers are labelled mutating, so the
+  guard asks on them from the catalog. Three existing commands change in the catalog:
+  `dd t describe` gains `--task-name`, and it, `dd t edit-task` and `dd t preview` each
+  declare one more endpoint. The non-mutating commands that carry a POST endpoint go from
+  20 to 22 — `dd d list` and `dd d dependencies`, both reads.
+- **A name that matched in part must now be whole, on CLI 1.0.14 and later.**
+  `--task-name` on `re r describe` and on `dd t edit-task` matched a fragment of the
+  task's name on 1.0.12 and earlier; on 1.0.14 and later it is an exact match
+  (case-insensitive) and a fragment is refused with the list of tasks. This is the CLI's
+  change, not the plugin's — no skill passes a fragment. `re r describe --criteria-name`
+  still matches a fragment on 1.0.14, though its help text now says exact.
+- **The per-pin CLI facts table is back for workspaces on 1.0.14.** It is stamped 1.0.14
+  and also verified on 1.0.11 and 1.0.12: every handler file its seven entries rest on is
+  unchanged, and the rules manifest changed only in two flag descriptions. On all three
+  versions, setup's candidate gate buckets the four `re rules` per-asset reads, and
+  `report` relays the scope limits. Until this version a workspace on 1.0.14 had the
+  table withdrawn with a "wait for a plugin update" note.
+- **The bundled catalog knows the Data Designs commands.** The guard reads the workspace's
+  own catalog, so a workspace set up on 1.0.14 already had them. This changes the
+  fallback: a workspace with no catalog of its own was asked about all eight as
+  unrecognized and is now asked only about the four that write. A workspace whose catalog
+  predates 1.0.14 is still asked about all eight until setup regenerates it.
+- **Designer documentation re-priced for 1.0.14.** There, every task and field call of a
+  design template makes one more request and runs slower: 1.4–3.4 s a task call against
+  1.3–1.8 s on 1.0.12 the same day, on one sandbox, and about 2.5 s a call over whole
+  templates. The default budget of 30 calls a run still fits. One cost to expect: on
+  1.0.14 the template describe carries one more key on each task row, so a template
+  documented on 1.0.12 or earlier reads as changed the first time it is described on
+  1.0.14. A workspace that moves to 1.0.14 re-documents every design template once (and
+  a doc left incomplete starts over); after that `--if-changed` skips as before. That
+  follows the installed CLI, not this plugin version.
+- **Version prose re-checked at 1.0.14** across the skills, setup references, operating
+  model and READMEs. The Known CLI issues header says what 1.0.14 changed and that every
+  entry below it stands; the read-verb allowlist is unchanged (the new describe and list
+  are admitted by their shapes; preview and dependencies stay out); the CLI's two
+  re-login sentences are unchanged; relationships-build's semantics basis records 1.0.14.
+
+Not in this version: the Data Designs knowledge-base domain. Setup's interim recipe (index
+the list as `data-designer-designs`; summary rows, not in deps-report) still applies.
+
+## 0.58.1 — 2026-11-27
+
+For workspaces whose installed `gs-admin` is 1.0.14 or later (F-593). Nothing changes on
+CLI 1.0.12 and earlier, and the plugin's bundled catalog stays at 1.0.12.
+
+- **Designer docs complete on CLI 1.0.14.** The CLI reworded the sentence it prints
+  when `dd t describe --field` finds no such field. The designer doc-mode reads that
+  sentence to decide two things — whether to try the label's other spelling, and whether
+  the gap is permanent — and it knew only the older wording, so on 1.0.14 one refused
+  field left its template "failed (retryable)" on every run, the other spelling was never
+  tried, and deps-report kept the field label-only. Both wordings are recognised now: the
+  other spelling is tried, a field refused under every spelling is recorded once as a gap
+  the CLI cannot resolve, and the template's doc completes. A workspace on 1.0.14 that
+  holds such failed entries re-runs the domain's documentation once
+  (`/gs-superadmin:refresh`, or setup's Phase 5 loop); the entries resume from their docs.
+- **The Data Designs list acknowledged.** Setup and the operating model said Data Designer
+  *designs* have no list command. That holds on CLI 1.0.12 and earlier; on 1.0.14 and
+  later `dd d list` lists them, and setup's candidate gate already shows
+  `data-designer designs list` as undecided on such a workspace. The three statements now
+  say which version each half holds for, and setup's scope notes gain the recipe for the
+  gate: the recommended decision is the list as its own domain, `data-designer-designs`
+  (id field `configId`, describe `dd d describe --config-id {id}`, swept by `--page` /
+  `--page-size`). Until a plugin version reads that domain, its docs are summary rows
+  without field names and deps-report does not include it — the instructions say so. The
+  refusal sentence and the list were checked on a sandbox with CLI 1.0.14; the design
+  describe is read from the package only.
+
 ## 0.58.0 — 2026-10-25
 
 The next-release scope — every finding left open after 0.57.0, fixed at its root (F-563 with
@@ -224,7 +391,7 @@ CLI pin 1.0.10 → 1.0.12 (gs-fortress audit-1.0.12, CP-1 and CP-7). The pin ski
 reads the same. What a user gets by updating:
 
 - **Reference bundle regenerated from 1.0.12** (catalog, cheatsheet, ask-rules, version).
-  The command surface did not move: 188 commands / 182 MCP tools / 10 domains, no mutating
+  The command surface did not move: 188 commands / 182 tools over MCP / 10 domains, no mutating
   flag moves, the guard untouched, the 20 non-mutating POST fetches the same list. The one
   catalog difference beyond the version stamps is `dm o list --sort-field`'s description,
   which now names the nine keys the server sorts on.
@@ -548,7 +715,7 @@ version-conditional. What a user gets by updating:
   email-report, deps-report, setup and describe-batch say the same.
 - **Reference bundle regenerated from 1.0.10** (catalog, cheatsheet, ask-rules, version).
   1.0.10 is an auth-only release: the catalog is unchanged apart from its version stamp —
-  188 commands / 182 MCP tools / 10 domains, no mutating flag moves, the guard untouched,
+  188 commands / 182 tools over MCP / 10 domains, no mutating flag moves, the guard untouched,
   the 20 non-mutating POST fetches the same list. Version prose across the skills,
   references and operating model re-checked at 1.0.10.
 - **Plugin README Quick start**: the first login carries `--base-url` (a first-time
@@ -849,7 +1016,7 @@ CLI pin 1.0.8 → 1.0.9 (gs-fortress audit-1.0.9, kickoff E2: CP-1 + CP-5). What
 updating: the reference bundle (catalog, cheatsheet, ask-rules, version) regenerated from
 1.0.9. The only catalog change is the connectors list — `cn list` loses `--from`/`--to`
 (flags its handler never applied) and `cn list` / `cn jobs` name the v2 duct connections
-endpoint; counts unchanged (188 commands / 182 MCP tools / 10 domains), no mutating flag
+endpoint; counts unchanged (188 commands / 182 tools over MCP / 10 domains), no mutating flag
 moves, the guard untouched, the 20 non-mutating POST fetches the same list. The
 shape-tolerant connectors reading, refresh's migration note and setup's id-path guidance
 already shipped in 0.36.1 (F-388).
@@ -2254,7 +2421,7 @@ synthetic entry carried both keys, which is how the headline defect stayed green
 
 Adoption of gs-admin CLI 1.0.8 — the release where upstream fixed the catalog's
 `mutating` mislabel class this plugin has guarded against since 1.0.4. Counts are
-unchanged (188 commands / 182 MCP tools); what changes is who does the labeling.
+unchanged (188 commands / 182 tools over MCP); what changes is who does the labeling.
 
 **All 39 mislabeled writers now ask from the catalog itself.** Upstream flipped
 `mutating: false → true` on the entire class — the `re r` authoring surface
@@ -2832,7 +2999,7 @@ bundled-reference only — no behavior changes anywhere.
 structural moved: 1.0.7 is a metadata-only upstream release whose `dist/` is byte-identical
 to its predecessor, verified by hash-comparing the two installed trees — 171 files each,
 exactly two differing (the package version line and the README). The command surface is
-unchanged at 188 CLI commands / 182 MCP tools / 10 domains, and every `mutating` flag,
+unchanged at 188 commands on the CLI / 182 tools over MCP / 10 domains, and every `mutating` flag,
 endpoint and flag spelling is identical, so **no guard decision changes**. The upstream
 change is the removal of the README's open-beta notice; nothing replaced it, so the
 posture of pinning a version and diffing each release is unchanged.
@@ -2897,7 +3064,7 @@ of overwriting definition state until live-verified).
 ## 0.25.0 — 2026-07-28
 
 The documented CLI moves 1.0.4 → 1.0.6 (the "scheduling release": 15 new commands, no
-removals, no renames — 188 CLI commands / 182 MCP tools across the same 10 domains), and
+removals, no renames — 188 commands on the CLI / 182 tools over MCP across the same 10 domains), and
 the mutation guard's ask surface is extended to cover the new writers in the same
 release, so none of them lands in the guard's silent zone.
 

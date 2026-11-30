@@ -262,7 +262,7 @@ script cannot make:
   scope-limited — next bullet). The scorecard family works either way; the audit
   skill's `sc list --limit 10000` single fetch is the precedent (its bare defaults
   truncate — `sc m list` serves 20 rows by default, measured on 1.0.4; since CLI
-  1.0.8 (re-checked at v1.0.12) the four `sc` list commands return a top-level `_total` the mode reconciles
+  1.0.8 (re-checked at v1.0.14) the four `sc` list commands return a top-level `_total` the mode reconciles
   against).
 - On `suspect`, re-verify with a larger limit captured to a **separate** file (never
   overwrite the baseline being compared against); where no larger fetch exists (the
@@ -275,8 +275,14 @@ script cannot make:
 - **Scope-limited domains — paging cannot fix these.** Some list commands cannot see
   the whole tenant; which ones, at the pinned CLI, is shipped data (doc-lib's per-pin
   table), and `report` names each such domain's limit on its `domains.<domain>.scope`
-  row — never a list carried from memory. (Data Designer *designs* have no list command
-  at all, and are not identifiable among dm objects.) Before indexing a journey-side
+  row — never a list carried from memory. (Data Designer *designs*: on CLI 1.0.12 and
+  earlier they have no list command at all; on CLI 1.0.14 and later `dd d list` lists
+  them, and when the candidate gate below shows `data-designer designs list` undecided
+  the recommended decision is its own domain, `data-designer-designs` — the recipe, and
+  what that domain's docs carry, are in `references/index-scope-notes.md`
+  under "Data Designer designs". On 1.0.12 and earlier designs are not identifiable
+  among dm objects; on 1.0.14 and later a design's describe header names no output
+  object either (one design read).) Before indexing a journey-side
   domain — or reasoning about its coverage, or recovering list-invisible templates from
   user-supplied ids — read `references/index-scope-notes.md`: the per-command limits
   (one subsection per limited command, the canon a `scope.path` points at), the
@@ -358,8 +364,8 @@ recording flag declares nothing and is taken as new, so always pass `--list-comm
 The name is per-workspace data: every reader that needs "the connections domain"
 (deps-report's lanes, the relationships builder's defaults) resolves it from
 `domains_indexed`'s recorded list command, never from the namespace spelling. New CLI lists get
-NEW names (a future Data Designer *designs* list → suggest `data-designer-designs`;
-`journey-data-designer` and `data-designer` are already taken).
+NEW names (the Data Designer *designs* list, `dd d list` on CLI 1.0.14 and later →
+`data-designer-designs`; `journey-data-designer` and `data-designer` are already taken).
 
 **Candidate gate — every list command decided, or Phase 4 does not report.** After all
 domains, derive the candidate set and diff it against the manifest:
@@ -611,7 +617,10 @@ payloads must never be embedded in KB docs or read into context; each has a firs
 user notice to relay and its own `--limit` sizing), or `data-designer` (the batch
 script's designer doc-mode describes three levels per template — template, per-task
 drilldown, per-field detail — under a per-invocation spawn budget and resumes from
-the doc; `--limit` 1–2, its own first-run notice). Applies to `--deep` runs too.**
+the doc; `--limit` 1–2, its own first-run notice), or the Data Designs domain (CLI
+1.0.14 and later, the domain recorded from `dd d list` — the same three levels plus one
+dependency-check call per design; its own section, first-run notice and re-queue
+command). Applies to `--deep` runs too.**
 
 **Batch execution — use the sanctioned script.** The describe→doc→mark loop is
 deterministic work; run it through `describe-batch.mjs` rather than improvising an

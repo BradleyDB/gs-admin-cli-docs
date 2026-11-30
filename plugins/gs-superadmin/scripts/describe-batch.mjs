@@ -29,7 +29,10 @@
 // of the domain.
 //
 // Designer doc-mode (GP-B5 W9 — the default whenever the describe command
-// resolves to the catalog's `data-designer templates describe`, whatever the
+// resolves to the catalog's `data-designer templates describe` or, on CLI
+// 1.0.14 and later, `data-designer designs describe` — a Data Design, the
+// same payload with `configId` where a template has `templateId`; "template"
+// below reads "template or design" — whatever the
 // domain is called): the template describe alone carries summary task rows
 // and no field names, so this mode describes in THREE levels per entry — the
 // template, then one `--task-id` drilldown per task, then one `--field`
@@ -46,12 +49,17 @@
 // renamed task row would otherwise read as an empty, "complete" composite).
 // Cost is bounded per INVOCATION, not per template: `--spawn-budget N`
 // (default 30 — 40–75 s at the measured 1.35–2.5 s per spawn on two tenants
-// (the higher figure went through the capture helper's own node startup),
+// (the higher figure went through the capture helper's own node startup);
+// re-priced at the 1.0.14 adoption, where every drilldown makes one more
+// request: 2.3–2.6 s per spawn over two whole runs on one sandbox (59 spawns
+// in 138 s, 18 in 46 s), so 70–77 s for a full budget — still
 // under the harness's ~2-minute shell timeout; floor 2) counts every CLI spawn, template
 // describes included; the composite doc is REWRITTEN after every spawn, so
 // an interruption loses at most one call — the per-asset guarantee above,
 // one level down. When the budget runs out mid-entry the doc on disk says
-// INCOMPLETE, the entry keeps its status (nothing is marked), the summary
+// INCOMPLETE, the entry keeps its status (nothing is marked; the one
+// exception, bus F-602: an entry this run took at status documented outside
+// --upgrade is marked stale, since no ordinary run selects documented), the summary
 // reports budgetExhausted + moreRemaining, and the next invocation resumes:
 // it re-runs the template describe, reads the doc's `_kb`, skips items
 // already ok, retries RETRYABLE failures, and restarts the template when its
@@ -123,7 +131,7 @@
 // read verb; and no PUT/DELETE/PATCH endpoint may be declared. The catalog's
 // `mutating` flag on its own is still NOT read-only enforcement: upstream
 // closed the mislabeled-writer class at CLI 1.0.8 (0 non-mutating commands
-// declare PUT/DELETE/PATCH; the 20 non-mutating POSTs are read-shaped), but
+// declare PUT/DELETE/PATCH; the 22 non-mutating POSTs are read-shaped), but
 // the verb and endpoint checks are kept as the forward guard — they refuse a
 // FUTURE mislabel independent of the catalog's word, and the override check
 // keeps working the moment the (currently empty) list gains an entry. Anything
@@ -190,7 +198,7 @@ import {
   renderDesignerDoc, designerDocProgress, designerDrilldownStats, designerTaskFieldLabels, splitTrailingGroup,
   parseDocJson, normalizeText, writeFileAtomicSync,
   readJsonFile, makeCliHelpers, findWorkspaceCatalog, makeCommandResolver,
-  assertReadOnlyCommand, assertPlainGsAdminCommand, resolveCliArgv, isDescribeRead, isAuthDeath, docPathFor, DESCRIBE_NONE, RECORDED_LANES } from "./doc-lib.mjs";
+  assertReadOnlyCommand, assertPlainGsAdminCommand, resolveCliArgv, isDescribeRead, isAuthDeath, docPathFor, DESCRIBE_NONE, RECORDED_LANES, DESIGNER_DESCRIBES, designInboundFromPayload } from "./doc-lib.mjs";
 // R18's link classification, the one home: the template doc's link-tracking
 // reading (R19, TPL-1) leaves system links out with it; doc-lib takes it as an
 // argument because it imports nothing local.
@@ -303,10 +311,13 @@ const TEMPLATE_DOMAIN = RECORDED_LANES.templates.folder; // the no-recording fal
 const PROGRAM_DOMAIN = RECORDED_LANES.journey.folder;
 // The designer composite (header comment) is keyed on the RESOLVED CATALOG
 // COMMAND, not on a workspace folder slug: whatever the domain is called, a
-// describe that resolves to `data-designer templates describe` is the
-// three-level template describe (tenet 6 — the catalog decides; W9 review
-// round). The default doc-mode is therefore settled after the gate below.
-const DESIGNER_COMMAND = "data-designer templates describe";
+// describe that resolves to one of doc-lib's DESIGNER_DESCRIBES paths —
+// `data-designer templates describe`, and from CLI 1.0.14 `data-designer
+// designs describe`, the same three-level describe with `configId` for
+// `templateId` (CP-7) — is the three-level describe (tenet 6 — the catalog
+// decides; W9 review round). The default doc-mode is therefore settled after
+// the gate below; the table's one home is doc-lib, so tenant-deps reads the
+// asset id through the same rows.
 const docModeOpt = opt("--doc-mode");
 if (docModeOpt !== undefined && !["raw", "template", "program", "designer"].includes(docModeOpt)) {
   fail('--doc-mode must be "raw", "template", "program", or "designer"');
@@ -380,13 +391,20 @@ try {
   const lc = readJsonFile(resolve(manifestPath)).domains_indexed?.[domain]?.listCommand;
   if (typeof lc === "string") recordedListPath = makeCommandResolver(catalog).resolveLine(lc)?.path ?? null;
 } catch { /* an unreadable manifest already failed above, or has no recording to read */ }
+// The resolved command's row of the designer table, or null. Object.hasOwn:
+// the path is catalog data, never a prototype key.
+const designerDescribe = typeof matched?.path === "string" && Object.hasOwn(DESIGNER_DESCRIBES, matched.path) ? DESIGNER_DESCRIBES[matched.path] : null;
+// What the provenance line and this mode's messages call the described asset.
+// An explicit --doc-mode designer on a command outside the table keeps the
+// original wording.
+const DESIGNER_NOUN = designerDescribe?.noun ?? "template";
 const docMode =
   docModeOpt ??
   (recordedListPath === RECORDED_LANES.templates.path || domain === TEMPLATE_DOMAIN
     ? "template"
     : recordedListPath === RECORDED_LANES.journey.path || domain === PROGRAM_DOMAIN
       ? "program"
-      : matched?.path === DESIGNER_COMMAND
+      : designerDescribe
         ? "designer"
         : "raw");
 // The per-invocation spawn budget is a designer-mode control only — in every
@@ -412,6 +430,45 @@ if (docMode === "designer") {
         `the catalog declares [${[...declared].join(", ")}]. The per-task / per-field drilldown grammar changed at this CLI ` +
         `pin: re-derive it from the routed handler (MAINTAINERS.md "Designer drilldown grammar") before documenting data designers.`
     );
+}
+// A Data Design's dependency check (CP-7 e, the owner's ruling 2026-11-28:
+// ingest per design): the designer table names the sibling read for this
+// command, and it is a DIFFERENT catalog command — so it passes the same
+// read-only gate on its own resolution before any spawn (admitted by doc-lib's
+// READ_VERB_EXACT, where its rationale lives), and its id flag is verified
+// against the catalog like the drilldown flags. A catalog that cannot resolve
+// it refuses here, loudly — never a design documented with the check silently
+// left out.
+/** @type {((id: string) => string[]) | null} */
+let inboundArgv = null;
+if (docMode === "designer" && designerDescribe && "inbound" in designerDescribe) {
+  const ib = designerDescribe.inbound;
+  const pathTokens = ib.path.split(" ");
+  const res = makeCommandResolver(catalog).resolveTokens(["--json", ...pathTokens, ib.idFlag, "{id}"]);
+  assertReadOnlyCommand({
+    matched: res.cmd, rest: res.rest, hooksDir: join(here, "..", "hooks"), fail, printable,
+    isRead: isDescribeRead,
+    shapeNoun: "a describe-shaped read",
+    runsNoun: "read-only describes",
+  });
+  const declaredIb = new Set((Array.isArray(res.cmd?.flags) ? res.cmd.flags : []).map((f) => String(f?.flag ?? "").split(/\s+/)[0]));
+  if (res.cmd?.path !== ib.path || !declaredIb.has(ib.idFlag))
+    fail(
+      `designer doc-mode reads a design's dependents through "${ib.path} ${ib.idFlag} <id>", and the catalog ` +
+        `${res.cmd?.path !== ib.path ? `resolves that to ${res.cmd?.path ?? "nothing"}` : `declares [${[...declaredIb].join(", ")}] for it`} — ` +
+        `the command changed at this CLI pin: re-derive it (MAINTAINERS.md "Designer drilldown grammar") before documenting Data Designs.`
+    );
+  // The call goes to the SAME tenant, under the same global flags, as the
+  // describe it accompanies: everything the recorded command carries before
+  // its command path (`--json`, a one-off `--base-url <url>`, …) leads this
+  // argv too (review round: a fresh argv dropped them, so a describe aimed at
+  // one tenant by flag was followed by a check of the saved one). The path
+  // starts at the first non-flag word the resolver read (`rest[0]`).
+  const all = tokens.slice(1);
+  const pathStart = rest.length ? all.indexOf(rest[0]) : -1;
+  const globals = pathStart > 0 ? all.slice(0, pathStart) : [];
+  const lead = globals.includes("--json") ? globals : ["--json", ...globals];
+  inboundArgv = (id) => [...lead, ...pathTokens, ib.idFlag, id];
 }
 
 // ── Resolve how to run the CLI (no shell — argv is passed verbatim) ─────────
@@ -529,8 +586,11 @@ let lastProgress = null; // final tick's snapshot doubles as the summary value �
 let budgetLeft = spawnBudget;
 let budgetExhausted = false;
 const drill = {
-  spawns: { template: 0, task: 0, field: 0 },
-  thisRun: { tasksOk: 0, tasksFailed: 0, fieldsOk: 0, fieldsFailed: 0, fieldsUnresolvable: 0, fieldsSkippedUnresolvable: 0 },
+  // describe: the parent describe, one per entry — a template's or a design's (DESIGNER_DESCRIBES), so the key names
+  // the call for what it is on both rows (bus F-603; it read `template` for a design too). inbound: a Data Design's
+  // dependency check, one per design.
+  spawns: { describe: 0, task: 0, field: 0, inbound: 0 },
+  thisRun: { tasksOk: 0, tasksFailed: 0, fieldsOk: 0, fieldsFailed: 0, fieldsUnresolvable: 0, fieldsSkippedUnresolvable: 0, inboundOk: 0, inboundFailed: 0, inboundRecheckFailed: 0 },
   resumedEntries: 0,
   entries: { documented: 0, failed: 0, cutOff: 0 },
 };
@@ -573,13 +633,29 @@ const spawnCli = (args) => {
   }
   return { ok: true, why: null, stdout: res.stdout ?? "", stderr: res.stderr ?? "" };
 };
-// The CLI's own not-found sentence for a `--field` that resolves to nothing
-// (handlers/data-preparation/templates/describe/index.js at 1.0.8, byte-identical at 1.0.9 —
-// `No field found on task "<t>" matching: "<label>"`). A refusal in these
-// words is PERMANENT for this template content (the label came from the
-// task's own projection; no re-run changes what the resolver sees); anything
-// else — timeout, transport, exit without that sentence — is retryable.
-const FIELD_NOT_FOUND = /No field found on task/;
+// The CLI's own not-found sentence for a `--field` that resolves to nothing —
+// one row per wording the CLI has shipped, matched by its WORDS and never by
+// the installed version (a workspace's CLI is whatever the user installed):
+//   1.0.12 and earlier — `No field found on task "<t>" matching: "<label>"`
+//     (handlers/data-preparation/templates/describe/index.js, read at 1.0.8,
+//     1.0.9 and 1.0.12);
+//   1.0.14 and later — `No field found on this task matching: "<label>"`
+//     (the shared task drilldown; F-593, from the CLI-watch audit of 1.0.14 —
+//     the rules describe printed these words on 1.0.12 already, but this mode
+//     spawns only the template describe).
+// A refusal in either wording is PERMANENT for this template content (the
+// label came from the task's own projection; no re-run changes what the
+// resolver sees); anything else — timeout, transport, exit without one of
+// these sentences — is retryable. A reworded refusal therefore reads as
+// retryable until its row is added here: loud (the entry stays failed), never
+// a silent gap. Re-read at every CLI adoption (MAINTAINERS.md "Designer
+// drilldown grammar", step 3).
+const FIELD_NOT_FOUND = [
+  { cli: "1.0.12 and earlier", re: /No field found on task/ },
+  { cli: "1.0.14 and later", re: /No field found on this task matching:/ },
+];
+/** @param {{stdout: string, stderr: string}} r  a failed spawn's output */
+const isFieldNotFound = (r) => FIELD_NOT_FOUND.some((s) => s.re.test(r.stderr) || s.re.test(r.stdout));
 
 // ── Within-run abort (issue #13, F-458 — the header's contract) ─────────────
 // The auth classifier (the CLI's re-login sentence, version-stamped) is
@@ -620,7 +696,7 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
   // W9 review round).
   const declared = typeof core._taskCount === "number" ? core._taskCount : null;
   if (declared !== null && declared !== taskIds.length)
-    return { outcome: "failed", error: `template declares _taskCount ${declared} but ${taskIds.length} task id(s) were readable from _tasks[] — the task-row shape changed at this CLI pin; re-derive it (MAINTAINERS.md "Designer drilldown grammar")` };
+    return { outcome: "failed", error: `${DESIGNER_NOUN} declares _taskCount ${declared} but ${taskIds.length} task id(s) were readable from _tasks[] — the task-row shape changed at this CLI pin; re-derive it (MAINTAINERS.md "Designer drilldown grammar")` };
   const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
   // Resume only when the prior composite belongs to THIS template content
   // (fingerprint) and names the same tasks — anything else starts over.
@@ -631,11 +707,24 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
     ? prior.kb
     : { version: 1, templateFingerprint: fp, capturedAt: new Date().toISOString(), flags: { ...DESIGNER_FLAGS }, tasks: {}, fields: {}, taskDetails: {}, fieldDetails: {} };
   for (const tid of taskIds) if (!kb.tasks[tid]) kb.tasks[tid] = { status: "pending" };
+  // A design owes its dependency check: pending until it answered, so a doc
+  // cut off before the call says so and the entry is not complete without it.
+  if (inboundArgv && !kb.inbound) kb.inbound = { status: "pending" };
+  // The answer is live state, the drilldowns are not: a run that re-enters a
+  // design whose composite was already COMPLETE is a deliberate re-document
+  // (--if-changed would have skipped it), so the check is asked again while
+  // every task and field is reused. A run resuming an UNFINISHED composite
+  // keeps the answer it has — a budget-cut design is not re-asked on every
+  // re-invocation. The stored answer is NEVER given up to ask (review round,
+  // 2026-11-28: the first cut reset the record to pending before the call, so
+  // a token death or a timeout on the re-check erased an answer that had been
+  // on file): the record stays as it is until a new answer replaces it.
+  const recheck = !!inboundArgv && !!resumable && prior.complete && kb.inbound?.status === "ok";
   const target = resolve(outDir, `${base}.md`);
   const write = () =>
     writeFileAtomicSync(
       target,
-      renderDesignerDoc({ name: entry.name ?? null, key: entry.key, id: String(entry.id), payload, envelope: core !== payload, kb, capturedAt: new Date().toISOString() })
+      renderDesignerDoc({ name: entry.name ?? null, key: entry.key, id: String(entry.id), payload, envelope: core !== payload, kb, capturedAt: new Date().toISOString(), noun: DESIGNER_NOUN })
     );
   write(); // the template level is captured even if the budget ends here
   // The token died mid-entry (F-458): set by drillSpawn, read by the loops
@@ -649,14 +738,46 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
     const r = spawnCli([...args, ...extra]);
     if (!r.ok) {
       if (isAuthDeath(r)) authDead = printable(r.why, 200);
-      return { value: null, why: printable(r.why, 200), notFound: FIELD_NOT_FOUND.test(r.stderr) || FIELD_NOT_FOUND.test(r.stdout) };
+      return { value: null, why: printable(r.why, 200), notFound: isFieldNotFound(r) };
     }
     let value = null;
     try { value = pick(unwrapOnce(JSON.parse(r.stdout))); } catch { /* non-JSON: reported below */ }
     return value === null ? { value: null, why: `${level} output is not the expected JSON shape`, notFound: false } : { value, why: null, notFound: false };
   };
   let stopped = false;
+  // The dependency check first: one call, and every budget-cut doc then
+  // already carries it. Any failure but the token's death is RETRYABLE (the
+  // frozen split: only the CLI's not-found sentence for a field is permanent)
+  // — the record says failed, the entry stays failed, the next run asks again.
+  // The answer is stamped with WHEN it was given: it is live state.
+  // A RE-CHECK (the record already holds an answer) that fails keeps that
+  // answer with its own date, notes the failed attempt beside it, and leaves
+  // the entry complete: an older answer said as older is still an answer. A
+  // re-check owed with no budget left stops the entry like any budget cut —
+  // nothing is marked, so the next run re-enters it and asks — rather than
+  // documenting it with the re-check silently skipped.
+  if (inboundArgv && kb.inbound && (kb.inbound.status !== "ok" || recheck)) {
+    if (budgetLeft <= 0) stopped = true;
+    else {
+      budgetLeft--; drill.spawns.inbound++;
+      // The design's id as the payload just described states it (the table's
+      // root id key); the manifest's entry id only when the body carries none.
+      const designId = designerDescribe && core[designerDescribe.idKey] != null ? String(core[designerDescribe.idKey]) : String(entry.id);
+      const r = spawnCli(inboundArgv(designId));
+      if (!r.ok && isAuthDeath(r)) { authDead = printable(r.why, 200); stopped = true; }
+      else {
+        let rec = null;
+        if (r.ok) { try { rec = designInboundFromPayload(JSON.parse(r.stdout)); } catch { /* non-JSON: a failed capture, below */ } }
+        const why = r.ok ? "dependency check output is not the expected JSON shape" : printable(r.why, 200);
+        if (rec) { kb.inbound = { status: "ok", capturedAt: new Date().toISOString(), ...rec }; drill.thisRun.inboundOk++; }
+        else if (recheck) { kb.inbound = { ...kb.inbound, recheckFailed: { at: new Date().toISOString(), error: why } }; drill.thisRun.inboundRecheckFailed++; }
+        else { kb.inbound = { status: "failed", error: why }; drill.thisRun.inboundFailed++; }
+        write();
+      }
+    }
+  }
   for (const tid of taskIds) {
+    if (stopped) break;
     if (kb.tasks[tid].status !== "ok") {
       if (budgetLeft <= 0) { stopped = true; break; }
       const r = drillSpawn("task", [DESIGNER_FLAGS.task, tid], (d) => (isRecord(d) ? d : null));
@@ -730,9 +851,10 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
   if (authDead !== null) return { outcome: "auth", error: authDead, stats: s };
   if (stopped) return { outcome: "budget", stats: s };
   if (s.complete) return { outcome: "documented", stats: s };
-  const n = s.tasksFailed + s.fieldsFailed;
+  // The dependency check counts as one more drilldown where a design owes one.
+  const n = s.tasksFailed + s.fieldsFailed + (s.inbound === "failed" ? 1 : 0);
   // ASCII only: the mark's error text is clamped to printable characters.
-  return { outcome: "failed", stats: s, error: `${n} of ${s.tasksTotal + s.fieldsTotal} drilldown(s) failed (retryable); doc kept, re-run to retry` };
+  return { outcome: "failed", stats: s, error: `${n} of ${s.tasksTotal + s.fieldsTotal + (s.inbound === "none" ? 0 : 1)} drilldown(s) failed (retryable); doc kept, re-run to retry` };
 }
 
 for (const entry of batch.entries) {
@@ -743,6 +865,11 @@ for (const entry of batch.entries) {
   // one drilldown to make progress (the floor on --spawn-budget says why).
   if (docMode === "designer" && budgetLeft <= 0) { budgetExhausted = true; break; }
   attempted++;
+  // A designer entry cut short (budget or token) resumes from its INCOMPLETE doc on the next run that SELECTS it
+  // (bus F-602): only an entry this run took at status documented outside --upgrade would not be selected again.
+  const requeueIfStranded = () => {
+    if (!upgrade && entry.status === "documented") runManifest(["mark", "--key", entry.key, "--status", "stale"]);
+  };
   const markFailed = (msg, extra = []) => {
     runManifest(["mark", "--key", entry.key, "--status", "failed", "--error", printable(msg, 200), ...extra]);
     failures.push({ key: entry.key, error: printable(msg, 200) });
@@ -757,7 +884,7 @@ for (const entry of batch.entries) {
     continue;
   }
   const args = tokens.slice(1).map((t) => (t === "{id}" ? String(entry.id) : t === "{name}" ? String(entry.name) : t));
-  if (docMode === "designer") { budgetLeft--; drill.spawns.template++; }
+  if (docMode === "designer") { budgetLeft--; drill.spawns.describe++; }
   const res = spawnCli(args);
   if (!res.ok) {
     // F-458: the token died, not the asset — nothing marked, the run stops.
@@ -812,7 +939,7 @@ for (const entry of batch.entries) {
   if (
     ifChanged && fp && typeof entry.fingerprint === "string" && entry.fingerprint.toLowerCase() === fp &&
     typeof entry.doc_path === "string" && existsSync(resolve(entry.doc_path)) &&
-    (docMode !== "designer" || (prior !== null && prior.complete && prior.kb.templateFingerprint === fp))
+    (docMode !== "designer" || (prior !== null && prior.complete && prior.kb.templateFingerprint === fp && (!inboundArgv || prior.inbound === "ok")))
   ) {
     // Unchanged content (only volatile modified/updated fields moved): skip
     // the doc write; mark documented with NO --depth and NO --doc-path (mark
@@ -879,8 +1006,17 @@ for (const entry of batch.entries) {
       continue;
     }
     if (result.outcome === "budget") {
-      // Nothing marked: the doc says INCOMPLETE, the entry stays selectable,
-      // and the next invocation resumes from the doc's `_kb`.
+      // The doc says INCOMPLETE, the entry stays selectable, and the next
+      // invocation resumes from the doc's `_kb`. An entry this run selected
+      // AT status documented (`--statuses documented`, a re-describe) is the
+      // one case that would not stay selectable — no ordinary run selects
+      // documented — so it is marked stale here, keeping the banner's promise
+      // (bus F-602); every other selected status (pending, stale, failed) is
+      // already selectable and is left as it is. Not under --upgrade: `next
+      // --upgrade` SELECTS documented (and failed) stubs at depth metadata, so
+      // there the entry is already in the queue that resumes it, and a stale
+      // mark would take it out (review of this round).
+      requeueIfStranded();
       budgetExhausted = true;
       drill.entries.cutOff++;
       progress();
@@ -892,7 +1028,10 @@ for (const entry of batch.entries) {
       // pending — nothing is marked, and the run stops; the next invocation
       // resumes from the doc exactly as after a budget cut. The top-level
       // `aborted` is the one record of it (no per-entry counter: a template-
-      // spawn death takes the same route one level up).
+      // spawn death takes the same route one level up). The status rule is the
+      // budget cut's (bus F-602, the review's sibling): a documented entry
+      // outside --upgrade is marked stale so an ordinary run resumes it.
+      requeueIfStranded();
       abort("auth", result.error);
       break;
     }

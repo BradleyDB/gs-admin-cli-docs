@@ -28,6 +28,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { spawnSync, spawn } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "scripts", "manifest.mjs");
 const ROOT = join(tmpdir(), `gs-superadmin-manifest-ops-${process.pid}`);
@@ -1863,6 +1864,64 @@ check("fingerprint: malformed value rejected (exit 1)", r.code === 1 && /40-char
   rmSync(LOCK, { force: true });
   r = run("report", ["--manifest", M]);
   check("F-546 a read-only verb (report) leaves no lock", r.code === 0 && !existsSync(LOCK), r.stderr.slice(0, 200));
+}
+
+// ── mark --domain --from-status: the domain-wide re-queue (CP-7 review) ──────
+// "Re-document a whole domain" needs a form that ENDS: entries re-queued as
+// stale leave the queue as they are documented.
+{
+  const RQ = join(ROOT, "requeue");
+  const MQ = join(RQ, "acme-sbx", "_manifest.json");
+  const rq = (verb, args) => {
+    const r = spawnSync(process.execPath, [SCRIPT, verb, "--manifest", MQ, ...args], { encoding: "utf8" });
+    let json = null;
+    try { json = JSON.parse(r.stdout); } catch { /* refusal path */ }
+    return { code: r.status, json, stderr: r.stderr };
+  };
+  mkdirSync(join(RQ, "acme-sbx"), { recursive: true });
+  rq("init", ["--slug", "acme-sbx", "--base-url", "https://acme--sbx.gainsightcloud.com", "--environment", "sandbox"]);
+  const listA = join(RQ, "a.json");
+  const listB = join(RQ, "b.json");
+  writeFileSync(listA, JSON.stringify({ data: [{ configId: "d-1", name: "One" }, { configId: "d-2", name: "Two" }, { configId: "d-3", name: "Three" }, { configId: "d-4", name: "Four" }] }));
+  writeFileSync(listB, JSON.stringify({ data: [{ id: "o-1", name: "Other" }] }));
+  rq("upsert-batch", ["--file", listA, "--domain", "zz-designs", "--id-field", "configId", "--name-field", "name"]);
+  rq("upsert-batch", ["--file", listB, "--domain", "zz-other", "--id-field", "id", "--name-field", "name"]);
+  for (const k of ["zz-designs/d-1", "zz-designs/d-2", "zz-designs/d-3", "zz-other/o-1"]) rq("mark", ["--key", k, "--status", "documented", "--doc-path", `acme-sbx/${k}.md`]);
+  rq("mark", ["--key", "zz-designs/d-4", "--status", "failed", "--error", "exit 1: boom"]);
+  const invOf = () => JSON.parse(readFileSync(MQ, "utf8")).inventory;
+  const before = invOf();
+  let r = rq("mark", ["--domain", "zz-designs", "--from-status", "documented", "--status", "stale"]);
+  let inv = invOf();
+  check("mark re-queue: --domain --from-status documented --status stale marks exactly that domain's documented entries (3), leaves its failed entry and the other domain alone, and keeps each entry's doc_path, depth and last_verified",
+    r.code === 0 && r.json?.marked === 3 && r.json?.domain === "zz-designs" && r.json?.fromStatus === "documented" &&
+      ["d-1", "d-2", "d-3"].every((id) => inv[`zz-designs/${id}`].status === "stale" && inv[`zz-designs/${id}`].doc_path === before[`zz-designs/${id}`].doc_path && inv[`zz-designs/${id}`].depth === before[`zz-designs/${id}`].depth && inv[`zz-designs/${id}`].last_verified === before[`zz-designs/${id}`].last_verified) &&
+      inv["zz-designs/d-4"].status === "failed" && inv["zz-designs/d-4"].error === "exit 1: boom" && inv["zz-other/o-1"].status === "documented", { r, statuses: Object.fromEntries(Object.entries(inv).map(([k, e]) => [k, e.status])) });
+  // The point of the verb: the ordinary queue now DRAINS.
+  const queue = () => rq("next", ["--domain", "zz-designs", "--statuses", "pending,stale", "--limit", "2"]).json?.entries?.map((e) => e.key) ?? null;
+  const first = queue();
+  for (const k of first ?? []) rq("mark", ["--key", k, "--status", "documented"]);
+  const second = queue();
+  for (const k of second ?? []) rq("mark", ["--key", k, "--status", "documented"]);
+  check("mark re-queue: after it, the ordinary loop drains — two entries, then the third, then none (where `next --statuses documented` would return the same two forever)",
+    isDeepStrictEqual(first, ["zz-designs/d-1", "zz-designs/d-2"]) && isDeepStrictEqual(second, ["zz-designs/d-3"]) && isDeepStrictEqual(queue(), []) &&
+      isDeepStrictEqual(rq("next", ["--domain", "zz-designs", "--statuses", "documented", "--limit", "2"]).json?.entries?.map((e) => e.key), ["zz-designs/d-1", "zz-designs/d-2"]), { first, second });
+  r = rq("mark", ["--domain", "zz-designs", "--from-status", "pending", "--status", "stale"]);
+  check("mark re-queue: no entry in the named status is a valid zero (marked 0, exit 0)", r.code === 0 && r.json?.marked === 0, r);
+  const snap = readFileSync(MQ, "utf8");
+  const refusals = [
+    [["--domain", "zz-nope", "--from-status", "documented", "--status", "stale"], /no inventory entry in domain "zz-nope"/],
+    [["--domain", "zz-designs", "--from-status", "documented", "--status", "documented"], /only ever marks them stale/],
+    [["--domain", "zz-designs", "--from-status", "documented", "--status", "pending"], /only ever marks them stale/],
+    [["--domain", "zz-designs", "--from-status", "stale", "--status", "stale"], /would change nothing/],
+    [["--domain", "zz-designs", "--status", "stale"], /requires --from-status/],
+    [["--from-status", "documented", "--status", "stale"], /--from-status requires --domain/],
+    [["--domain", "zz-designs", "--from-status", "done", "--status", "stale"], /requires --from-status/],
+    [["--domain", "zz-designs", "--from-status", "documented", "--status", "stale", "--key", "zz-designs/d-1"], /not a mix/],
+    [["--domain", "zz-designs", "--from-status", "documented", "--status", "stale", "--depth", "metadata"], /--depth is not valid with --domain/],
+    [["--domain", "zz-designs", "--from-status", "documented", "--status", "stale", "--limit", "1"], /--limit is not valid with --domain/],
+  ].map(([args, re]) => { const x = rq("mark", /** @type {string[]} */ (args)); return { args, ok: x.code === 1 && /** @type {RegExp} */ (re).test(x.stderr), stderr: x.stderr }; });
+  check("mark re-queue: every malformed form is refused with its reason and writes nothing — an unknown domain, a target other than stale, stale to stale, either flag without the other, a status outside the set, a mix with --key, and the per-asset flags",
+    refusals.every((x) => x.ok) && readFileSync(MQ, "utf8") === snap, refusals.filter((x) => !x.ok));
 }
 
 rmSync(ROOT, { recursive: true, force: true });

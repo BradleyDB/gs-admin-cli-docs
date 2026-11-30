@@ -16,6 +16,14 @@
 //                                 the `manifest.mjs upsert-batch --file` shape.
 //   er-gap-templates.json         array of `{ <template idField>: id }` (same
 //                                 consumer, journey-email-templates domain).
+//   er-gap-templates-stale.json   array of FULL manifest keys of the missing
+//                                 templates the manifest still holds as
+//                                 documented (a doc deleted or moved by hand,
+//                                 bus F-592): `--partial` registration keeps
+//                                 their status, and the fetch selects pending,
+//                                 stale and failed only, so step 5 marks these
+//                                 stale between the two (`mark --keys-file`;
+//                                 the keys exist by construction).
 //   er-gap-tokenless.json         array of FULL manifest keys
 //                                 ("journey-email-templates/<id>"), id-ordered
 //                                 — the ER-15 backfill list, joined against the
@@ -127,6 +135,9 @@ const tf = fieldFor(JO.templates);
 const liveOnly = (gaps.liveOnly ?? []).map((e) => keyed(jf, e.id, { name: e.name }));
 const templates = (gaps.referencedTemplatesMissing ?? []).map((id) => keyed(tf, id));
 const inv = mf.inventory ?? {};
+const templatesHeld = (gaps.referencedTemplatesMissing ?? [])
+  .map((id) => `${JO.templates}/${id}`)
+  .filter((k) => Object.hasOwn(inv, k) && inv[k]?.status === "documented");
 const tokenlessAll = Object.values(ix.templates ?? {})
   .filter((t) => t && t.id && t.tokens == null)
   .map((t) => `${JO.templates}/${t.id}`)
@@ -135,6 +146,7 @@ const tokenless = tokenlessAll.filter((k) => Object.hasOwn(inv, k));
 writeFileSync(`${TMP}/er-gap-stale.json`, JSON.stringify(stale.map((id) => `${JO.journey}/${id}`)));
 writeFileSync(`${TMP}/er-gap-liveonly.json`, JSON.stringify(liveOnly));
 writeFileSync(`${TMP}/er-gap-templates.json`, JSON.stringify(templates));
+writeFileSync(`${TMP}/er-gap-templates-stale.json`, JSON.stringify(templatesHeld));
 writeFileSync(`${TMP}/er-gap-tokenless.json`, JSON.stringify(tokenless));
 writeFileSync(`${TMP}/er-gap-tokenless-orphans.json`, JSON.stringify(tokenlessAll.filter((k) => !Object.hasOwn(inv, k))));
 console.log(JSON.stringify({
@@ -146,6 +158,7 @@ console.log(JSON.stringify({
   stubPrograms: stubs,
   liveOnlyPrograms: liveOnly.length,
   missingTemplates: templates.length,
+  missingTemplatesHeld: templatesHeld.length,
   tokenlessTemplates: tokenless.length,
   tokenlessOrphanDocs: tokenlessAll.length - tokenless.length,
   total: stale.length + stubs + liveOnly.length + templates.length + tokenless.length,

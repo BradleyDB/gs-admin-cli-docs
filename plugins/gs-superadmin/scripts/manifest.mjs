@@ -125,7 +125,16 @@
 //                 unless --allow-populated (stamp only; entries stay); cannot
 //                 combine with entry removal; idempotent on an absent stamp
 //   mark          --key <domain/id> | --keys-file <json-array-of-keys>
+//                 | --domain <ns> --from-status <status>
 //                 --status <pending|stale|documented|failed>
+//                 --domain/--from-status is the domain-wide RE-QUEUE: every
+//                 entry of that domain in that status is marked stale
+//                 (--status must be stale; no other flag applies), so a
+//                 whole domain can be re-documented by the ordinary loop —
+//                 each entry leaves the queue as it is documented, which
+//                 `next --statuses documented` can never do (it re-selects
+//                 what it just documented). Zero matching entries is a valid
+//                 zero; a domain with no entry at all is refused.
 //                 [--limit N] [--error <msg>] [--depth metadata|full]
 //                 [--doc-path <path>] [--fingerprint <40-hex-sha1>]
 //                 --keys-file marks a batch (a skill's on-disk work list —
@@ -1539,8 +1548,27 @@ if (verb === "init") {
   const keysFile = opt("--keys-file");
   const status = opt("--status");
   if (key && keysFile) fail("mark takes --key <domain/id> or --keys-file <json-array-of-keys>, not both");
+  // The domain-wide RE-QUEUE (CP-7 review, 2026-11-28): `--domain <d>
+  // --from-status documented --status stale` marks every entry of one domain
+  // that is in one status. It exists because "re-document a whole domain" had
+  // no form that ends: `next --statuses documented` re-selects an entry the
+  // moment it is documented again, so a loop on it never drains. Re-queued as
+  // stale, each entry leaves the queue as it is documented. Only ever TO
+  // stale (a queue state that asserts nothing about a doc), never with the
+  // per-asset recordings, and the two status flags must differ.
+  const markDomain = opt("--domain");
+  const fromStatus = opt("--from-status");
+  const domainMode = markDomain !== undefined || fromStatus !== undefined;
+  if (domainMode) {
+    if (key || keysFile) fail("mark takes --key, --keys-file, or the pair --domain <d> --from-status <status> — not a mix");
+    if (!markDomain || !fromStatus || !isStatus(fromStatus)) fail(`mark --domain requires --from-status <${[...STATUSES].join("|")}> (and --from-status requires --domain): the re-queue names one domain and the one status it takes entries from`);
+    if (status !== "stale") fail("mark --domain --from-status re-queues entries and only ever marks them stale — pass --status stale");
+    if (fromStatus === "stale") fail("mark --domain --from-status stale --status stale would change nothing");
+    for (const f of ["--fingerprint", "--doc-path", "--depth", "--limit", "--error"])
+      if (opt(f) !== undefined) fail(`${f} is not valid with --domain/--from-status (a re-queue changes the status and nothing else)`);
+  }
   const MARK_USAGE = `mark requires --key <domain/id> or --keys-file <json-array-of-keys>, and --status <${[...STATUSES].join("|")}>`;
-  if ((!key && !keysFile) || !status || !isStatus(status)) fail(MARK_USAGE);
+  if ((!key && !keysFile && !domainMode) || !status || !isStatus(status)) fail(MARK_USAGE);
   // Parsed once into the T-2 union (or absent): the `x !== undefined && !pred(x)`
   // guard shape narrows only under strictNullChecks, and the base config
   // checks this file too.
@@ -1577,9 +1605,17 @@ if (verb === "init") {
   // The guard above already refused the no-key/no-file case; the checker cannot
   // follow a disjunctive guard, so the single-key arm re-states it as a
   // narrowing (same message, unreachable by construction) instead of a cast.
-  let keys = keysFile ? [...new Set(readKeysFile(keysFile))] : key ? [key] : fail(MARK_USAGE);
+  let keys = domainMode ? [] : keysFile ? [...new Set(readKeysFile(keysFile))] : key ? [key] : fail(MARK_USAGE);
   if (limitRaw !== undefined) keys = keys.slice(0, Number.parseInt(limitRaw, 10));
   const m = load();
+  if (domainMode) {
+    // Selected from the inventory itself, under the lock load() took: no key
+    // list ever leaves the script. A domain that holds no entry at all is a
+    // typo, said so; a domain with none in the status is a valid zero.
+    const inDomain = Object.entries(m.inventory).filter(([, e]) => e && e.domain === markDomain);
+    if (!inDomain.length) fail(`no inventory entry in domain "${String(markDomain).slice(0, 60)}" — nothing marked (report's byDomain lists the domains this manifest holds)`);
+    keys = inDomain.filter(([, e]) => e.status === fromStatus).map(([k]) => k);
+  }
   // All-or-nothing (F-162, deliberately stricter than remove): a key absent
   // from the inventory means the work list and the manifest disagree, and a
   // partial batch would silently shrink the caller's budget. Zero writes.
@@ -1636,7 +1672,11 @@ if (verb === "init") {
     if (docPath) e.doc_path = docPath;
   }
   save(m);
-  out(keysFile ? { ok: true, marked: keys.length, status } : { ok: true, key, status, depth: m.inventory[keys[0]].depth ?? null });
+  out(
+    domainMode ? { ok: true, marked: keys.length, status, domain: markDomain, fromStatus }
+      : keysFile ? { ok: true, marked: keys.length, status }
+        : { ok: true, key, status, depth: m.inventory[keys[0]].depth ?? null }
+  );
 } else if (verb === "next") {
   const m = load({ lock: false });
   const limit = Number.parseInt(opt("--limit", "25"), 10);
