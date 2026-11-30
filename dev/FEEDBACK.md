@@ -180,6 +180,50 @@ Noticed (hb-20261024-01): 2026-10-24 (tester) — (1) arm D's bar reads "a line 
 Noticed (hb-20261021-02): 2026-10-21 (tester) — (1) VALIDATION § R16's banked F-576 line and the kickoff carry `PROCESSING,PAUSED`, but PAUSED is not a status the writer accepts (`must be one of PROCESSING, PAUSE, NEW, STOP`), so the line as banked exits 1 even on the fixed tree → builder, correct the banked value at the next round touching R16; (2) the fast path saved a dashboard that selects 0 programs on the sandbox with no word of it (the closing ask priced "about 40 calls and about 5 minutes"; the pull summary's `pull.programs` 0 and the pages empty) → owner ruling: polish finding or WONTFIX, at the next round touching the fast path or the closing step; (3) R1 case (a)'s bar reads the last line's measured part, which is 0 whenever the tail is all unseen families (it was here: 0 s for 0 s), so case (a) checks the split's honesty, not the live pace → builder, reword the bar if case (a) is re-run. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #71 @ hb-20261021-02.
 Noticed (hb-20261021-01): 2026-10-21 (tester) — (1) VALIDATION § R16 R1's BROKEN list names "status.progress null while the run holds the lock", the designed state through the plan's reads (step P: null until the first fact call) → builder, reword the bar in the next round touching R16; (2) F-581's whoami re-read and retry never ran live (no call died on the login wording in R3; both pulls small, re-documentation 0) → builder, bank a re-run of R3 with both pulls re-documenting, at the next round touching engagement.mjs's auth path or the pull lock per knowledge base; (3) the refusal sample is unreachable on the sandbox (0 entry refusals in the last 30 days) → builder, bank it for a tenant with recent refusals; (4) the accounts add-on's price moved from 3 calls / 21 s (A's first plan) to 14 calls / 94.70 s (A's second), unexplained, and change --dry-run quotes it → builder, explain or log at the next round touching F-575's pricing. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #71 @ hb-20261021-01.
 
+<!-- builder 2026-11-29 (0.61.0 RELEASED — post-release housekeeping):
+     Payload: CLI 1.0.14 support and pin (PRs #76, #77), Data Designs as a documented KB domain with "Read by" from
+       Gainsight's dependency check (PR #78), and the next-release blockers and polish (PR #79): the workspace
+       catalog's vintage said at session start and in the guard's unrecognized-command ask (F-595), a hand-deleted
+       template doc fetched again by the three gap-fills (F-592), the journal's KB folder (F-601), a cut-short
+       re-describe resumed (F-602), spawns.describe and one name line (F-603). Staged versions folded in: 0.58.1,
+       0.59.0, 0.60.0, 0.61.0.
+     Gate 1 (bus): step 0 (afb0065) found nothing DEFERRED past an older version; F-596, F-604, F-605 and F-606
+       (polish) auto-deferred past 0.61.0, each its one free pass. Terminal: F-592..F-595, F-597, F-599..F-603
+       VERIFIED, F-598 WONTFIX; open PRs to dev: none (PR #79 merged at fde1e8f before the cut).
+     Gate 2 (review): /code-review low origin/main...dev — no finding (every shipped hunk reviewed at its round:
+       #76 and #77 requested medium, ran high; #78 33 found, 31 fixed; #79 medium, cold, 10 found, 10 fixed), run as
+       one cold finder over the payload (tests and generated files excluded). /security-review over the payload — run
+       (the guard's new reads, the new spawns' argv, the session-start line, the CSV writer were the angles); nothing
+       at MEDIUM or above; highest severity none.
+     Cut: release/[v]0.61.0 from dev @ ce12b87, ONE commit beyond (the strip, 6eac408), in the main checkout; git
+       rev-list --count dev..HEAD read 1, no declared dev-only path survived, merge-tree against main conflict-free;
+       claude plugin validate on the release branch PASS; battery (node build/run-battery.mjs) 56/56 full (45m04s)
+       and 55/55 stripped (43m30s), both on ce12b87, run side by side.
+     CI on the release PR #80 (6eac408), QUOTED per job after completion:
+         validate-plugin 46327975435: changes success / manifests success / validate (ubuntu-latest) success /
+           validate (windows-latest) success / validate (macos-latest) success
+         docs-drift 46327975341: drift (full) success
+         pr-target-guard 46327975452: guard success
+     Merged by Bradley (main @ ec74a0f, 2026-11-30T00:37:56Z); tag [v]0.61.0 pushed by dev-utils release-finish at
+       origin/main; release branch deleted local and remote; checkout on dev.
+     Housekeeping: F-592..F-603's 11 terminal sections moved VERBATIM to the archive with 5 header Walk lines
+       (hb-20261025-02, hb-20261026-01, hb-20261127-02, hb-20261127-03, hb-20261128-02) (live 15 -> 4, archive
+       143 -> 154, sum 158; 334 lines removed equal the 334 added; block sha256
+       a40749308ed963a4025a3e25702ff2c410fa15e817f3f3f7f23981954c3398ce; d675bac); entry hint updated; Under test +
+       canary -> dev · hb-20261129-02 (430b939), closed by a builder walk line (1fb646d; no skill or script changed
+       since the cut, no tester round owed). Next free number F-607. Released: 0.61.0; dev stages nothing
+       (plugin.json on dev reads 0.61.0, the released number).
+     Now live from main: nothing (no workflow or Dependabot change between main and dev).
+     GitHub Release: https://github.com/BradleyDB/gs-admin-cli-docs/releases/tag/v0.61.0 (notes = the 0.61.0,
+       0.60.0, 0.59.0 and 0.58.1 CHANGELOG entries behind .github/release-intro.md; Latest, not a draft, not a
+       prerelease).
+     Consumer refresh: claude plugin marketplace update gs-admin-cli-docs; claude plugin update
+       gs-superadmin@gs-admin-cli-docs.
+     Carried forward (not in this release): F-596, F-604, F-605, F-606 DEFERRED (past 0.61.0), back at the next
+       ceremony or sooner in a fix round; the email-report step 4 banking note (VALIDATION, the F-595/F-592 round's
+       Noticed (3)); gs-fortress owes close-out.mjs 1.0.14 --release [v]0.61.0 for E1, V1, E2 and E3 (in that repo); the
+       owner's consumer workspace catalog, still 1.0.10 from the test round, refreshed by /gs-superadmin:setup. -->
+
 <!-- builder 2026-10-26 (0.58.0 RELEASED — post-release housekeeping):
      Payload: the NEXT RELEASE SCOPE round (PR #74) — every finding left open after 0.57.0 fixed at its root: the
        run's bookkeeping classified (F-563, with F-565 and F-575 items 1-2 folded in: a held handle on the lock record,
