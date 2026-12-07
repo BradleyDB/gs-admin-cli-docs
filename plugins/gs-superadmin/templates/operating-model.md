@@ -84,11 +84,13 @@ run `/gs-superadmin:setup` once per instance. How the CLI models this:
 - **Journey cache hazard**: the `jo p cache` session store is keyed by program id, not
   tenant. Never switch instances while a JO editing session has unsaved changes —
   `jo p save`/`publish` or `jo p cache discard` first.
-- The mutation guard's approval prompt names the tenant(s) this workspace documents and
-  flags production targets (from the `environment` recorded in each manifest; manifests
-  created before that field existed fall back to a name heuristic until `/gs-superadmin:setup`
-  or `/gs-superadmin:refresh` backfills it) — read it and confirm the target instance
-  before approving any write.
+- The mutation guard's approval prompt names the tenant the login targets and flags it
+  when its manifest's `environment` is production, or when no manifest here records it.
+  When the command line is anything but plain (`--base-url`, a variable, a wrapper, several
+  lines) or the login's manifest has no `environment`, it names every tenant this workspace
+  documents instead and flags production if any of them is (a manifest with no `environment` falls back to a name heuristic until
+  `/gs-superadmin:setup` or `/gs-superadmin:refresh` backfills it) — read it and confirm the
+  target instance before approving any write.
 
 ---
 
@@ -449,7 +451,8 @@ versions by hand. Two places say it:
 - **At session start**, when `meta.cliVersion` in `.gs-superadmin/catalog.json` is older
   than the CLI version the plugin bundles, one sentence names both versions and the
   remedy in order: if `gs-admin --version` is older than the bundled version, update the
-  CLI to it first; either way, then re-run `/gs-superadmin:setup`. Relay it to the user. (The line
+  CLI to it first; either way, then re-run `/gs-superadmin:setup`. The plugin also puts it
+  on the user's screen; relay it all the same. (The line
   reads two files and runs nothing, so it cannot tell which of the two is behind; it
   says nothing when the workspace catalog is at or past the bundled version.)
 - **On an unrecognized command**, the mutation guard's ask reads the installed CLI's

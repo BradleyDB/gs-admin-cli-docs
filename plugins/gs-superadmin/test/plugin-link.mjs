@@ -407,6 +407,16 @@ try {
         /if gs-admin --version prints a version older than 1\.0\.14, update it first/.test(said) && /either way, then run \/gs-superadmin:setup/.test(said) && iUpdate > 0 && iSetup > iUpdate &&
         said.replace(/^gs-superadmin plugin link: /, "").split(" · ").length === 1, beh);
 
+    // F-606: the same sentence goes to the USER's screen, as systemMessage — whole, and nothing else.
+    check("A24 behind: the sentence is also the systemMessage, word for word",
+      hookOut(beh)?.systemMessage === said.replace(/^gs-superadmin plugin link: /, "gs-superadmin: "), hookOut(beh));
+    {
+      const { ws, link } = newWs("ws-cat-failure");
+      mkdirSync(link); // a real directory where the link goes: refused, a note for the model alone
+      const ref = run3(ws, ["--hook"]);
+      check("A24 other notes stay off the screen: a refused link reports to the model with no systemMessage", /refusing to touch it/.test(ctx(ref)) && hookOut(ref) !== null && !("systemMessage" in hookOut(ref)), ref);
+    }
+
     const eq = run3(wsWith("ws-cat-equal", cat("1.0.14")), ["--hook"]);
     check("A19 equal: workspace catalog at the bundled version → hook silent", eq.status === 0 && eq.stdout === "", eq);
     const ahead = run3(wsWith("ws-cat-ahead", cat("1.0.15")), ["--hook"]);

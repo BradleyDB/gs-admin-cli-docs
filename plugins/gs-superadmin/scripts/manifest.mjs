@@ -44,7 +44,11 @@
 //                 Adopting a field over a legacy stamp (no dateField key)
 //                 or a recorded-none domain backfills null stored dates
 //                 without marking stale (`baselined` in the summary) —
-//                 change detection starts on the next refresh. The summary
+//                 change detection starts on the next refresh. Under a field
+//                 already recorded, a null stored date flips stale when a
+//                 value arrives, unless the entry's full doc was written
+//                 after that date: then the date is filled and the status
+//                 kept (`datesBackfilled`, F-607). The summary
 //                 also reports incomingCount vs existingEntries with an
 //                 under-pagination warning when the incoming list is smaller
 //                 than the domain's non-failed inventory (upsert-batch never
@@ -1136,7 +1140,9 @@ if (verb === "init") {
   // --allow-redate) backfills null stored dates WITHOUT marking stale — change
   // detection starts on the next refresh. Entries with non-null stored dates
   // still go through newerThan, and per-item nulls under an already-recorded
-  // field still flip stale (baseline never leaks into normal comparison).
+  // field still flip stale (baseline never leaks into normal comparison) —
+  // unless the entry holds a full doc written after the incoming date
+  // (docPostdates below, F-607).
   const adopting =
     typeof effDateField === "string" &&
     (recordedDateField === undefined || recordedDateField === null);
@@ -1157,6 +1163,32 @@ if (verb === "init") {
     if (/^\d{9,}$/.test(v)) return parseInstant(Number(v));
     return Date.parse(v);
   };
+  /**
+   * Does the entry hold a FULL doc written after `modified`? (F-607.) An entry
+   * registered without a date (a --partial gap list is id-only by construction)
+   * and documented since gets its first date when a full list reaches it; that
+   * date says nothing changed when the doc is newer, so it is filled in and the
+   * status kept. Conservative on every unknown — a stub (its body is an old
+   * list row), a doc not on disk where the entry says, or a date that is
+   * neither an epoch nor year-first text (a day-first one parses to the wrong
+   * month) reads false, and the entry flips stale as before. The date must be
+   * THREE DAYS older than the doc: the list's clock and last_verified's are two
+   * machines', a text date may carry no zone or no time of day, and
+   * last_verified is stamped after the describe — all far inside that margin,
+   * and a date stored wrongly here would hide the change for good.
+   * @param {GsInventoryEntry} e
+   * @param {unknown} modified
+   * @returns {boolean}
+   */
+  const docPostdates = (e, modified) => {
+    if (e.depth != null && e.depth !== "full") return false;
+    if (!/^(?:\d{9,}$|\d{4}-)/.test(String(modified))) return false;
+    // NaN on either side (an unreadable date, never verified) compares false.
+    if (!(parseInstant(modified) + 3 * 86400e3 < Date.parse(e.last_verified ?? ""))) return false;
+    return hasDocPath(e) && existsSync(resolve(e.doc_path));
+  };
+  /** null stored dates filled from the list with the status kept, because the doc is newer (F-607) */
+  let datesBackfilled = 0;
   /** rows whose --name-field PATH exists (F-421: a field absent on every row is an operator error, not "no name") */
   let namePresent = 0, namesBackfilled = 0, blankDatesCleared = 0, dateBlank = 0, frozenDated = 0;
   /**
@@ -1226,6 +1258,10 @@ if (verb === "init") {
       prev.modified_date = modified;
       if (name != null) prev.name = name;
       baselined++;
+    } else if (prev.modified_date == null && docPostdates(prev, modified)) {
+      prev.modified_date = modified;
+      if (name != null) prev.name = name;
+      datesBackfilled++;
     } else if (newerThan(modified, prev.modified_date)) {
       prev.modified_date = modified;
       if (name != null) prev.name = name;
@@ -1258,9 +1294,9 @@ if (verb === "init") {
   // a null value are data and pass; (b) --partial is exempt: a declared subset
   // (email-report's gap-fill work lists are id/name-only by construction)
   // legitimately carries no date column, recordings cannot change there, and
-  // its null-stored dates flip stale the moment a full refresh brings a value
-  // (the baseline-never-leaks rule). The partial-absence case on a FULL list
-  // is a warning below, never silent.
+  // its null-stored dates are settled the moment a full refresh brings a value
+  // (stale, or filled in when a full doc is newer: docPostdates). The
+  // partial-absence case on a FULL list is a warning below, never silent.
   const idRows = items.length - skipped;
   if (!partial && typeof effDateField === "string" && idRows > 0 && datePresent === 0) {
     fail(
@@ -1462,7 +1498,7 @@ if (verb === "init") {
     // The typo-exit sentence only when rows actually landed — an empty or
     // all-skipped file wrote nothing, and "the entries are in the manifest
     // now" would be false (self-review of this round).
-    const landed = added + stale + unchanged + baselined;
+    const landed = added + stale + unchanged + baselined + datesBackfilled;
     warnings.push(
       `domain ${domain} has never been listed (no domains_indexed stamp) — this partial registration ` +
         `records its entries WITHOUT list coverage, the honest state for a list-invisible domain.` +
@@ -1530,7 +1566,7 @@ if (verb === "init") {
   }
   const result = {
     ok: true, domain, added, stale, unchanged, skipped, baselined, matchedExisting,
-    dateField: effDateField, dateFieldSource, datePresentRows: datePresent, dateResolvedRows: dateResolved, namePresentRows: namePresent, namesBackfilled, blankDatesCleared, incomingCount, existingEntries, partial, warnings,
+    dateField: effDateField, dateFieldSource, datePresentRows: datePresent, dateResolvedRows: dateResolved, namePresentRows: namePresent, namesBackfilled, datesBackfilled, blankDatesCleared, incomingCount, existingEntries, partial, warnings,
     totalInventory: Object.keys(m.inventory).length,
   };
   if (orphaned) {

@@ -5,6 +5,35 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.62.0 — 2026-12-07
+
+- **Security: update to this version.** Some command lines could change Gainsight without
+  the approval prompt and without a journal entry, in 0.61.0 and before. The guard reads a
+  command line to find the `gs-admin` calls in it, and it missed calls the shell ran, such
+  as one inside double quotes (`x="$(gs-admin …)"`) or after an escaped quote (two names
+  with apostrophes on one line). It now also prompts whenever a line names `gs-admin` and
+  holds the words of a command that changes Gainsight, however the line is quoted. So a
+  line that only mentions such a command, in a comment or a message, prompts too.
+- **The approval prompt names the tenant your login targets.** Before a command that
+  changes Gainsight, the prompt used to list every tenant in the workspace and warn when
+  any was production. Which tenant a command reaches is decided by the machine's gs-admin
+  login, so the prompt now reads that setting and names that one tenant. The production
+  warning goes away only when that tenant is recorded as a sandbox; a tenant no manifest
+  in the workspace records is flagged as possibly production. On any but a plain command
+  line (`--base-url`, a variable, a wrapper such as `sudo`, several lines), or when the
+  setting or the tenant's environment cannot be read, the prompt says what it said before.
+- **The "workspace catalog is behind" sentence shows on your screen.** It used to reach
+  only Claude at the start of a session; it is now shown to you as well.
+- **A re-index no longer re-queues documents that are already current.** An entry first
+  registered without a date (a template the list could not see at the time) was marked
+  stale as soon as the list gave it one, even when its full document was newer. When the
+  document is more than three days newer, the entry now takes the date and keeps its status; `upsert-batch` counts these as `datesBackfilled`.
+- **email-report spends its template budget on the templates the report needs.** With a
+  budget smaller than the queue of templates already stale, the fetch used to start with
+  those instead.
+- The dashboard interview's customer-lists question no longer says "about 2 minutes
+  instead of about 2 minutes" when the lists add less than a minute.
+
 ## 0.61.0 — 2026-11-29
 
 - **The plugin now says when your workspace catalog is behind.** Setup generates

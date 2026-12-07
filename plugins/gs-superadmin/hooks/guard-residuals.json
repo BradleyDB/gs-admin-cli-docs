@@ -19,28 +19,18 @@
       "notPinnedWhy": null
     },
     {
-      "id": "nesting-depth",
-      "summary": "Nested interpreter payloads are re-scanned recursively but bounded at NESTED_SCAN_DEPTH (3). A mutation buried deeper than that falls back to pre-F-194 behavior.",
-      "readmeMarker": "three levels of nesting",
+      "id": "unread-text",
+      "summary": "A command the catalog does NOT list, in a domain it does not list either, or a login, logout or config with no --base-url, in text the scans cannot read: inside double quotes (`x=\"$(gs-admin new-domain do-it)\"`), in a payload stored in a variable, past three nested interpreters. Spelled plainly such a command draws the fail-closed unrecognized-command ask. Anything under a domain the catalog does list is not part of this residual: the plain-text net (F-609) asks unless it is a read-only command spelled out, so the variable-payload and nesting-depth residuals this entry replaces are closed for all of it. Asking on any unlisted words after the name would ask on every sentence that mentions gs-admin.",
+      "readmeMarker": "a command the catalog does not list",
       "pinnedExample": null,
       "pinnedExampleTemplate": null,
       "pinnedExampleConceals": null,
       "pinnedExampleEncoding": null,
-      "notPinnedWhy": "A 4-level nested payload needs four alternating quote layers built from two quote characters, and the spellings that survive tokenization are exactly the ones that would pass the assertion for the wrong reason — the M60 trap (see F-247). The bound is covered instead by mutating NESTED_SCAN_DEPTH to 0, which reproduces pre-fix behavior across the whole nested-shell block; that mutant is the real lock on this constant."
-    },
-    {
-      "id": "variable-payload",
-      "summary": "An interpreter whose payload is a VARIABLE, not a string: the mutation is stored first (`s='gs-admin jo p save'`, `$s = 'gs-admin jo p save'`, or a PowerShell here-string `$s = @'…'@`) and evaluated later (`eval \"$s\"`, `bash -c \"$s\"`, `iex $s`, `Invoke-Expression -Command $s`). A quoted string in an assignment is data — the same reading that keeps `echo 'gs-admin jo p save'` silent — and the eval's payload rule re-scans a string operand, but a variable name carries no text to re-scan. Closing this means following dataflow (which assignment the variable last took, across lines and shells), which is a different problem from parsing a command line and one the guard deliberately does not take on. Measured at the 0.37.0 cut (2026-09-08): seven spellings of the class silent with 0 journal rows in both shells; the SAME command with a literal payload (`iex @'…'@`, `eval '…'`) asks, and a here-string piped to `iex` draws the pipe-safety deny — so the residual is the variable, not the here-string.",
-      "readmeMarker": "stored in a variable",
-      "pinnedExample": "$s = @'\ngs-admin jo p save\n'@\niex $s",
-      "pinnedExampleTemplate": "$s = @'\n{payload}\n'@\niex $s",
-      "pinnedExampleConceals": "gs-admin jo p save",
-      "pinnedExampleEncoding": "verbatim",
-      "notPinnedWhy": null
+      "notPinnedWhy": "The pin grammar wants a concealed command that draws the MUTATING ask when spelled plainly, and this residual is exactly the commands the catalog does not list. test/guard-fixtures.mjs holds the example above silent in its F-609 block instead."
     },
     {
       "id": "stdin-payload",
-      "summary": "An interpreter that reads its commands from a FILE or from ANOTHER PROGRAM'S OUTPUT: `bash script.sh`, `bash < script.sh`, `cat script.sh | bash`, `curl … | sh`. The line carries no command text to re-scan — only a file name or an upstream program — so the guard cannot see what runs. The readable stdin shapes are closed at the 0.37.0 cut: a here-string's target (`bash <<< 'gs-admin jo p save'`) and the words of the upstream pipeline stage (`echo 'gs-admin jo p save' | bash`) are re-scanned as the interpreter's payload, and a heredoc body was already data of the command that opened it. What remains is the same indirection as variable-payload: text that reaches the interpreter without appearing on the line.",
+      "summary": "An interpreter that reads its commands from a FILE or from ANOTHER PROGRAM'S OUTPUT: `bash script.sh`, `bash < script.sh`, `cat script.sh | bash`, `curl … | sh`. The line carries no command text to re-scan — only a file name or an upstream program — so the guard cannot see what runs. The readable stdin shapes are closed at the 0.37.0 cut: a here-string's target (`bash <<< 'gs-admin jo p save'`) and the words of the upstream pipeline stage (`echo 'gs-admin jo p save' | bash`) are re-scanned as the interpreter's payload, and a heredoc body was already data of the command that opened it. What remains is text that reaches the interpreter without appearing on the line.",
       "readmeMarker": "from a file or another program's output",
       "pinnedExample": null,
       "pinnedExampleTemplate": null,

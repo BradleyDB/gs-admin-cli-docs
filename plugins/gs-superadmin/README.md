@@ -586,8 +586,9 @@ PowerShell tools) checks every `gs-admin` command against the catalog's `mutatin
 (any flag order or alias) and prompts for approval; mutating MCP tools prompt via
 `permissions.ask`. Unknown commands also prompt (**fail-closed**) rather than passing
 silently. Reads pass through untouched, and the hook is inert outside gs-superadmin
-workspaces. The approval prompt names the workspace's tenants and flags **production**
-targets. A small hand-maintained override list (`hooks/ask-overrides.json`) can
+workspaces. The approval prompt names the tenant your login targets and flags it when it
+is **production** or unknown to the workspace; when it cannot be sure which tenant a
+command reaches, it names every tenant in the workspace instead. A small hand-maintained override list (`hooks/ask-overrides.json`) can
 additionally force the prompt on commands whose catalog flag is a verified upstream
 mislabel. The list is **empty as of CLI 1.0.8**: upstream fixed the entire verified
 class (`re r run-now`, the scheduling-surface writers, `re r set-source-template` among
@@ -638,8 +639,12 @@ the decision record, including for the retired entries.
 >
 > **The parsing boundary, in full.** The guard finds `gs-admin` by reading the command
 > text, so the boundary is a parsing boundary, and you should be able to see it rather
-> than infer it. These spellings run a mutating command **without** the approval prompt
-> and **without** a journal entry:
+> than infer it. A mutating command the catalog lists draws the prompt wherever its words
+> stand on a line that names `gs-admin` — in quotes, in a substitution, in a comment — and
+> so does anything after `gs-admin` that begins like a command and is not a read-only one
+> spelled out (`"$(gs-admin jo p $verb)"`). Text that only mentions a command prompts too
+> (`echo "then run gs-admin jo p save"`), with a caveat. These spellings run a mutating command **without** the approval prompt and
+> **without** a journal entry:
 >
 > - *Not spelled as the binary.* `npx @gainsight/gs-admin-cli …` (covered instead by the
 >   workspace deny rule setup merges), a node path to the CLI's entry script, a shell
@@ -649,7 +654,7 @@ the decision record, including for the retired entries.
 >   line is read: `$(which gs-admin) jo p save`, `` `which gs-admin` jo p save ``,
 >   `"$(which gs-admin)" jo p save`, `$'gs-admin' jo p save`, `n=gs-admin; $n jo p save`
 >   and PowerShell's `& (Get-Command gs-admin) jo p save` all ask.
-> <!-- guard-residuals: encoded-command, nesting-depth, variable-payload, stdin-payload -->
+> <!-- guard-residuals: encoded-command, unread-text, stdin-payload -->
 > - *Command strings the parser cannot reach.* A mutation inside a nested interpreter's
 >   payload **is** re-scanned — `bash|sh|zsh|dash|ksh -c '…'`, `powershell -Command "…"`,
 >   a positional `powershell "…"`, `cmd /c "…"`, and both shells' eval — `eval '…'` and
@@ -658,17 +663,17 @@ the decision record, including for the retired entries.
 >   assignment that takes the interpreter's output (`$x=iex '…'`, `$x=bash -c '…'`,
 >   `$x=powershell "…"`, `$x=cmd /c '…'`), and a `-Command` standing behind a positional
 >   (`powershell foo.ps1 -Command "…"`) as well as the first positional itself
->   — but not `-EncodedCommand` (base64, where the payload is not shell text at all), and
->   not past three levels of nesting.
-> - *A payload stored in a variable.* The mutation is assigned first — a quoted string or
->   a PowerShell here-string (`$s = @'…'@`) — and evaluated later by name: `eval "$s"`,
->   `bash -c "$s"`, `iex $s`, `Invoke-Expression -Command $s`. A quoted assignment is data,
->   and the variable the eval names carries no text to re-scan; following that dataflow is
->   not a parsing problem, and the guard does not attempt it. Two neighbours are *not*
->   residuals: a heredoc fed straight to an interpreter (`bash <<'EOF' … EOF`) executes
->   its body and still asks, with the operand-position caveat (the same verify-direction
->   trade as `xargs gs-admin`), and a here-string piped into `iex` still draws the
->   shell-safety lint's deny below.
+>   — but not `-EncodedCommand` (base64, where the payload is not shell text at all).
+> - *An unlisted command in unread text.* Spelled plainly, a command the catalog does not list
+>   draws the prompt (fail-closed). Inside double quotes (`x="$(gs-admin …)"`), in a payload
+>   stored in a variable (`eval "$s"`, `iex $s`), or past three nested interpreters, it does
+>   not when its domain is unlisted too; nor does a `login`, `logout` or `config` there with
+>   no `--base-url`. A heredoc fed straight to an interpreter (`bash <<'EOF' … EOF`) executes
+>   its body and asks, with the operand-position caveat.
+> - *A command in pieces.* A listed command whose words do not stand in a row (a word in a
+>   variable, a redirection between them), when the text after `gs-admin` does not lead to it
+>   either: the name is in a variable too (`$GS jo p $verb`), or a global flag's value has
+>   several words (`gs-admin --base-url (Get-Content u) jo p $verb`).
 > - *Commands from a file or another program's output.* `bash script.sh`, `bash < script.sh`,
 >   `cat script.sh | bash`, `curl … | sh`: the line names a file or an upstream program, not
 >   the commands, so there is nothing to re-scan. The readable stdin shapes are covered — a
@@ -724,8 +729,8 @@ gs-admin login --base-url https://acme--sbx.gainsightcloud.com   # sandbox
 Day-to-day: tokens persist per tenant (both stay logged in), but the CLI's *active* tenant
 is one global pointer. Switch with `gs-admin config --base-url <url>`; every skill re-checks
 `gs-admin whoami` and picks the matching KB folder, so it always operates on the active
-instance. The mutation guard's approval prompt names the workspace's tenants and flags
-**production** targets — setup records each tenant's environment in its manifest, so the
+instance. The mutation guard's approval prompt names the tenant the login targets and flags
+**production** — setup records each tenant's environment in its manifest, so the
 flag is fact-based (workspaces created by older plugin versions fall back to a name
 heuristic until setup is re-run). One caveat: don't switch instances while a `jo p cache`
 editing session has unsaved changes (the Journey cache is keyed by program id, not tenant).
