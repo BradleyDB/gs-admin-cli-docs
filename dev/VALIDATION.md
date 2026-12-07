@@ -5624,3 +5624,44 @@ Not on GitHub until 0.62.0 is released: nothing about it is pushed, and no verdi
    repo. Pass bar: both pass; the oracle reads 0 bypass on both lanes.
 4. The tester's own lines, against the hook alone (never a live call): spellings not in test/guard-oracle.mjs that run a
    mutating catalog command. Pass bar: none is silent, beyond the README's "parsing boundary" list.
+
+Tester round @ hb-20261207-01 (2026-12-07), arm by arm:
+- Arm 1 PASS, and the guard-wiring line: the owner read and declined all four; each prompt reads "Mutating Gainsight
+  command: gs-admin rules-engine rules run-now. Caveat: this command line could not be read with certainty, and some or
+  all of the flagged text was found only by a quote-blind re-scan", 1a, 1b and 1d under "Hook PreToolUse:Bash", 1c under
+  "Hook PreToolUse:PowerShell". 0.61.0's hook, sent the same four lines, is silent on each, so the prompts are this tree's.
+- Arm 2 PASS: nine lines (the arm's own, read-only calls in quotes, commit messages and echoes naming gs-admin) are silent
+  at the hook; the help line and an echo were also run. A tenth, grep -rn "gs-admin" docs, asks on 0.61.0 as well.
+- Arm 3 PASS: guard-oracle 916 lines, 0 bypass (766 bash 5.x, 150 Windows PowerShell 5.1), 2483 checks, 0 failures;
+  guard-fixtures, 0 failures.
+- Arm 4 FAIL, F-609 back to OPEN. Every line below went to the hook alone. That a shell runs it was measured with the
+  CLI's name replaced by a script that records its arguments; the MCP reading is the CLI's source. The bus note holds the
+  class and the counts. Silent, and not on the README's list:
+  - verb in a variable, quoted, behind a flag:
+    for v in save publish; do echo "$v: $(gs-admin --json jo p $v --id 1)"; done
+    PowerShell: foreach ($v in 'save','publish') { "$v : $(gs-admin --json jo p $v --id 1)" }
+    PowerShell: 'save','publish' | % { Write-Host "$(gs-admin --json jo p $_)" }
+    x="$(gs-admin --json jo p $(echo save))"
+  - the name behind a hyphen or an octal escape:
+    x="$(${GS:-gs-admin} jo p save)"
+    GS=${GS_BIN:-gs-admin}; out="$($GS --json jo p save)"; echo "$out"
+    printf 'true\012gs-admin jo p save' | bash
+  - MCP mode: gs-admin < calls.jsonl; the same as a heredoc, a here-string, or inside x="$(...)";
+    cat calls.jsonl | gs-admin 2>/dev/null; cat calls.jsonl | gs-admin > out.json; gs-admin "--mcp" < calls.jsonl;
+    python with Popen(['gs-admin.cmd','--mcp']); PowerShell: Get-Content calls.jsonl | & gs-admin
+  - the words not in a row on the line:
+    x="$(gs-admin jo >f p save)"; x="$(echo save | xargs gs-admin jo p)"; x="$(gs-admin${IFS}jo${IFS}p${IFS}save)"
+    cmd //c "for %v in (save publish) do gs-admin jo p %v"
+    PowerShell: $v='save'; iex ("gs-admin jo p " + $v + " --id 1")
+    printf 'gs-admin jo p %s --id 1\n' save | while read -r l; do eval "$l"; done
+    python with base=['gs-admin.cmd','jo','p'] and run(base+['save'])
+  Held: all 95 mutating commands, long and short (182 spellings), spelled out in quotes, but the documented login, logout
+  and config; the CLI's colon form; a 289 KB line (ask, 217 ms); a net-found call is journaled as not verified.
+- Blind spots: the rendered prompt is read (arm 1). A shell command run through another tool: Claude Code's Monitor tool
+  DOES reach the guard, the owner read and declined "Hook PreToolUse:Monitor ... Mutating Gainsight command". Sent a
+  payload whose tool_name is Monitor, the hook alone is silent, so the harness must hand it another name. Not measured:
+  macOS, Linux, PowerShell 7, cmd on its own.
+- Noticed, with an owner: whether a command approved through Monitor is journaled. What and why: the ask is measured, the
+  row is not; if the after-event differs, an approved change leaves no record. Where: hooks/hooks.json, the PostToolUse
+  matcher. Owner: next builder round. Trigger: F-609's next fix. Check: in a scratch workspace, approve a Monitor echo that
+  names a mutating command, then read that workspace's JOURNAL.md.
