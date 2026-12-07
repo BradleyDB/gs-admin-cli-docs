@@ -1832,9 +1832,8 @@ if (unbalancedQuote) {
 // 1. THE WORDS: those of a mutating command standing in a row anywhere on the
 //    line, unless the scans already have that command. Quote and escape
 //    characters are read as separators and as nothing (`s""ave`); flags are
-//    dropped. Short commands are prose too often: two words (`report update`)
-//    count only right after gs-admin, one (login, logout, config) only on a line
-//    with --base-url, which moves the tenant.
+//    dropped. A one-word command (login, logout, config) is prose too often, and
+//    counts only on a line with --base-url, which moves the tenant.
 // 2. THE MENTIONS, on a line where nothing at all was found: what follows each
 //    gs-admin, past its flags and redirections, must be a read-only command
 //    SPELLED OUT, or prose. If it begins with one of the CLI's domains and is no
@@ -1860,7 +1859,6 @@ if (mentions.length) {
     for (const p of [...spellings, short.join(" ")]) cmd.mutating ? phrases.set(p, cmd) : reads.add(p);
     longest = Math.max(longest, long.length, short.length);
   }
-  const isName = (w) => /gs-admin$/i.test(w ?? "");
   const have = new Set(hits.map((h) => cmdKey(h.cmd)));
   for (const glue of [" ", ""]) {
     const all = command.replace(/["'`\\^]/g, glue).split(/[^A-Za-z0-9_-]+/).filter(Boolean);
@@ -1870,8 +1868,7 @@ if (mentions.length) {
         const phrase = ws.slice(i, i + n).join(" ");
         const cmd = phrases.get(phrase);
         if (!cmd && !reads.has(phrase)) continue;
-        const counts = n > 2 || (n === 1 ? all.includes("--base-url") : isName(ws[i - 1]) || (/^(?:exe|cmd|bat|ps1)$/i.test(ws[i - 1] ?? "") && isName(ws[i - 2])));
-        if (cmd && counts && !have.has(cmdKey(cmd))) {
+        if (cmd && (n > 1 || all.includes("--base-url")) && !have.has(cmdKey(cmd))) {
           have.add(cmdKey(cmd));
           hits.push({ cmd, args: [], operand: false, masked: false, blind: true });
         }

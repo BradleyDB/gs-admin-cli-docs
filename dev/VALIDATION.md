@@ -5708,3 +5708,19 @@ one, the CLI's name replaced by a script that records its arguments:
 - Arm 4 PASS: 47 lines. The 17 that ask are 9 that 0.61.0 asks on as well, and 8 new: six that read like the start of a
   command (grep -n "gs-admin jo" README.md, echo "gs-admin report: 12 rows", echo "gs-admin $v"), and two help calls in
   quotes (x="$(gs-admin re r --help)"), which ask unquoted on every version.
+- The tester's fix (role inversion, Bradley's ruling 2026-12-07): the bus's F-609 Fix line has what changed and what was
+  measured. Arms 1, 2 and 4 run again on it: arm 1, 36 lines, 0 silent; arm 2's nine commands ask in every shape above;
+  arm 4, the same 17 of 47.
+- Arm 2's generated lines, on the fixed hook: 24930 (name x flag x redirection x verb x wrapper, for jo p save and sc
+  update). 6480 are silent, and in about 6120 of them the shell runs the command (one line run per group, every
+  spelled-out line run). In all of those the verb is in a variable, or a redirection stands between the command's words
+  (380 lines), and the name is in a variable or a flag's value has several words. Logged as F-610, deferred past 0.62.0.
+
+### For the builder: verify the tester's F-609 fix (role inversion)
+
+Pass bar: the Fix line's claim, a two-word mutating command spelled out in a row on a line that names gs-admin is not
+silent; and no read-only command has started to ask. Tenant: none. Lines to the hook alone.
+1. Read the diff of the fix commit: the hook loses one condition and one helper.
+2. guard-fixtures and guard-oracle pass; the fixtures fail against the hook at cb23ae2.
+3. Two-word commands of your own spelling: none silent.
+4. The review and the battery, owed before the release.
