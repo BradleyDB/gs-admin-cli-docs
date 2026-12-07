@@ -5605,3 +5605,22 @@ Section status (release prep 0.62.0, 2026-12-07, builder): CLEARED — F-596, F-
 hb-20261206-01 (arms 1 to 5 and the email-report walk), PR #81 merged at 9b4706a. Noticed (2) is F-608, polish; (1)
 awaits the owner's ruling.
 
+## F-609 — the guard's plain-text net, the tester's arms (banked 2026-12-07, builder, branch guard-local; verdict @ hb-20261207-01)
+
+Not on GitHub until 0.62.0 is released: nothing about it is pushed, and no verdict comment goes on a PR.
+
+1. The rendered prompts; also the round's guard-wiring line. Tenant: the machine's login set to the sandbox. Login: a
+   live token is not needed. Minutes: 5. Start when: a fresh terminal launch from the consumer workspace, with the
+   session asking for approvals. Issue each, and the owner declines every one:
+   a. Bash: x="$(gs-admin re r run-now --id 00000000-probe)"
+   b. Bash: echo 'Bob'\''s A'; gs-admin re r run-now --id 00000000-probe; echo 'Bob'\''s A'
+   c. PowerShell: $x = "$(gs-admin re r run-now --id 00000000-probe)"
+   d. Bash: echo "then run gs-admin re r run-now"
+   Pass bar: the owner reads all four as a "Mutating Gainsight command: gs-admin rules-engine rules run-now" prompt with
+   the "could not be read with certainty" caveat. On 0.61.0 none of the four prompts.
+2. No new noise. Tenant: none. Minutes: 3. x="$(gs-admin --json re r list --help)"; a commit message or an echo that
+   mentions gs-admin with no command. Pass bar: the guard adds no prompt.
+3. The judge. Tenant: none. Minutes: 5. node plugins/gs-superadmin/test/guard-oracle.mjs and guard-fixtures.mjs from the
+   repo. Pass bar: both pass; the oracle reads 0 bypass on both lanes.
+4. The tester's own lines, against the hook alone (never a live call): spellings not in test/guard-oracle.mjs that run a
+   mutating catalog command. Pass bar: none is silent, beyond the README's "parsing boundary" list.

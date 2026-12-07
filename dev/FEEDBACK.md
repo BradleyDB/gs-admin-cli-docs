@@ -162,9 +162,9 @@ reopening verdict's `Verdict:` line says REOPENED (or "back to OPEN") — that v
 what the gate counts (F-444). The gate refuses both. Sections from F-360 on; the Class: key
 rule also reads the archive.
 
-Under test: fix/polish-f596-f607 · hb-20261206-01 · 2026-12-06
-Blind spots (hb-20261206-01): the rendered approval prompt (F-596) is unread, only the hook's decision text; the login line was run on Windows (Git Bash, Windows PowerShell 5.1), not on macOS, Linux or PowerShell 7; email-report's changed step ran by its lines on a scratch copy, the skill itself is not walked; the mutation sweep (guard and manifest, predictions first) ran before the round's last guard edits
-Checks (hb-20261206-01): battery pass (56/56 on 00f9d92) · review pass (7 fixed, requested medium, ran as two cold finders) · ci pass · walk pass
+Under test: guard-local · hb-20261207-01 · 2026-12-07
+Blind spots (hb-20261207-01): the rendered prompt is unread, only the hook's decision text; the shells measured are Git Bash 5.x and Windows PowerShell 5.1, not macOS bash or zsh, Linux, PowerShell 7 or cmd on its own; the last review's fixes (the net run on every line, short commands, the bundled catalog, --mcp) had no review of their own; a shell command run through a tool other than Bash and PowerShell does not reach the hook and was not looked at
+Checks (hb-20261207-01): battery owed · review pass (three cold finders, the first design replaced) · ci owed · walk n/a
 Walk (hb-20261206-01): 2026-12-06 (tester) — email-report (tester-invoked): program mode on a scratch copy of the sandbox KB, steps 1 to 4a (missingTemplatesHeld 1), 4c item 5's three lines with --limit 1, 4d, step 5; 4b and 4c items 1 to 4 not run, as banked; item 6 read, not run. VALIDATION, tester round @ hb-20261206-01
 Noticed (hb-20261206-01): 2026-12-06 (tester) — (1) the dashboard interview's customer-lists ask prices the plan's reporting window, not the one answered: 13 months changed to 12 after the plan left both figures as they were (the plan's loose key, ruled 2026-10-12) → owner ruling: polish finding or WONTFIX, at the next round touching the interview's asks; (2) manifest.mjs mark with --key given more than once marks the first and exits 0, the rest dropped unsaid → next builder round, F-NNN polish. Full shape in the PR's verdict comment
 Blind spots (hb-20261016-02): 2026-10-16 (tester) — F-546's killed writer was never caught live inside a mark (two kills, a 2 ms poll, both after the release): the dead-pid lock was laid by hand in a killed mark's shape, so the kill-to-lock path itself is the suite's; the writers' SIGINT/SIGTERM release does not exist on Windows and was not exercised; the held-handle and kill arms ran on this Windows host alone; the four-process contention driver was not re-run. F-541 and F-542 are judged by the stand-in suite alone, F-542's base-directory variant by construction; no live refresh restarted, so the skill's restarted relay is read, not walked. F-552's display-change half is suite-only. F-553/F-554/F-555 by reading; of F-555's Judge only the dashboard and page suites were run. R4 and the walk ran through the session's own shell tools, not a human paste into a terminal; cmd was not run. setup's changed sentence is unwalkable at CLI 1.0.12. The guard ask's rendering is Bradley's report; prompts are invisible to the session.
@@ -3782,6 +3782,16 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Consumer refresh: nothing to refresh — plugin bytes identical to 0.37.0.
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
+
+## F-609 — FIXED
+Reported: 2026-12-07 (builder)
+Severity: high — a command that changes Gainsight ran with no approval prompt and no journal entry, on ordinary lines
+Source: the cold review of F-596 (2026-12-06), widened while fixing it; held off GitHub on Bradley's ruling (2026-12-06, fixed privately; 2026-12-07, it ships in 0.62.0)
+What: the guard finds gs-admin calls by reading the line as a shell would, and missed calls the shell ran: inside double quotes (x="$(gs-admin jo p save)"), after an escaped quote (two names with apostrophes on one line, 'Bob'\''s A'), in payloads it does not locate (cmd //c, iex with options, a heredoc fed to bash), behind a # it took for a comment
+Repro: node plugins/gs-superadmin/test/guard-oracle.mjs with GUARD_ORACLE_HOOK at 0.61.0's hook: 99 lines the shells ran and the hook passed in silence, of 916
+Expected: no line the shells run with a mutating catalog command passes in silence
+Judge: test/guard-oracle.mjs, which runs every line through real Bash and PowerShell with a stand-in gs-admin
+Fix: 2026-12-07 (builder, guard-local, local only until the release) — a plain-text net after the scans: on a line that names gs-admin, the words of a mutating catalog command in a row, anywhere and however quoted, draw the ask with the "could not be read with certainty" caveat, unless the scans already have that command. It only adds asks. The first design, teaching the lexer each shell's quoting, was replaced after review: it lost asks the old one had, and the review's other misses had no end. Cost, stated in the README and CHANGELOG: text that only mentions such a command asks too. Also: a variable subcommand in quoted text and the CLI's --mcp mode ask, and F-596's prompt prints the login's own host, never a manifest's text for it. Residuals: variable-payload and nesting-depth close; unread-text (a command the catalog does not list, or a one- or two-word command behind other words, in text the scans cannot read) replaces them. Measured: 916 oracle lines, 0 silent; about 13000 more generated lines, 0 silent. Pick up: a fresh session (a hook).
 
 ## F-608 — DEFERRED (past 0.62.0)
 Reported: 2026-12-07 (builder)
