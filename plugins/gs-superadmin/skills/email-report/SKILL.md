@@ -138,8 +138,8 @@ manifest still holds as documented, already inside `missingTemplates`),
 `tokenlessTemplates`, `tokenlessOrphanDocs`), and `total` (4b's decision input; orphan
 docs are excluded from it by design — they are a step-7 caveat, not work). The work
 lists land on disk next to the index — `er-gap-stale.json`, `er-gap-liveonly.json`,
-`er-gap-templates.json`, `er-gap-templates-stale.json`, `er-gap-tokenless.json`,
-`er-gap-tokenless-orphans.json` —
+`er-gap-templates.json`, `er-gap-templates-keys.json`, `er-gap-templates-stale.json`,
+`er-gap-tokenless.json`, `er-gap-tokenless-orphans.json` —
 already in the exact shapes and order 4c's commands consume, so the budget cut
 happens on disk via `--limit` (file order), never through model context. A non-zero
 exit (unreadable index or manifest) means 4a did NOT run: fix what it names — it
@@ -195,11 +195,12 @@ F-429 class; release-gate review of 0.37.0):
 5. Missing referenced templates — register, mark the ones the manifest still holds as
    documented (their doc was deleted or moved by hand; `er-gap-templates-stale.json`,
    counted as `missingTemplatesHeld`, often empty) stale, then fetch (compact template
-   docs, auto). Without the mark the fetch selects nothing for those:
+   docs, auto). Without the mark the fetch selects nothing for those; the fetch's
+   `--keys-file` spends the template budget on these templates alone:
    ```
    node .gs-superadmin/plugin/scripts/manifest.mjs upsert-batch --manifest <slug>/_manifest.json --domain <templates-domain> --file .gs-superadmin/tmp/er-gap-templates.json --id-field <journey-email-templates idField> --partial
    node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest.json --keys-file .gs-superadmin/tmp/er-gap-templates-stale.json --status stale
-   node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <templates-domain> --command "gs-admin --json jo email template --id {id}" --out-dir <slug>/<templates-domain> --limit <template-budget>
+   node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <templates-domain> --command "gs-admin --json jo email template --id {id}" --out-dir <slug>/<templates-domain> --keys-file .gs-superadmin/tmp/er-gap-templates-keys.json --limit <template-budget>
    ```
 6. Token-metadata backfill (ER-15, last priority) — template docs predating
    token persistence (`er-gap-tokenless.json`): mark the first `<remaining-budget>`
@@ -212,12 +213,12 @@ F-429 class; release-gate review of 0.37.0):
    batch by design — report the count as a step-7 caveat instead of retrying:
    ```
    node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest.json --keys-file .gs-superadmin/tmp/er-gap-tokenless.json --status stale --limit <remaining-budget>
-   node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <templates-domain> --command "gs-admin --json jo email template --id {id}" --out-dir <slug>/<templates-domain> --limit <remaining-budget>
+   node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <templates-domain> --command "gs-admin --json jo email template --id {id}" --out-dir <slug>/<templates-domain> --keys-file .gs-superadmin/tmp/er-gap-tokenless.json --limit <remaining-budget>
    ```
 
-Read each batch's stdout summary only. A batch may also pick up entries already
-pending/stale/failed from earlier sessions — that's correct, they're gaps too. Failed
-entries stay marked `failed` in the manifest; report them in step 7, don't retry in-run.
+Read each batch's stdout summary only. The program batches (items 3 and 4) may also pick
+up entries already pending/stale/failed from earlier sessions — that's correct, they're
+gaps too. Failed entries stay marked `failed` in the manifest; report them in step 7, don't retry in-run.
 
 **4d — re-index**: repeat step 3 verbatim (same `--live-list` files, same `--out`).
 Skip only if nothing was fetched.

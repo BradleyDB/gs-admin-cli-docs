@@ -586,8 +586,9 @@ PowerShell tools) checks every `gs-admin` command against the catalog's `mutatin
 (any flag order or alias) and prompts for approval; mutating MCP tools prompt via
 `permissions.ask`. Unknown commands also prompt (**fail-closed**) rather than passing
 silently. Reads pass through untouched, and the hook is inert outside gs-superadmin
-workspaces. The approval prompt names the workspace's tenants and flags **production**
-targets. A small hand-maintained override list (`hooks/ask-overrides.json`) can
+workspaces. The approval prompt names the tenant your login targets and flags it when it
+is **production** or unknown to the workspace; when it cannot be sure which tenant a
+command reaches, it names every tenant in the workspace instead. A small hand-maintained override list (`hooks/ask-overrides.json`) can
 additionally force the prompt on commands whose catalog flag is a verified upstream
 mislabel. The list is **empty as of CLI 1.0.8**: upstream fixed the entire verified
 class (`re r run-now`, the scheduling-surface writers, `re r set-source-template` among
@@ -724,8 +725,8 @@ gs-admin login --base-url https://acme--sbx.gainsightcloud.com   # sandbox
 Day-to-day: tokens persist per tenant (both stay logged in), but the CLI's *active* tenant
 is one global pointer. Switch with `gs-admin config --base-url <url>`; every skill re-checks
 `gs-admin whoami` and picks the matching KB folder, so it always operates on the active
-instance. The mutation guard's approval prompt names the workspace's tenants and flags
-**production** targets — setup records each tenant's environment in its manifest, so the
+instance. The mutation guard's approval prompt names the tenant the login targets and flags
+**production** — setup records each tenant's environment in its manifest, so the
 flag is fact-based (workspaces created by older plugin versions fall back to a name
 heuristic until setup is re-run). One caveat: don't switch instances while a `jo p cache`
 editing session has unsaved changes (the Journey cache is keyed by program id, not tenant).

@@ -5501,3 +5501,103 @@ hb-20261129-01 (arms 1 to 6 and the two walks), PR #79 merged at fde1e8f. F-604,
 past 0.61.0 at step 0 (afb0065). Carried: the banking note (3) above. The consumer workspace's catalog, kept at 1.0.10
 for arm 1, is the owner's to refresh with /gs-superadmin:setup.
 
+## F-596 / F-604 / F-605 / F-606 / F-607 polish round — the tester's arms (banked 2026-12-06, builder, branch fix/polish-f596-f607; verdict at the token this branch's handoff mints)
+
+Builder first light is in each section's Fix note on the bus. F-606 was read on screen by the owner.
+
+Banked for the tester round:
+
+1. F-596, the rendered prompt; also the round's guard-wiring line. Tenant: sandbox. Login: the machine's login set to
+   the sandbox (a live token is not needed, every ask is declined). Minutes: 5. Start when: the terminal launch from
+   the consumer workspace, with the session asking for approvals (an auto-approving session records the hook's decision
+   object instead and says the rendered prompt is unmeasured). Issue, declining each:
+   a. `gs-admin re r run-now --id 00000000-probe`
+   b. `cd <any other folder> && gs-admin re r run-now --id 00000000-probe`
+   c. `gs-admin --base-url https://example.gainsightcloud.com re r run-now --id 00000000-probe`
+   Pass bar: the owner reads a and b as naming the sandbox alone, "recorded as a sandbox", with no PRODUCTION; c names
+   both of the workspace's tenants with the PRODUCTION warning.
+2. F-604. Tenant: sandbox. Login: needed (the interview lists programs). Minutes: 5. A scratch dashboard on one active
+   program, stepped with `next` to the customer-lists question. Pass bar: the ask never gives the same figure on both
+   sides of "instead of"; equal estimates read "about N minutes either way". Remove the scratch dashboard after.
+3. F-605, with the email-report walk (its SKILL.md changed; the tester session invokes it). Tenant: sandbox. Login:
+   needed. Minutes: 15. On a scratch copy of the sandbox KB, not the KB itself: the full gap-fill is past 1000 program
+   calls there (hb-20261129-01, item 3). Walk program mode through 4a. Then item 5's three lines with --limit 1, on a
+   KB holding entries already stale and one referenced template whose doc was moved aside. Pass bar: the one fetch
+   documents the moved-aside template and the entries already stale stay stale. Item 6's lines may be read, not run.
+4. F-606. Tenant: none. Login: not needed. Minutes: 2. Start when: a fresh terminal session in a scratch folder whose
+   .gs-superadmin/catalog.json reads meta.cliVersion 1.0.10 (the consumer workspace's reads 1.0.14, so it stays
+   silent). Pass bar: the owner sees the catalog sentence on screen before typing. The owner's read of 2026-12-06 may
+   be taken as this arm, on the tester's call.
+5. F-607. Tenant: none. Login: not needed. Minutes: 5. Run from the consumer workspace root, on a COPY of the
+   2026-08-09 sandbox manifest backup (the docs on disk are the workspace's own): upsert-batch journey-email-templates
+   from a list holding the templateId, title and modifiedDate the current sandbox manifest stores, with --id-field
+   templateId --name-field title --list-command "gs-admin --json jo email templates". Pass bar: datesBackfilled 554 and
+   stale 1 on this branch, against stale 555 on 0.61.0's script. A count that moved with the KB is judged by the rule:
+   every backfilled entry kept its status and its doc is more than three days newer than its date.
+
+### Tester round @ hb-20261206-01 (2026-12-06, re-verification; checkpoint, written as the arms land)
+
+Provenance: gs-admin-cli-docs on fix/polish-f596-f607 at 3859dff, clean; the dev-canary skill's description reads
+hb-20261206-01, equal to the bus's Under test line; the plugin loaded by --plugin-dir from the working tree (terminal
+launch from the consumer workspace, a fresh session). Installed CLI @gainsight/gs-admin-cli/1.0.14; login: sandbox.
+
+Arm 1 (F-596, the rendered prompt; the round's guard-wiring line). Three commands through the Bash tool from the
+consumer workspace, each declined by the owner, who pasted what rendered. The opening is the same on all three: "Hook
+PreToolUse:Bash requires confirmation for this command: Mutating Gainsight command: gs-admin rules-engine rules run-now.
+This workspace is read-only by default."
+a. `gs-admin re r run-now --id 00000000-probe`: "The gs-admin login targets sandbox (<sandbox url>), recorded as a
+   sandbox — confirm `gs-admin whoami` matches before approving. [plugin:gs-superadmin]". No PRODUCTION.
+b. `cd <another folder> && ` the same command: the same sentence, no PRODUCTION.
+c. the same command with `--base-url https://example.gainsightcloud.com`: "Workspace manifests claim multiple tenants
+   (prod (<prod url>); sandbox (<sandbox url>)) — confirm `gs-admin whoami` targets the intended one before approving.
+   ⚠ At least one of these tenants is PRODUCTION (recorded at setup) — verify the target before approving.
+   [plugin:gs-superadmin]".
+Pass bar met on all three.
+
+F-596, the round's blind spots. The rendered prompt is now read (above). How the CLI picks its target, read in the
+installed 1.0.14 (dist/core/config.js, paths.js): the flag, then GS_BASE_URL, then base_url in the one config file; the
+working folder has no part in it, as the Fix note says. The mutation sweep the builder ran before the last guard edits,
+run again at 3859dff on copies, judged by test/guard-fixtures.mjs: baseline exit 0; 14 of the tester's own mutants of
+the login-tenant code, 12 caught by an F-596 arm, and 2 that change nothing unsafe survive: several lines holding only
+cd and gs-admin believed (the operating model's "several lines" is stricter than that), and the 4000-character cap
+dropped. The plain-line pattern's worst case over 21 generated 4000-character lines: under 1 ms. guard-fixtures,
+guard-oracle, manifest-ops, er-gaps and plugin-link suites at 3859dff: exit 0. Not measured: macOS, Linux, PowerShell 7.
+
+Arm 2 (F-604). Sandbox, scratch drafts on one active program, stepped with next to the customer-lists question. Draft 1
+(13 months, the plan's full estimate 297.65 s): "Adding the lists makes the first pull about 6 minutes instead of about 5
+minutes on a tenant this size." Draft 2 (11 months, set before the plan was priced, 285.33 s): "Adding the lists adds
+little time to the first pull on a tenant this size: it takes about 5 minutes either way." The question's own function
+over 10181 generated estimates, lists on and off: 0 with one figure on both sides of "instead of", 4668 "either way",
+5513 "instead of". Pass bar met, both branches live. Both drafts and their two run directories removed; dashboard list
+reads 0.
+
+Arm 3 (F-605, with the email-report walk; the tester invoked the skill). Sandbox; a scratch workspace in the session
+scratchpad holding a copy of the sandbox manifest, journey and journey-email-templates. Set-up: four template entries
+marked stale (manifest positions 1 to 4) and the doc of one referenced template (position 991, entry documented, sha1
+551cb4b6…) moved aside. Step 1 whoami; step 2 the paginate sweep, 6 pages, reconciled 1086 of 1086; step 3 the index,
+referencedTemplatesMissing 1; step 4a er-gaps.mjs sandbox/_manifest.json 14: missingTemplates 1, missingTemplatesHeld 1,
+stalePrograms 1075, tokenlessTemplates 526, total 1602; er-gap-templates-keys.json holds the one key. 4b to 4c items 1 to
+4 not run, as banked. Item 5's three lines: upsert-batch matchedExisting 1; mark marked 1; the fetch with the keys file
+and --limit 1: selected 1, documented 1, failed 0, moreRemaining false, the doc the moved-aside template's, byte-identical
+(sha1 551cb4b6…); the four stale entries still stale. 4d re-index: referencedTemplatesMissing 0. Step 5 program report:
+resolved 1, emailRows 1, templatesMissing 0, 1 caveat. Control: the template marked stale again and the 0.61.0 fetch
+line (no keys file, --limit 1) documented one of the four stale entries instead. Item 6 read, not run. Pass bar met. The
+real sandbox manifest's sha1 is unchanged.
+
+Arm 4 (F-606). The owner's on-screen read of 2026-12-06 is taken as the arm. The hook driven by the tester in the scratch
+folder (catalog 1.0.10) returns the sentence as systemMessage and as additionalContext; in the consumer workspace
+(catalog 1.0.14) it returns no systemMessage, its scaffold-vintage note staying in additionalContext alone. Pass bar met.
+
+Arm 5 (F-607). Copies of the 2026-08-09 backup (1177 template entries, 557 null-dated), the list built from the current
+sandbox manifest (1242 rows). This branch: stale 1, datesBackfilled 554, added 65, unchanged 622. 0.61.0's script (from
+the tag): stale 555. Judged entry by entry: 554 filled, 554 kept their status and last_verified with the doc on disk, the
+narrowest gap 56.8 days; the one stale entry had a stored date. Siblings on another copy: filled and status kept for
+30 days older, 4 days older, no depth recorded, and ISO text; stale for a stub, a doc path not on disk, no doc path, a
+date after last_verified, 2 days older, never verified, and a day-first text date; a filled entry flips stale when a
+later list brings a newer date. Pass bar met.
+
+Noticed (hb-20261206-01), each in the verdict report with its full shape:
+1. The customer-lists ask prices the plan's window, not the answered one: changing 13 months to 12 after the plan left
+   the figures as they were (the plan's loose key leaves the window out, ruled 2026-10-12). Owner ruling.
+2. manifest.mjs mark with --key given four times marked one entry and exited 0. Next builder round, polish.
+

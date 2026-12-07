@@ -183,8 +183,9 @@ let sid = 0;
 const RUN = `${process.pid}-${Date.now().toString(36)}`;
 // The hook reads the installed CLI's version off PATH for its unrecognized-command remedy (bus F-595): an EMPTY
 // PATH keeps every row's text the same on every machine (the hook runs no other program). Windows env keys are
-// case-blind, so every spelling of Path is dropped first.
-const NO_CLI_ENV = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== "path")), PATH: "" };
+// case-blind, so every spelling of Path is dropped first. The home folder is the scratch root (no gs-admin login in
+// it) for the same reason: the hook reads the machine's login for its tenant line (F-596).
+const NO_CLI_ENV = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(path|home|userprofile|gs_base_url)$/i.test(k))), PATH: "", HOME: ROOT, USERPROFILE: ROOT };
 function runHook(cmd, toolName, event, toolResponse) {
   const input = JSON.stringify({ tool_name: toolName, tool_input: { command: cmd }, cwd: WS, session_id: `oracle-${RUN}-${++sid}`, ...(event ? { hook_event_name: event } : {}), ...(toolResponse ? { tool_response: toolResponse } : {}) });
   const res = spawnSync(process.execPath, [HOOK], { input, encoding: "utf8", env: NO_CLI_ENV });

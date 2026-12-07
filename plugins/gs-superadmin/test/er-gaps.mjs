@@ -129,6 +129,19 @@ try {
   check("F-592 held list: the missing templates the manifest still holds as documented, as full keys for mark --keys-file (tm-2 only; tm-1 has no entry and is registered pending), counted apart and inside missingTemplates",
     JSON.stringify(readList("er-gap-templates-stale.json")) === JSON.stringify(["journey-email-templates/tm-2"]) && sum?.missingTemplatesHeld === 1 && sum.missingTemplates === 2,
     [readList("er-gap-templates-stale.json"), sum?.missingTemplatesHeld]);
+  check("F-605 keys list: every missing template as a full manifest key, for the fetch's --keys-file",
+    JSON.stringify(readList("er-gap-templates-keys.json")) === JSON.stringify(["journey-email-templates/tm-1", "journey-email-templates/tm-2"]),
+    readList("er-gap-templates-keys.json"));
+  // The consumers are SKILL lines, so the lock reads them: each template fetch in 4c is bounded by
+  // the list its item is about (5: the missing, 6: the tokenless it just marked stale), or a budget
+  // below the domain's already-stale queue is spent on that queue instead.
+  {
+    const lines = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "skills", "email-report", "SKILL.md"), "utf8").split(/\r?\n/);
+    const reg = lines.findIndex((l) => /manifest\.mjs upsert-batch .*er-gap-templates\.json/.test(l));
+    const fetches = lines.slice(Math.max(reg, 0)).filter((l) => /^\s*node .*describe-batch\.mjs .*jo email template --id/.test(l));
+    check("F-605 email-report step 4c: item 5's fetch takes the missing templates' keys, item 6's the tokenless keys, and there is no third",
+      reg > 0 && fetches.length === 2 && fetches[0].includes("--keys-file .gs-superadmin/tmp/er-gap-templates-keys.json --limit <template-budget>") && fetches[1].includes("--keys-file .gs-superadmin/tmp/er-gap-tokenless.json --limit <remaining-budget>"), fetches);
+  }
   check("tokenless list: joined against the manifest (orphan and id-less entries excluded)",
     JSON.stringify(readList("er-gap-tokenless.json")) === JSON.stringify(["journey-email-templates/t-tokenless"]),
     readList("er-gap-tokenless.json"));
