@@ -5557,8 +5557,8 @@ Pass bar met on all three.
 F-596, the round's blind spots. The rendered prompt is now read (above). How the CLI picks its target, read in the
 installed 1.0.14 (dist/core/config.js, paths.js): the flag, then GS_BASE_URL, then base_url in the one config file; the
 working folder has no part in it, as the Fix note says. The mutation sweep the builder ran before the last guard edits,
-run again at 3859dff on copies, judged by test/guard-fixtures.mjs: baseline exit 0; 13 of the tester's own mutants of
-the login-tenant code, 11 caught by an F-596 arm, and 2 that change nothing unsafe survive: several lines holding only
+run again at 3859dff on copies, judged by test/guard-fixtures.mjs: baseline exit 0; 14 of the tester's own mutants of
+the login-tenant code, 12 caught by an F-596 arm, and 2 that change nothing unsafe survive: several lines holding only
 cd and gs-admin believed (the operating model's "several lines" is stricter than that), and the 4000-character cap
 dropped. The plain-line pattern's worst case over 21 generated 4000-character lines: under 1 ms. guard-fixtures,
 guard-oracle, manifest-ops, er-gaps and plugin-link suites at 3859dff: exit 0. Not measured: macOS, Linux, PowerShell 7.
