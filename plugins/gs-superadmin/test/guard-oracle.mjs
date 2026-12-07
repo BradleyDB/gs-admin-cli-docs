@@ -639,16 +639,17 @@ add("bash matrix: name in a variable × eval payload", "x=eval; $x 'gs-admin jo 
 // substitution inside quotes, a payload they do not locate. The hook's plain-text net is what asks on them.
 {
   const M = "gs-admin jo p save";
-  const ran = { mustExecute: true };
+  // bash 3.2 (Apple's) misreads a heredoc, a case and a comment inside "$(…)" and runs none of these lines.
+  const ran = (line) => ({ mustExecute: true, bash4: /\$\((?:cat <<'E'|case | # )/.test(line) });
   // Text that reads as one open quote to a lexer that misses its escape; two of them balance, and hide what is between.
   for (const [label, w] of [["\\'", "it\\'s"], ["'…'\\''…'", "'Bob'\\''s A'"], ["$'…\\'…'", "$'it\\'s'"], ["\\\"", 'a\\"b'], ["an escaped quote in a ${…:-…}", "${x:-a\\'b}"], ["'\"' in a quoted $(…)", "\"$(echo '\"')\""], ["an apostrophe in a quoted $(cat <<'E')", "\"$(cat <<'E'\nit's \" )\nE\n)\""], ["a quote in a nested \"…\"", '"$(echo "it\'s")"'], ["$$'…\\'", "$$'a\\'"]]) {
-    add(`quoting: ${label}, before`, `echo ${w}; ${M}`, "bash", null, ran);
-    add(`quoting: ${label}, both sides`, `echo ${w}; ${M}; echo ${w}`, "bash", null, ran);
-    add(`quoting: ${label}, in two calls' names`, `gs-admin jo p list --name ${w}; ${M} --name ${w}`, "bash", null, ran);
-    add(`quoting: ${label}, then a plain quote`, `echo ${w}; ${M}; echo 'x'`, "bash", null, ran);
+    add(`quoting: ${label}, before`, `echo ${w}; ${M}`, "bash", null, ran(w));
+    add(`quoting: ${label}, both sides`, `echo ${w}; ${M}; echo ${w}`, "bash", null, ran(w));
+    add(`quoting: ${label}, in two calls' names`, `gs-admin jo p list --name ${w}; ${M} --name ${w}`, "bash", null, ran(w));
+    add(`quoting: ${label}, then a plain quote`, `echo ${w}; ${M}; echo 'x'`, "bash", null, ran(w));
   }
   for (const [label, w] of [["\\ #", "a\\ #b"], ["\\#", "\\#b"], ["$(…)#", "$(echo x)#b"], ["a$(…)#", "a$(echo x)#b"], ["`…`#", "`echo x`#b"], ["$((1))#", "$((1))#b"], ["{#", "{#b"], ["}#", "}#b"], ["a\\⏎#", "a\\\n#b"], ["''#", "''#b"], ["$#", "$#"]]) {
-    add(`comment: ${label} starts none`, `echo ${w}; ${M}`, "bash", null, ran);
+    add(`comment: ${label} starts none`, `echo ${w}; ${M}`, "bash", null, ran(w));
   }
   for (const [label, ch] of [["a no-break space", 0xa0], ["a lone CR", 13], ["a form feed", 12]]) add(`comment: # after ${label} starts none`, `echo a${String.fromCharCode(Number(ch))}#b; ${M}`, "bash");
   for (const [label, line] of [
@@ -656,9 +657,9 @@ add("bash matrix: name in a variable × eval payload", "x=eval; $x 'gs-admin jo 
     ['"$(… "$(…)")"', `echo "$(echo "$(${M})")"`], ['$"$(…)"', `echo $"$(${M})"`], ['[ -n "$(…)" ]', `if [ -n "$(${M})" ]; then :; fi`], ['a=("$(…)")', `a=("$(${M})")`],
     ["as a read's argument", `gs-admin jo p list --name "$(${M})"`], ['"$(case …)"', `echo "$(case x in x) ${M};; esac)"`], ['"$( # … \n …)"', `echo "$( # it's )\n${M})"`],
     ["a heredoc body's $(…)", `cat <<EOF\n$(${M})\nEOF`], ["a heredoc body's `…`", `cat <<EOF\nit's \`${M}\`\nEOF`], ["six deep", 'echo "$('.repeat(6) + M + ')"'.repeat(6)],
-  ]) add(`expansion: ${label}`, line, "bash", null, ran);
-  add("payload: bash -c with \\' inside", `bash -c "echo it\\'s; ${M}; echo it\\'s"`, "bash", null, ran);
-  add('payload: bash -c with "$(…)" inside', `bash -c 'x="$(${M})"'`, "bash", null, ran);
+  ]) add(`expansion: ${label}`, line, "bash", null, ran(line));
+  add("payload: bash -c with \\' inside", `bash -c "echo it\\'s; ${M}; echo it\\'s"`, "bash", null, ran(""));
+  add('payload: bash -c with "$(…)" inside', `bash -c 'x="$(${M})"'`, "bash", null, ran(""));
 
   const ps = { mustExecute: true, on: "powershell" };
   const uq = (n) => String.fromCharCode(n);
