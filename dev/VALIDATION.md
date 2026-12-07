@@ -5683,3 +5683,28 @@ except arm 3's one prompt.
 
 A mechanism born this release gets two rounds (dev-loop): a further silent spelling found here that is not a catalog
 command spelled out, or a sample above, is logged on its own and deferred past 0.62.0 with a trigger; it does not reopen.
+
+Tester round @ hb-20261207-02 (2026-12-07), arm by arm; every line to the hook alone, and to learn whether a shell runs
+one, the CLI's name replaced by a script that records its arguments:
+- Arm 1 PASS: 36 lines (the bus note's samples, the whole of round 1's arm 4 list, round 1's arm 1), 0 silent. The same
+  36 on 0.61.0's hook: 36 silent; that hook does ask on a plain gs-admin jo p save, so the control holds.
+- Arm 2, the whole catalog (95 mutating commands, 182 spellings): the 83 commands of three or more words are never
+  silent. The nine of two words (rp create, rp update, sc create, sc update, runtime create-draft, apply-run, resume-run
+  and clone-asset, tokens migrate), spelled out in full, are silent, and the shells run them, in each of these:
+    x="$(gs-admin --fields id,name sc update --id 1)"
+    x="$(gs-admin --base-url "$(cat u)" sc update --id 1)", also "${U:-https://x}"
+    x="$(gs-admin &>f sc update --id 1)"
+    GS=gs-admin; x="$($GS sc update --id 1)", also GS="gs-admin --json"
+    GS=${GS_BIN:-gs-admin}; out="$($GS --json sc update)"; echo "$out"  (round 1's sample, with another command)
+    set -- sc update --id 1; x="$(gs-admin "$@")"
+    x="$(echo sc update | xargs gs-admin)"
+    PowerShell: $g='gs-admin'; $x = "$(& $g sc update --id 1)"
+  Round 1's hook is silent on them too, but round 1's README listed "a two-word command that does not stand right after
+  gs-admin"; round 2 took that line out and the hook still has the hole. FAIL, F-609 back to OPEN.
+- Arm 3 PASS: the owner read and declined, under "Hook PreToolUse:Bash": "Unrecognized gs-admin command (not in catalog
+  v1.0.14): `gs-admin re r $` ... Caveat: this command line could not be read with certainty, and some or all of the
+  flagged text was found only by a quote-blind re-scan". Also the round's guard-wiring line. Read after the tester's fix
+  below was on disk; the line does not touch it. 0.61.0's hook is silent on that line.
+- Arm 4 PASS: 47 lines. The 17 that ask are 9 that 0.61.0 asks on as well, and 8 new: six that read like the start of a
+  command (grep -n "gs-admin jo" README.md, echo "gs-admin report: 12 rows", echo "gs-admin $v"), and two help calls in
+  quotes (x="$(gs-admin re r --help)"), which ask unquoted on every version.
