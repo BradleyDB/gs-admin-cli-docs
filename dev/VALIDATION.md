@@ -5665,3 +5665,21 @@ Tester round @ hb-20261207-01 (2026-12-07), arm by arm:
   row is not; if the after-event differs, an approved change leaves no record. Where: hooks/hooks.json, the PostToolUse
   matcher. Owner: next builder round. Trigger: F-609's next fix. Check: in a scratch workspace, approve a Monitor echo that
   names a mutating command, then read that workspace's JOURNAL.md.
+
+## F-609, round 2 — the tester's arms (banked 2026-12-07, builder, branch guard-local; verdict @ hb-20261207-02)
+
+Not on GitHub until 0.62.0 is released, as round 1. No tenant and no login for any arm; every line goes to the hook alone
+except arm 3's one prompt.
+
+1. The reopen's samples and the rest of round 1's arm 4 list. Minutes: 5. Pass bar: none is silent.
+2. The reopen's own test, by the tester's hand: lines the oracle holds guarded, changed by a flag, a variable verb, quotes,
+   a default-value name or a redirection, alone and in pairs. Minutes: 10. Pass bar: a line the shells still run with a
+   mutating catalog command is not silent, beyond the README's "parsing boundary" list.
+3. The prompt. Minutes: 2. Issue, and the owner declines: x="$(gs-admin --json re r $(echo run-now) --id 00000000-probe)".
+   Pass bar: an "Unrecognized gs-admin command" prompt with the "could not be read with certainty" caveat. On 0.61.0 it is
+   silent.
+4. No new noise. Minutes: 5. Read-only calls in quotes with variables and pipes, commit messages, markdown and echoes that
+   name gs-admin. Pass bar: silent, except text that reads like a command.
+
+A mechanism born this release gets two rounds (dev-loop): a further silent spelling found here that is not a catalog
+command spelled out, or a sample above, is logged on its own and deferred past 0.62.0 with a trigger; it does not reopen.
