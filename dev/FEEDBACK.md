@@ -3800,7 +3800,7 @@ Expected: the SessionStart hook also returns the sentence as a systemMessage, wh
 Defer: 2026-11-29 (auto, release ceremony) - past 0.61.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Fix: 2026-12-06 (builder, fix/polish-f596-f607) — the session-start hook also returns the catalog-vintage sentence as a systemMessage. Its other notes stay model-only. First light: Bradley, in a fresh terminal session on Claude Code 2.1.333, read it on screen as "SessionStart:startup says: gs-superadmin: the workspace catalog was generated from gs-admin 1.0.10, older than the 1.0.14 this plugin supports". Pick up: a new session (a SessionStart hook).
 
-## F-605 — FIXED
+## F-605 — VERIFIED
 Reported: 2026-11-29 (builder)
 Severity: polish — the template is reached on a later run, never stranded (F-592's defect is gone); the budget goes to the oldest stale entries, which are gaps too
 Source: tester Noticed line hb-20261129-01 item 2 (VALIDATION, tester round @ hb-20261129-01, email-report walk); logged on Bradley's ruling 2026-11-29: a new polish finding, not a reopen of F-592
@@ -3809,6 +3809,7 @@ Repro: a KB whose templates domain holds entries already stale; move one referen
 Expected: item 5's fetch takes a keys file of the templates 4a counted (missing and held), as the dashboard and email-engagement gap-fills do, so item 5's budget reaches them first; check: with --limit 1 the held template is documented
 Defer: 2026-11-29 (auto, release ceremony) - past 0.61.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Fix: 2026-12-06 (builder, fix/polish-f596-f607) — er-gaps.mjs writes er-gap-templates-keys.json, the missing and held templates, and step 4c item 5's fetch takes it as its keys file. Sibling, found in review: item 6's fetch had the same fault and takes er-gap-tokenless.json. Item 3 (programs) is left as it was: the entries it reaches first are stale programs, which the report needs too. First light, live on a scratch copy of the sandbox KB: --limit 1 with four templates already stale documented the held one. Pick up: /reload-plugins.
+Verified: 2026-12-06 (tester, fix/polish-f596-f607 @ hb-20261206-01) — Arm 3, with the email-report walk, on a scratch copy of the sandbox KB: with four templates already stale, item 5's fetch with --limit 1 documented the moved-aside template, byte-identical, and the four stayed stale. Control: the 0.61.0 line documented one of the four instead. Item 6 read, not run. VALIDATION, tester round @ hb-20261206-01.
 
 ## F-604 — VERIFIED
 Reported: 2026-11-29 (builder)
