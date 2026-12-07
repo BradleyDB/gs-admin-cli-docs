@@ -3781,7 +3781,7 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-607 — FIXED
+## F-607 — VERIFIED
 Reported: 2026-11-29 (tester)
 Severity: polish — nothing wrong ships: the stale marks only re-queue docs that then re-describe correctly; the cost is documentation budget (about 25 minutes of template describes on this run)
 Source: setup re-run on a sandbox workspace at plugin 0.61.0, CLI 1.0.14 (first run since CLI 1.0.10), Phase 4 re-index of journey-email-templates; logged on Bradley's ruling 2026-11-29: polish
@@ -3789,6 +3789,7 @@ What: upsert-batch flips stale every entry whose stored modified_date is null as
 Repro: a workspace whose journey-email-templates entries were registered with --partial from an id-only work list (no date), then documented in full; re-index the domain from a full jo email templates capture on CLI 1.0.11 or later (upsert-batch with --list-command 'gs-admin --json jo email templates' and no date flag, so the recorded modifiedDate is reused); the summary reports stale equal to the null-dated count and baselined 0
 Expected: proposed refinement; the builder decides, and WONTFIX is a fair answer if the rule stays as stated: a null-stored entry that holds a full doc whose last_verified is later than the incoming date is baselined (date filled, status kept) and counted on its own summary key; a null-stored entry with no doc, or whose incoming date is later than its last_verified, still flips stale. Check: re-run the repro; stale counts only the entries whose incoming date postdates last_verified
 Fix: 2026-12-06 (builder, fix/polish-f596-f607) — upsert-batch fills a null stored date and keeps the status when the entry's doc is full (or records no depth), is on disk, and was verified more than three days after the incoming date; it counts these as datesBackfilled. The three days are the builder's margin, for dates that carry no time zone. Any other null-stored entry still flips stale. First light, offline: a copy of the 2026-08-09 sandbox manifest re-indexed with the dates now stored: 0.61.0 marks 555 stale, the fix marks 1 and backfills 554, every one of those docs at least 56 days newer than its date. Not done: skills/refresh/SKILL.md does not name datesBackfilled in its relay; builder, at the next round that touches it. Pick up: /reload-plugins.
+Verified: 2026-12-06 (tester, fix/polish-f596-f607 @ hb-20261206-01) — Arm 5, on copies of the 2026-08-09 manifest: stale 1 and datesBackfilled 554 here, stale 555 on 0.61.0. All 554 kept their status, each doc at least 56 days newer than its date. Seven sibling cases the rule must refuse all went stale. VALIDATION, tester round @ hb-20261206-01.
 
 ## F-606 — VERIFIED
 Reported: 2026-11-29 (builder)
