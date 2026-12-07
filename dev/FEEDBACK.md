@@ -181,6 +181,39 @@ Noticed (hb-20261024-01): 2026-10-24 (tester) — (1) arm D's bar reads "a line 
 Noticed (hb-20261021-02): 2026-10-21 (tester) — (1) VALIDATION § R16's banked F-576 line and the kickoff carry `PROCESSING,PAUSED`, but PAUSED is not a status the writer accepts (`must be one of PROCESSING, PAUSE, NEW, STOP`), so the line as banked exits 1 even on the fixed tree → builder, correct the banked value at the next round touching R16; (2) the fast path saved a dashboard that selects 0 programs on the sandbox with no word of it (the closing ask priced "about 40 calls and about 5 minutes"; the pull summary's `pull.programs` 0 and the pages empty) → owner ruling: polish finding or WONTFIX, at the next round touching the fast path or the closing step; (3) R1 case (a)'s bar reads the last line's measured part, which is 0 whenever the tail is all unseen families (it was here: 0 s for 0 s), so case (a) checks the split's honesty, not the live pace → builder, reword the bar if case (a) is re-run. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #71 @ hb-20261021-02.
 Noticed (hb-20261021-01): 2026-10-21 (tester) — (1) VALIDATION § R16 R1's BROKEN list names "status.progress null while the run holds the lock", the designed state through the plan's reads (step P: null until the first fact call) → builder, reword the bar in the next round touching R16; (2) F-581's whoami re-read and retry never ran live (no call died on the login wording in R3; both pulls small, re-documentation 0) → builder, bank a re-run of R3 with both pulls re-documenting, at the next round touching engagement.mjs's auth path or the pull lock per knowledge base; (3) the refusal sample is unreachable on the sandbox (0 entry refusals in the last 30 days) → builder, bank it for a tenant with recent refusals; (4) the accounts add-on's price moved from 3 calls / 21 s (A's first plan) to 14 calls / 94.70 s (A's second), unexplained, and change --dry-run quotes it → builder, explain or log at the next round touching F-575's pricing. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #71 @ hb-20261021-01.
 
+<!-- builder 2026-12-07 (0.62.0 RELEASED — post-release housekeeping):
+     Payload: a security fix, the guard's plain-text net (F-609), and the polish round (PR #81): the prompt names the
+       login's tenant (F-596), the catalog sentence on screen (F-606), dates backfilled without a re-queue (F-607),
+       email-report's template budget (F-605), the dashboard's equal estimates (F-604). Staged versions: 0.62.0.
+     Gate 1 (bus): terminal; step 0 auto-deferred F-608 (polish), and F-610 was deferred by the tester on the two-round
+       rule, both past 0.62.0; open PRs to dev: none.
+     Gate 2 (review): release-gate code review, low, one cold finder over the polish payload: no finding. Security review
+       over the same: one LOW, fixed with F-609. F-609 itself: four cold reviews while it was built, two verdict rounds, its
+       last change (the tester's) read by the builder.
+     Held off GitHub until the release on Bradley's ruling, so F-609 reached dev by a direct push, with no PR of its own.
+     Cut: release/[v]0.62.0 from dev @ 81bf91e, recut from fffc0a6 after the macOS leg (test-only: six oracle rows need
+       bash 4), ONE commit beyond (the strip, 709bf88); claude plugin validate PASS on the first cut; battery 56/56 full
+       (33m54s) and 55/55 stripped (32m50s), both on 81bf91e, not run again on fffc0a6.
+     CI on the release PR #82 (709bf88), QUOTED per job after completion:
+         validate-plugin 47926110344: changes pass / manifests pass / validate (ubuntu-latest) pass /
+           validate (windows-latest) pass / validate (macos-latest) pass
+         docs-drift 47926110232: drift (full) pass
+         pr-target-guard 47926136248: guard pass
+     Merged by Bradley (main @ e054658, 2026-12-07T22:10:17Z); tag [v]0.62.0 pushed by hand at origin/main; release branch
+       deleted local and remote; checkout on dev.
+     Housekeeping: F-596, F-604..F-607 and F-609 moved VERBATIM to the archive with 3 header Walk lines (live 8 -> 2,
+       archive 154 -> 160, sum 162; 77 lines removed equal the 77 added; block sha256
+       0c51a98333c5f4210441cba0a5c54b75d8bef2fb60c8e4d56b7e249fbb7c4b61); entry hint updated; Under test + canary -> dev ·
+       hb-20261207-03, closed by a builder walk line. Next free number F-611. Released: 0.62.0; dev stages nothing.
+     Now live from main: nothing (no workflow or Dependabot change).
+     GitHub Release: https://github.com/BradleyDB/gs-admin-cli-docs/releases/tag/v0.62.0 (Latest; notes = the 0.62.0
+       CHANGELOG entry behind .github/release-intro.md).
+     Consumer refresh: claude plugin marketplace update gs-admin-cli-docs; claude plugin update
+       gs-superadmin@gs-admin-cli-docs.
+     Carried forward: F-608 and F-610, back at the next ceremony or sooner; Noticed (hb-20261206-01) item 1, the owner's
+       ruling; Noticed (hb-20261207-01), whether a command approved through Monitor is journaled; refresh/SKILL.md does not
+       name datesBackfilled (builder, at the next round that touches it). -->
+
 <!-- builder 2026-11-29 (0.61.0 RELEASED — post-release housekeeping):
      Payload: CLI 1.0.14 support and pin (PRs #76, #77), Data Designs as a documented KB domain with "Read by" from
        Gainsight's dependency check (PR #78), and the next-release blockers and polish (PR #79): the workspace
