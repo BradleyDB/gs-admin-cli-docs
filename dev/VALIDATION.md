@@ -5535,3 +5535,69 @@ Banked for the tester round:
    stale 1 on this branch, against stale 555 on 0.61.0's script. A count that moved with the KB is judged by the rule:
    every backfilled entry kept its status and its doc is more than three days newer than its date.
 
+### Tester round @ hb-20261206-01 (2026-12-06, re-verification; checkpoint, written as the arms land)
+
+Provenance: gs-admin-cli-docs on fix/polish-f596-f607 at 3859dff, clean; the dev-canary skill's description reads
+hb-20261206-01, equal to the bus's Under test line; the plugin loaded by --plugin-dir from the working tree (terminal
+launch from the consumer workspace, a fresh session). Installed CLI @gainsight/gs-admin-cli/1.0.14; login: sandbox.
+
+Arm 1 (F-596, the rendered prompt; the round's guard-wiring line). Three commands through the Bash tool from the
+consumer workspace, each declined by the owner, who pasted what rendered. The opening is the same on all three: "Hook
+PreToolUse:Bash requires confirmation for this command: Mutating Gainsight command: gs-admin rules-engine rules run-now.
+This workspace is read-only by default."
+a. `gs-admin re r run-now --id 00000000-probe`: "The gs-admin login targets sandbox (<sandbox url>), recorded as a
+   sandbox — confirm `gs-admin whoami` matches before approving. [plugin:gs-superadmin]". No PRODUCTION.
+b. `cd <another folder> && ` the same command: the same sentence, no PRODUCTION.
+c. the same command with `--base-url https://example.gainsightcloud.com`: "Workspace manifests claim multiple tenants
+   (prod (<prod url>); sandbox (<sandbox url>)) — confirm `gs-admin whoami` targets the intended one before approving.
+   ⚠ At least one of these tenants is PRODUCTION (recorded at setup) — verify the target before approving.
+   [plugin:gs-superadmin]".
+Pass bar met on all three.
+
+F-596, the round's blind spots. The rendered prompt is now read (above). How the CLI picks its target, read in the
+installed 1.0.14 (dist/core/config.js, paths.js): the flag, then GS_BASE_URL, then base_url in the one config file; the
+working folder has no part in it, as the Fix note says. The mutation sweep the builder ran before the last guard edits,
+run again at 3859dff on copies, judged by test/guard-fixtures.mjs: baseline exit 0; 13 of the tester's own mutants of
+the login-tenant code, 11 caught by an F-596 arm, and 2 that change nothing unsafe survive: several lines holding only
+cd and gs-admin believed (the operating model's "several lines" is stricter than that), and the 4000-character cap
+dropped. The plain-line pattern's worst case over 21 generated 4000-character lines: under 1 ms. guard-fixtures,
+guard-oracle, manifest-ops, er-gaps and plugin-link suites at 3859dff: exit 0. Not measured: macOS, Linux, PowerShell 7.
+
+Arm 2 (F-604). Sandbox, scratch drafts on one active program, stepped with next to the customer-lists question. Draft 1
+(13 months, the plan's full estimate 297.65 s): "Adding the lists makes the first pull about 6 minutes instead of about 5
+minutes on a tenant this size." Draft 2 (11 months, set before the plan was priced, 285.33 s): "Adding the lists adds
+little time to the first pull on a tenant this size: it takes about 5 minutes either way." The question's own function
+over 10181 generated estimates, lists on and off: 0 with one figure on both sides of "instead of", 4668 "either way",
+5513 "instead of". Pass bar met, both branches live. Both drafts and their two run directories removed; dashboard list
+reads 0.
+
+Arm 3 (F-605, with the email-report walk; the tester invoked the skill). Sandbox; a scratch workspace in the session
+scratchpad holding a copy of the sandbox manifest, journey and journey-email-templates. Set-up: four template entries
+marked stale (manifest positions 1 to 4) and the doc of one referenced template (position 991, entry documented, sha1
+551cb4b6…) moved aside. Step 1 whoami; step 2 the paginate sweep, 6 pages, reconciled 1086 of 1086; step 3 the index,
+referencedTemplatesMissing 1; step 4a er-gaps.mjs sandbox/_manifest.json 14: missingTemplates 1, missingTemplatesHeld 1,
+stalePrograms 1075, tokenlessTemplates 526, total 1602; er-gap-templates-keys.json holds the one key. 4b to 4c items 1 to
+4 not run, as banked. Item 5's three lines: upsert-batch matchedExisting 1; mark marked 1; the fetch with the keys file
+and --limit 1: selected 1, documented 1, failed 0, moreRemaining false, the doc the moved-aside template's, byte-identical
+(sha1 551cb4b6…); the four stale entries still stale. 4d re-index: referencedTemplatesMissing 0. Step 5 program report:
+resolved 1, emailRows 1, templatesMissing 0, 1 caveat. Control: the template marked stale again and the 0.61.0 fetch
+line (no keys file, --limit 1) documented one of the four stale entries instead. Item 6 read, not run. Pass bar met. The
+real sandbox manifest's sha1 is unchanged.
+
+Arm 4 (F-606). The owner's on-screen read of 2026-12-06 is taken as the arm. The hook driven by the tester in the scratch
+folder (catalog 1.0.10) returns the sentence as systemMessage and as additionalContext; in the consumer workspace
+(catalog 1.0.14) it returns no systemMessage, its scaffold-vintage note staying in additionalContext alone. Pass bar met.
+
+Arm 5 (F-607). Copies of the 2026-08-09 backup (1177 template entries, 557 null-dated), the list built from the current
+sandbox manifest (1242 rows). This branch: stale 1, datesBackfilled 554, added 65, unchanged 622. 0.61.0's script (from
+the tag): stale 555. Judged entry by entry: 554 filled, 554 kept their status and last_verified with the doc on disk, the
+narrowest gap 56.8 days; the one stale entry had a stored date. Siblings on another copy: filled and status kept for
+30 days older, 4 days older, no depth recorded, and ISO text; stale for a stub, a doc path not on disk, no doc path, a
+date after last_verified, 2 days older, never verified, and a day-first text date; a filled entry flips stale when a
+later list brings a newer date. Pass bar met.
+
+Noticed (hb-20261206-01), each in the verdict report with its full shape:
+1. The customer-lists ask prices the plan's window, not the answered one: changing 13 months to 12 after the plan left
+   the figures as they were (the plan's loose key leaves the window out, ruled 2026-10-12). Owner ruling.
+2. manifest.mjs mark with --key given four times marked one entry and exited 0. Next builder round, polish.
+
