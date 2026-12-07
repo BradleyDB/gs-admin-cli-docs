@@ -3790,7 +3790,7 @@ Repro: a workspace whose journey-email-templates entries were registered with --
 Expected: proposed refinement; the builder decides, and WONTFIX is a fair answer if the rule stays as stated: a null-stored entry that holds a full doc whose last_verified is later than the incoming date is baselined (date filled, status kept) and counted on its own summary key; a null-stored entry with no doc, or whose incoming date is later than its last_verified, still flips stale. Check: re-run the repro; stale counts only the entries whose incoming date postdates last_verified
 Fix: 2026-12-06 (builder, fix/polish-f596-f607) — upsert-batch fills a null stored date and keeps the status when the entry's doc is full (or records no depth), is on disk, and was verified more than three days after the incoming date; it counts these as datesBackfilled. The three days are the builder's margin, for dates that carry no time zone. Any other null-stored entry still flips stale. First light, offline: a copy of the 2026-08-09 sandbox manifest re-indexed with the dates now stored: 0.61.0 marks 555 stale, the fix marks 1 and backfills 554, every one of those docs at least 56 days newer than its date. Not done: skills/refresh/SKILL.md does not name datesBackfilled in its relay; builder, at the next round that touches it. Pick up: /reload-plugins.
 
-## F-606 — FIXED
+## F-606 — VERIFIED
 Reported: 2026-11-29 (builder)
 Severity: polish — the line is right and the session is told to relay it (operating model, Drift guard); what is missing is the owner seeing it whatever the session does
 Source: tester Noticed line hb-20261129-01 item 1 (VALIDATION, tester round @ hb-20261129-01, arm 1); logged on Bradley's ruling 2026-11-29: polish, show it on screen
@@ -3799,6 +3799,7 @@ Repro: terminal launch from a workspace whose .gs-superadmin/catalog.json is old
 Expected: the SessionStart hook also returns the sentence as a systemMessage, which Claude Code shows the user; measured live in a fresh terminal session (whether a SessionStart systemMessage renders is itself the first measurement)
 Defer: 2026-11-29 (auto, release ceremony) - past 0.61.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Fix: 2026-12-06 (builder, fix/polish-f596-f607) — the session-start hook also returns the catalog-vintage sentence as a systemMessage. Its other notes stay model-only. First light: Bradley, in a fresh terminal session on Claude Code 2.1.333, read it on screen as "SessionStart:startup says: gs-superadmin: the workspace catalog was generated from gs-admin 1.0.10, older than the 1.0.14 this plugin supports". Pick up: a new session (a SessionStart hook).
+Verified: 2026-12-06 (tester, fix/polish-f596-f607 @ hb-20261206-01) — Arm 4: the owner's on-screen read of 2026-12-06 taken as the arm. The hook driven by the tester returns the sentence as systemMessage on a 1.0.10 catalog and no systemMessage on a 1.0.14 one. VALIDATION, tester round @ hb-20261206-01.
 
 ## F-605 — VERIFIED
 Reported: 2026-11-29 (builder)
