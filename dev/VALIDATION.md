@@ -5601,3 +5601,7 @@ Noticed (hb-20261206-01), each in the verdict report with its full shape:
    the figures as they were (the plan's loose key leaves the window out, ruled 2026-10-12). Owner ruling.
 2. manifest.mjs mark with --key given four times marked one entry and exited 0. Next builder round, polish.
 
+Section status (release prep 0.62.0, 2026-12-07, builder): CLEARED — F-596, F-604, F-605, F-606 and F-607 VERIFIED @
+hb-20261206-01 (arms 1 to 5 and the email-report walk), PR #81 merged at 9b4706a. Noticed (2) is F-608, polish; (1)
+awaits the owner's ruling.
+

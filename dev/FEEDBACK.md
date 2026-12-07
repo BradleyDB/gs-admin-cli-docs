@@ -16,7 +16,7 @@ Version: plugins/gs-superadmin/.claude-plugin/plugin.json
 Canary: plugins/gs-superadmin/skills/dev-canary/SKILL.md description
 Dev-only: dev plugins/gs-superadmin/skills/dev-canary
 Checks: battery review ci walk
-Pointer: 2026-12-06 · fix/polish-f596-f607 · PR #81 · hb-20261206-01 · next free F-608
+Pointer: none — close-out 2026-12-07 (builder): fix/polish-f596-f607 merged (PR #81) at 9b4706af4a22; next free F-609; F-596, F-604, F-605, F-606 and F-607 VERIFIED (hb-20261206-01); F-608 logged polish from the round's Noticed line (item 2), item 1 awaits the owner's ruling; CI on 3ada702: drift (full) pass, validate (ubuntu-latest) pass, changes pass, manifests pass; branch deleted on merge
 Hooks: dev/hooks/pre-push is the tracked source of this clone's .git/hooks/pre-push (install: cp dev/hooks/pre-push .git/hooks/pre-push — LF, executable); it blocks main, runs the two doc gates (check-doc-drift, check-stale-facts) on dev's pushed tip, and runs check-instance-data on EVERY ref (F-423) — each gate over the TREES BEING PUSHED, checked out one by one into a temporary worktree, never over the checkout the hook runs in; WHICH commits are gated is read from the receiving remote itself (git ls-remote --heads --tags), never from tracking refs, and the hook refuses when it cannot establish the set, naming the recovery (F-584). Beside each tree the push's other text is gated too (F-588): every gated commit's message (every check) and its author and committer identities (the private patterns alone), a pushed annotated tag's message and tagger line, and every pushed ref's NAME — gated first, before the hook prints it, refused unprinted. The checker is staged once per push in a temporary folder of its own OUTSIDE every worktree and pointed at each tree with --root, so the pushed tree cannot pre-plant it (F-589). A worktree shares the hooks and the checker reads the main checkout's private-pattern config from there; the hook inherits PRIVATE_INSTANCE_PATTERNS from the shell (from Git Bash, set MSYS2_ENV_CONV_EXCL=PRIVATE_INSTANCE_PATTERNS beside it — AGENTS.md § Data hygiene). After editing dev/hooks/pre-push, re-copy it into .git/hooks (cmp the two).
 Release checklist: dev/RELEASE-CHECKLIST.md (repo-specific gates + the fill-in close-out note; the /dev-loop skill Step 4 remains the procedure of record)
 Walk hint (DS-44, 2026-09-07; procedure fixed by F-415, 2026-09-08): no CI suite executes
@@ -164,7 +164,7 @@ rule also reads the archive.
 
 Under test: fix/polish-f596-f607 · hb-20261206-01 · 2026-12-06
 Blind spots (hb-20261206-01): the rendered approval prompt (F-596) is unread, only the hook's decision text; the login line was run on Windows (Git Bash, Windows PowerShell 5.1), not on macOS, Linux or PowerShell 7; email-report's changed step ran by its lines on a scratch copy, the skill itself is not walked; the mutation sweep (guard and manifest, predictions first) ran before the round's last guard edits
-Checks (hb-20261206-01): battery pass (56/56 on 00f9d92) · review pass (7 fixed, requested medium, ran as two cold finders) · ci owed · walk pass
+Checks (hb-20261206-01): battery pass (56/56 on 00f9d92) · review pass (7 fixed, requested medium, ran as two cold finders) · ci pass · walk pass
 Walk (hb-20261206-01): 2026-12-06 (tester) — email-report (tester-invoked): program mode on a scratch copy of the sandbox KB, steps 1 to 4a (missingTemplatesHeld 1), 4c item 5's three lines with --limit 1, 4d, step 5; 4b and 4c items 1 to 4 not run, as banked; item 6 read, not run. VALIDATION, tester round @ hb-20261206-01
 Noticed (hb-20261206-01): 2026-12-06 (tester) — (1) the dashboard interview's customer-lists ask prices the plan's reporting window, not the one answered: 13 months changed to 12 after the plan left both figures as they were (the plan's loose key, ruled 2026-10-12) → owner ruling: polish finding or WONTFIX, at the next round touching the interview's asks; (2) manifest.mjs mark with --key given more than once marks the first and exits 0, the rest dropped unsaid → next builder round, F-NNN polish. Full shape in the PR's verdict comment
 Blind spots (hb-20261016-02): 2026-10-16 (tester) — F-546's killed writer was never caught live inside a mark (two kills, a 2 ms poll, both after the release): the dead-pid lock was laid by hand in a killed mark's shape, so the kill-to-lock path itself is the suite's; the writers' SIGINT/SIGTERM release does not exist on Windows and was not exercised; the held-handle and kill arms ran on this Windows host alone; the four-process contention driver was not re-run. F-541 and F-542 are judged by the stand-in suite alone, F-542's base-directory variant by construction; no live refresh restarted, so the skill's restarted relay is read, not walked. F-552's display-change half is suite-only. F-553/F-554/F-555 by reading; of F-555's Judge only the dashboard and page suites were run. R4 and the walk ran through the session's own shell tools, not a human paste into a terminal; cmd was not run. setup's changed sentence is unwalkable at CLI 1.0.12. The guard ask's rendering is Bradley's report; prompts are invisible to the session.
@@ -3782,6 +3782,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Consumer refresh: nothing to refresh — plugin bytes identical to 0.37.0.
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
+
+## F-608 — OPEN
+Reported: 2026-12-07 (builder)
+Severity: polish — no shipped skill line passes two keys; a caller who does is told it worked
+Source: tester Noticed line hb-20261206-01 item 2 (PR #81's verdict comment)
+What: manifest.mjs mark with --key given more than once marks one entry, drops the rest without saying so, and exits 0
+Repro: in a scratch workspace with two documented entries A and B: manifest.mjs mark --manifest <m> --key A --key B --status stale; read both entries' status and the exit code
+Expected: a repeated --key is refused with a non-zero exit, or every key is marked; check the other verbs that take --key (remove) for the same fault
 
 ## F-607 — VERIFIED
 Reported: 2026-11-29 (tester)
