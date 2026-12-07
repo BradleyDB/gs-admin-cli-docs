@@ -458,6 +458,57 @@ writeFileSync(leakFile, JSON.stringify({ data: [
 r = run("upsert-batch", ["--manifest", M, "--file", leakFile, "--domain", "leakdom", "--id-field", "id"]);
 check("adopt: baseline never leaks — stored-null under a recorded field flips stale", r.code === 0 && r.json?.baselined === 0 && r.json?.stale === 1 && dj().inventory["leakdom/l-2"].status === "stale", r);
 
+// F-607: the exception — a stored-null entry holding a FULL doc written after
+// the incoming date keeps its status and takes the date (datesBackfilled). Every
+// row below starts null-dated under the recorded field; one column differs each.
+{
+  const MD = "2026-06-16T00:00:00Z";
+  const after = "2026-07-12T08:00:00.000Z", before = "2026-06-01T08:00:00.000Z";
+  const docFile = join(ROOT, "f607-doc.md");
+  writeFileSync(docFile, "# doc\n");
+  const doc = { status: "documented", depth: "full", doc_path: docFile, last_verified: after };
+  // id → [the entry as stored, the incoming date, the status afterwards, kept?]
+  const rows = {
+    "full-newer": [doc, MD, "documented", true],
+    "legacy-depthless": [{ ...doc, depth: undefined }, MD, "documented", true],
+    "failed-kept": [{ ...doc, status: "failed" }, MD, "failed", true],
+    "epoch-number": [doc, Date.parse(MD), "documented", true],
+    "epoch-text": [doc, String(Date.parse(MD)), "documented", true],
+    "zoneless-clear": [doc, "2026-07-01 00:00:00", "documented", true],
+    "past-margin": [doc, "2026-07-09T07:59:59Z", "documented", true],
+    "at-margin": [doc, "2026-07-09T08:00:00Z", "stale", false], // exactly three days before the doc
+    "doc-older": [{ ...doc, last_verified: before }, MD, "stale", false],
+    "day-first": [doc, "05-08-2026", "stale", false], // 5 August to a tenant, 8 May to Date.parse
+    "doc-gone": [{ ...doc, doc_path: join(ROOT, "f607-gone.md") }, MD, "stale", false],
+    "stub": [{ ...doc, depth: "metadata" }, MD, "stale", false],
+    "no-doc-path": [{ ...doc, doc_path: undefined }, MD, "stale", false],
+    "never-verified": [{ ...doc, last_verified: undefined }, MD, "stale", false],
+    "pending": [{ status: "pending" }, MD, "stale", false],
+    "unreadable-date": [doc, "last Tuesday", "stale", false],
+  };
+  const f607 = join(ROOT, "f607.json");
+  const write = (pick) => writeFileSync(f607, JSON.stringify({ data: Object.keys(rows).map((id) => ({ id, name: `N ${id}`, modifiedDate: pick(id) })) }));
+  write(() => null);
+  run("upsert-batch", ["--manifest", M, "--file", f607, "--domain", "f607", "--id-field", "id", "--date-field", "modifiedDate"]);
+  const seeded = dj();
+  for (const [id, [e]] of Object.entries(rows)) Object.assign(seeded.inventory[`f607/${id}`], e);
+  writeFileSync(M, JSON.stringify(seeded, null, 2) + "\n");
+  write((id) => rows[id][1]);
+  r = run("upsert-batch", ["--manifest", M, "--file", f607, "--domain", "f607", "--id-field", "id", "--name-field", "name"]);
+  const kept = Object.values(rows).filter((x) => x[3]).length;
+  check(`f607: ${kept} full docs newer than the list's date keep their status (datesBackfilled), the other ${Object.keys(rows).length - kept} flip stale, nothing baselined`,
+    r.code === 0 && r.json?.datesBackfilled === kept && r.json?.stale === Object.keys(rows).length - kept && r.json?.baselined === 0 && r.json?.unchanged === 0, r);
+  for (const [id, [, date, status]] of Object.entries(rows)) {
+    const e = dj().inventory[`f607/${id}`];
+    check(`f607 ${id}: status ${status}, the date stored`, e.status === status && e.modified_date === date && e.name === `N ${id}`, e);
+  }
+  // The date is stored, so ordinary comparison owns the entry from here on.
+  rows["full-newer"][1] = "2026-06-17T00:00:00Z"; // still before the doc
+  write((id) => rows[id][1]);
+  r = run("upsert-batch", ["--manifest", M, "--file", f607, "--domain", "f607", "--id-field", "id"]);
+  check("f607: once dated, a later change flips stale as usual, the doc's own date notwithstanding", r.code === 0 && r.json?.stale === 1 && r.json?.datesBackfilled === 0 && dj().inventory["f607/full-newer"].status === "stale", r);
+}
+
 // bare-timestamp legacy stamp: --date-field adopts, no guard, stamp upgraded
 run("upsert-batch", ["--manifest", M, "--file", adoptFile, "--domain", "barelegacy", "--id-field", "id", "--name-field", "name"]);
 const bareM = dj();

@@ -94,7 +94,7 @@
 import { readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, appendFileSync, statSync, realpathSync } from "node:fs";
 import { join, dirname, isAbsolute, delimiter as pathDelimiter } from "node:path";
 import { fileURLToPath } from "node:url";
-import { tmpdir, userInfo } from "node:os";
+import { tmpdir, userInfo, homedir } from "node:os";
 
 // Typed against the T-5 header above (GP-B5 DS-42): every field read below is
 // checked against HookPayload by the repo's tsc gate. Comment-only — the code
@@ -1989,6 +1989,62 @@ if (varSubs.length) {
   }
 }
 
+// ── Which tenant the line's gs-admin calls reach (F-596, Bradley's ruling
+// 2026-12-06) ──
+// The CLI's target is one machine-wide setting — the --base-url flag, else
+// GS_BASE_URL, else base_url in ~/.gs-admin/config.json (CLI 1.0.14,
+// dist/core/config.js loadConfig) — and the folder a command runs in has no
+// part in it. So the prompt names the login's tenant, not a folder's. Only the
+// base_url field is read, with the CLI's own plain JSON.parse (a file the CLI
+// cannot read gives null here too); nothing is executed.
+//
+// Naming one tenant can DROP the production warning, so the login is believed
+// only on a line that matches PLAIN_LINE WHOLE: gs-admin calls with plain or
+// simply quoted arguments, a cd before them, a file redirect or a named filter
+// after them, joined by && or ; on one line — and that mentions neither the base
+// URL nor the CLI's config folder. Everything else (an env prefix, a sourced
+// file, sudo, ssh, npx, another path to gs-admin, a variable, a second line, % & | < > inside quotes, which a .cmd launcher would act on) returns null
+// and the prompt keeps the workspace-wide wording: a warning too many.
+//
+// This reads the raw text ON PURPOSE and not the tokenizer's record (the
+// second-scanner class, AGENTS.md): that record is built to FIND gs-admin calls,
+// and the question here is whether the line runs anything ELSE. A pattern that
+// admits only text from which no shell runs anything but cd, gs-admin and the
+// filters answers it; what it fails to admit costs a warning, never loses one.
+// Widen it with care. Residual, stated: what the user's own SHELL SETUP does is
+// invisible to this process (a profile exporting GS_BASE_URL, a function or shim
+// standing in for cd or gs-admin); the prompt still says to confirm with whoami.
+const PLAIN_LINE = (() => {
+  const single = String.raw`'[\w ./:,=+@{}()[\]"\\-]*'`;
+  const double = String.raw`"(?:[\w ./:,=+@{}()[\]'-]|\\(?=\w))*"`;
+  const arg = String.raw`(?:[\w./:,=+-]+|(?:[\w./:,+-]+=)?(?:${single}|${double}))`;
+  const cd = String.raw`(?:cd|pushd|Set-Location) +(?:[\w./:\\-]+|${single}|${double})`;
+  const call = String.raw`gs-admin(?:\.cmd|\.ps1|\.exe)?(?: +${arg})*(?: +>>? *[\w./-]+)?(?: +2>&1)?`;
+  const filter = String.raw` *\| *(?:head|tail|wc|jq|grep|ConvertFrom-Json|Select-Object)(?: +${arg})*`;
+  const step = `(?:${cd}|${call}(?:${filter})*)`;
+  return new RegExp(`^${step}(?: *(?:&&|;) *${step})*$`);
+})();
+const hostOf = (url) => {
+  try {
+    return new URL(url).host || null; // URL lowercases the host
+  } catch {
+    return null;
+  }
+};
+/** @returns {string | null} the host the line's gs-admin calls will reach, or null when that cannot be told */
+function loginHost() {
+  const line = command.trim();
+  if (line.length > 4000 || !PLAIN_LINE.test(line)) return null;
+  // Read with quotes and backslashes gone: Windows PowerShell 5.1 hands
+  // '--ba""se-url=…' to the CLI as --base-url=…, and bash reads .gs\-admin as .gs-admin.
+  if (/base[-_]?url|\.gs-admin\b/i.test(line.replace(/["'\\]/g, ""))) return null;
+  try {
+    return hostOf(process.env.GS_BASE_URL || JSON.parse(readFileSync(join(homedir(), ".gs-admin", "config.json"), "utf8")).base_url);
+  } catch {
+    return null;
+  }
+}
+
 if (hits.length || overrideHits.length || unknowns.length || varAskPart || lintAskPart) {
   // F-284: cmdKey, not raw .path — a shortPath-only workspace entry must still
   // name the command in the headline (it already did in the journal via cmdKey).
@@ -2011,6 +2067,7 @@ if (hits.length || overrideHits.length || unknowns.length || varAskPart || lintA
         tenants.push({
           slug: clean(m.slug ?? e.name),
           url: clean(m.baseUrl ?? "unknown URL"),
+          host: hostOf(m.baseUrl),
           env: m.environment === "production" || m.environment === "sandbox" ? m.environment : null,
         });
       } catch { /* unreadable manifest — skip */ }
@@ -2055,6 +2112,22 @@ if (hits.length || overrideHits.length || unknowns.length || varAskPart || lintA
       tenantNote = `Workspace manifests claim tenant ${labels[0]} — confirm \`gs-admin whoami\` matches before approving.${prodWarn}`;
     } else if (labels.length > 1) {
       tenantNote = `Workspace manifests claim multiple tenants (${labels.join("; ")}${moreTenants}) — confirm \`gs-admin whoami\` targets the intended one before approving.${prodWarn}`;
+    }
+    // The login's tenant, when the line lets it be read (loginHost, above).
+    // Recorded environments only: the production warning goes away when the
+    // login's tenant is RECORDED as a sandbox and for no other reason, so a
+    // manifest with no environment keeps the wording above, and of two
+    // manifests claiming one host the production one is believed.
+    const login = loginHost();
+    const atLogin = login === null ? [] : tenants.filter((t) => t.host === login);
+    if (atLogin.length && atLogin.every((t) => t.env !== null)) {
+      const prod = atLogin.find((t) => t.env === "production");
+      const t = prod ?? atLogin[0];
+      tenantNote =
+        `The gs-admin login targets ${t.slug} (${t.url})${prod ? "" : ", recorded as a sandbox"} — confirm \`gs-admin whoami\` matches before approving.` +
+        (prod ? " ⚠ This tenant is PRODUCTION (recorded at setup) — verify the target before approving." : "");
+    } else if (login !== null && !atLogin.length) {
+      tenantNote = `The gs-admin login targets ${clean(login)}, which no manifest in this workspace records — ⚠ it may be PRODUCTION. ${tenantNote}`;
     }
   } catch { /* keep generic note */ }
 

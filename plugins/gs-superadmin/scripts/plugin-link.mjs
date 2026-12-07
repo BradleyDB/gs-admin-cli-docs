@@ -50,7 +50,8 @@
 //
 // Failure direction (tenet 2): hook mode exits 0 ALWAYS and reports through
 // one `hookSpecificOutput.additionalContext` line naming the failure and the
-// remedy ("run /gs-superadmin:setup"); CLI mode prints the same text on
+// remedy ("run /gs-superadmin:setup") — the catalog-vintage sentence goes out a
+// second time as `systemMessage`, for the user's screen (F-606); CLI mode prints the same text on
 // stderr and exits non-zero so setup stops. Success: hook silent (unless a
 // belt, the OneDrive note, the scaffold vintage or the catalog vintage below
 // has something to say), CLI one stdout line
@@ -103,7 +104,10 @@ function errText(e) {
  * Report one outcome and end the process. Hook mode: exit 0 always; anything
  * to say goes out as ONE SessionStart hookSpecificOutput JSON. CLI mode: the
  * target line on stdout, notes on stderr, failure text on stderr + exit 1.
- * @param {{ ok: boolean, line?: string, notes: string[], failure?: string }} r
+ * `onScreen` is the part of `notes` the user must see whatever the session does
+ * (bus F-606): hook mode repeats it as `systemMessage`, which Claude Code shows
+ * the user; additionalContext alone reaches only the model.
+ * @param {{ ok: boolean, line?: string, notes: string[], failure?: string, onScreen?: string }} r
  */
 function conclude(r) {
   const said = [...(r.failure ? [r.failure] : []), ...r.notes];
@@ -111,6 +115,7 @@ function conclude(r) {
     if (said.length) {
       process.stdout.write(
         JSON.stringify({
+          ...(r.onScreen ? { systemMessage: `gs-superadmin: ${r.onScreen}` } : {}),
           // The boundary is conclude()'s to own, not each note's (bus F-401): notes carry
           // no terminal punctuation, so a bare space ran two of them into one sentence
           // ("… be offered the rest 3 scaffolded file(s) predate …"). Owning it here means
@@ -132,6 +137,8 @@ function main() {
   const cwd = process.cwd();
   /** @type {string[]} */
   const notes = [];
+  /** @type {string | undefined} */
+  let onScreen;
 
   // Inert outside a workspace (tenet 7).
   let wsIsDir = false;
@@ -291,16 +298,16 @@ function main() {
   if (HOOK_MODE) {
     const vintage = catalogVintage(join(cwd, WORKSPACE_DIR, "catalog.json"), join(target, "reference", "version.json"));
     if (vintage) {
-      notes.push(
+      onScreen =
         `the workspace catalog was generated from gs-admin ${vintage.workspace}, older than the ${vintage.bundled} this plugin supports, ` +
-          `so skills read an older command list and the guard asks about every command added since — ` +
-          `if gs-admin --version prints a version older than ${vintage.bundled}, update it first (npm i -g @gainsight/gs-admin-cli@${vintage.bundled}); ` +
-          `either way, then run /gs-superadmin:setup to regenerate the catalog and cheatsheet`,
-      );
+        `so skills read an older command list and the guard asks about every command added since — ` +
+        `if gs-admin --version prints a version older than ${vintage.bundled}, update it first (npm i -g @gainsight/gs-admin-cli@${vintage.bundled}); ` +
+        `either way, then run /gs-superadmin:setup to regenerate the catalog and cheatsheet`;
+      notes.push(onScreen);
     }
   }
 
-  return conclude({ ok: true, line: `${LINK_REL} -> ${target} (${outcome})`, notes });
+  return conclude({ ok: true, line: `${LINK_REL} -> ${target} (${outcome})`, notes, onScreen });
 }
 
 /**

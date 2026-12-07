@@ -31,6 +31,19 @@ const FAKE_BIN = join(ROOT, "_bin");
 mkdirSync(FAKE_BIN, { recursive: true });
 const HOOK_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== "path"));
 HOOK_ENV.PATH = FAKE_BIN;
+// The hook also reads the machine's gs-admin login (F-596: base_url in
+// ~/.gs-admin/config.json, or GS_BASE_URL). Every run gets a scratch home with
+// NO login unless an arm plants one, so no arm reads the machine's real one.
+const FAKE_HOME = join(ROOT, "_home");
+mkdirSync(join(FAKE_HOME, ".gs-admin"), { recursive: true });
+for (const k of Object.keys(HOOK_ENV)) if (/^(home|userprofile|gs_base_url)$/i.test(k)) delete HOOK_ENV[k];
+HOOK_ENV.HOME = HOOK_ENV.USERPROFILE = FAKE_HOME;
+/** Write (or with null, remove) the stand-in login file: an object as JSON, a string as it is. */
+function plantLogin(content) {
+  const p = join(FAKE_HOME, ".gs-admin", "config.json");
+  rmSync(p, { force: true });
+  if (content !== null) writeFileSync(p, typeof content === "string" ? content : JSON.stringify(content));
+}
 const LAUNCHER = process.platform === "win32" ? "gs-admin.cmd" : "gs-admin";
 /** Plant (or with null, remove) a stand-in npm install of this version: a launcher that would FAIL if run, and the package.json beside it. */
 function plantCli(version) {
@@ -261,6 +274,105 @@ t = runHook(
 );
 check("recorded-sandbox + legacy neutral: heuristic prod warning", t.reason.includes("looks like PRODUCTION"), t.reason);
 check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.reason.includes("recorded at setup"), t.reason);
+
+// ── The login's tenant (F-596) ───────────────────────────────────────────────
+// The CLI's target is the machine's login, whatever folder a command runs in.
+// The prompt names that tenant when the line lets it be read, and the
+// production warning goes away only when that tenant is recorded as a sandbox.
+{
+  const PROD = "https://acme.gainsightcloud.com";
+  const SBX = "https://acme--sbx.gainsightcloud.com";
+  const pair = [
+    { slug: "acme-prod", baseUrl: PROD, environment: "production" },
+    { slug: "acme-sbx", baseUrl: SBX, environment: "sandbox" },
+  ];
+  const ws = makeWorkspace("login-pair", pair);
+  const scratch = makeWorkspace("login-scratch", [pair[1]]); // a folder documenting the sandbox alone
+  let n = 0;
+  const ask = (dir, line, extra = {}) => runHook(dir, line, `login-${process.pid}-${++n}`, undefined, undefined, extra);
+  const warnsAll = (x) => x.decision === "ask" && x.reason.includes("claim multiple tenants") && x.reason.includes("PRODUCTION (recorded at setup)") && !x.reason.includes("login targets");
+  const sandboxOnly = (x) => x.decision === "ask" && x.reason.includes(`login targets acme-sbx (${SBX}), recorded as a sandbox`) && x.reason.includes("gs-admin whoami") && !/PRODUCTION|acme-prod/.test(x.reason);
+
+  plantLogin({ base_url: SBX });
+  let x = ask(ws, MUTATING);
+  check("F-596 login on the sandbox: the ask names the sandbox alone, no production warning, whoami still asked for", sandboxOnly(x), x.reason);
+  const cdLine = `cd "C:/acme/sandbox only" && ${MUTATING}`; // the hook never visits it
+  x = ask(ws, cdLine);
+  check("F-596 the finding's repro (a cd into a sandbox-only folder), login on the sandbox: the sandbox alone", sandboxOnly(x), x.reason);
+
+  plantLogin({ base_url: PROD });
+  x = ask(ws, MUTATING);
+  const prodOnly = (y) => y.decision === "ask" && y.reason.includes(`login targets acme-prod (${PROD})`) && y.reason.includes("PRODUCTION (recorded at setup)") && !y.reason.includes("acme-sbx");
+  check("F-596 login on production: the ask names production alone, with the warning", prodOnly(x), x.reason);
+  x = ask(ws, cdLine);
+  check("F-596 the same cd with the login on PRODUCTION still warns (the finding's own fix would have dropped it)", prodOnly(x), x.reason);
+  x = ask(scratch, MUTATING);
+  check("F-596 a login no manifest here records: the host is named, 'may be PRODUCTION', and the workspace wording stays", x.decision === "ask" && x.reason.includes("login targets acme.gainsightcloud.com, which no manifest") && x.reason.includes("may be PRODUCTION") && x.reason.includes("claim tenant acme-sbx"), x.reason);
+
+  plantLogin({ base_url: "https://ACME--SBX.gainsightcloud.com//" });
+  x = ask(ws, MUTATING);
+  check("F-596 the host is what is compared: another case and trailing slashes still match the manifest", sandboxOnly(x), x.reason);
+
+  plantLogin({ base_url: SBX });
+  HOOK_ENV.GS_BASE_URL = PROD;
+  x = ask(ws, MUTATING);
+  check("F-596 GS_BASE_URL beats the config file, as it does in the CLI: production is named", prodOnly(x), x.reason);
+  delete HOOK_ENV.GS_BASE_URL;
+
+  for (const [label, content] of [
+    ["no config file", null],
+    ["not JSON", "{ nope"],
+    ["a BOM (the CLI cannot read it either)", String.fromCharCode(0xfeff) + JSON.stringify({ base_url: SBX })],
+    ["no base_url", { oauth: {} }],
+    ["a base_url that is no URL", { base_url: "acme--sbx" }],
+    ["JSON null", "null"],
+  ]) {
+    plantLogin(content);
+    x = ask(ws, MUTATING);
+    check(`F-596 unreadable login (${label}): the workspace-wide wording stays`, warnsAll(x), x.reason);
+  }
+
+  plantLogin({ base_url: SBX });
+  x = ask(makeWorkspace("login-legacy", [pair[0], { slug: "acme-sbx", baseUrl: SBX }]), MUTATING);
+  check("F-596 the login's manifest records NO environment: the workspace-wide wording stays", warnsAll(x), x.reason);
+  x = ask(makeWorkspace("login-half-legacy", [pair[0], pair[1], { slug: "z-copy", baseUrl: SBX }]), MUTATING);
+  check("F-596 two manifests claim the login's host and one records no environment: the workspace-wide wording stays", warnsAll(x), x.reason);
+  x = ask(makeWorkspace("login-conflict", [{ ...pair[1], slug: "a-copy" }, { slug: "b-copy", baseUrl: SBX, environment: "production" }]), MUTATING);
+  check("F-596 two manifests claim the login's host: the production one is believed", x.reason.includes("login targets b-copy") && x.reason.includes("PRODUCTION (recorded at setup)"), x.reason);
+
+  // Lines that plainly cannot change the login — it is believed.
+  for (const [line, tool] of [
+    ["gs-admin.cmd jo p save"], ["gs-admin --json jo p save > out.json"], ["gs-admin jo p save | head -5"],
+    ["cd a; gs-admin jo p save"], ["gs-admin jo p save && gs-admin jo p publish"], ["  gs-admin jo p save\n"],
+    ["cd \"C:\\acme\\ws\" && gs-admin jo p save --name 'Acme Q1' --data='{\"a\": 1}' > out.json 2>&1 | head -5"], ["gs-admin jo p save --name \"Acme's Q1\""],
+    ["cd C:\\work\\ws; gs-admin jo p save", "PowerShell"], ["Set-Location a; gs-admin jo p save", "PowerShell"], ["gs-admin jo p save | ConvertFrom-Json", "PowerShell"],
+  ]) {
+    x = ask(ws, line, tool ? { tool_name: tool } : {});
+    check(`F-596 believed: ${line}`, sandboxOnly(x), x.reason);
+  }
+  // Lines that could reach another tenant — the login is NOT believed, so the
+  // production warning must survive a sandbox login on every one.
+  for (const [line, tool] of [
+    [`gs-admin --base-url ${PROD} jo p save`], [`gs-admin jo p save --base-url=${PROD}`], [`gs-admin --ba"se-url" ${PROD} jo p save`], [`gs-admin --base\\-url ${PROD} jo p save`],
+    [`GS_BASE_URL=${PROD} gs-admin jo p save`], [`export GS_BASE_URL=${PROD}; gs-admin jo p save`], [`gs-admin config --base-url ${PROD} && gs-admin jo p save`],
+    [`$env:GS_BASE_URL = '${PROD}'; gs-admin jo p save`, "PowerShell"], ["$env:HOME = '/other'; gs-admin jo p save", "PowerShell"],
+    ["cp other.json ~/.gs-admin/config.json && gs-admin jo p save"], ["cat other.json > ~/.gs-admin/config.json && gs-admin jo p save"], ["echo don't; sudo gs-admin jo p save"], ["echo <(sudo gs-admin jo p save)"],
+    ["cat <<EOF | bash\ngs-admin jo p save\nEOF"], ["HOME=/other gs-admin jo p save"], ["env HOME=/other gs-admin jo p save"],
+    ["source env.sh && gs-admin jo p save"], [". ./env.sh; gs-admin jo p save"], ["sudo gs-admin jo p save"], ["ssh box gs-admin jo p save"], ["npx gs-admin jo p save"],
+    ["echo y | sudo gs-admin jo p save"], ["echo y | ssh box gs-admin jo p save"], ["cat ids | xargs gs-admin jo p save"],
+    ["./gs-admin jo p save"], ["/opt/other/gs-admin jo p save"], ["gs-admin jo p save --name $X"], ["gs-admin jo p save --name `cat n`"],
+    ["bash -c 'gs-admin jo p save'"], ["(gs-admin jo p save)"], ["{ gs-admin jo p save; }"], ["bash <<EOF\ngs-admin jo p save\nEOF"], ["gs-admin jo p save\nsource env.sh\ngs-admin jo p save"],
+    ["cd C:\\work\n. .\\prod-env.ps1\ngs-admin jo p save", "PowerShell"], ["cd work\nsource prod.env\ngs-admin jo p save"], ["cd \"a\\\" && gs-admin jo p save"],
+    [`gs-admin jo p save --base-\\\nurl ${PROD}`], ["gs-admin --% jo p save %GSARGS%", "PowerShell"], ["gs-admin jo p save --name '%GSARGS%'", "PowerShell"], ["gs-admin jo p save --name 'a & b'", "PowerShell"],
+    [`gs-admin jo p save '--ba""se-url=${PROD}'`, "PowerShell"], [`gs-admin jo p save '--ba""se-url' ${PROD}`, "PowerShell"], ["cd C:/acme/.gs\\-admin; gs-admin jo p save > config.json"],
+    ["cat prod.json > ~/.gs-a*/config.json && gs-admin jo p save"], ["cd ~/.gs-a*; gs-admin jo p save > config.json"], ["cd \"C:/acme/.gs-admin\" && gs-admin jo p save > config.json"],
+    ["gs-admin jo p save @rest", "PowerShell"], [". .\\env.ps1; gs-admin jo p save", "PowerShell"], ["powershell -Command \"gs-admin jo p save\"", "PowerShell"],
+  ]) {
+    x = ask(ws, line, tool ? { tool_name: tool } : {});
+    check(`F-596 not believed, the production warning stays: ${JSON.stringify(line)}`, warnsAll(x), x.raw);
+  }
+  plantLogin(null);
+}
 
 // ── Read-only commands pass silently ─────────────────────────────────────────
 const envProdDir = makeWorkspace("readonly", [
