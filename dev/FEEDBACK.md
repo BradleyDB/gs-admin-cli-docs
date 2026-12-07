@@ -3781,15 +3781,16 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-607 — OPEN
+## F-607 — FIXED
 Reported: 2026-11-29 (tester)
 Severity: polish — nothing wrong ships: the stale marks only re-queue docs that then re-describe correctly; the cost is documentation budget (about 25 minutes of template describes on this run)
 Source: setup re-run on a sandbox workspace at plugin 0.61.0, CLI 1.0.14 (first run since CLI 1.0.10), Phase 4 re-index of journey-email-templates; logged on Bradley's ruling 2026-11-29: polish
 What: upsert-batch flips stale every entry whose stored modified_date is null as soon as a full list supplies a value, even when that entry's full doc was written after the value (last_verified later than the incoming date). This is the stated baseline-never-leaks rule, not a slip: scripts/manifest.mjs, the comment above `const adopting` ("per-item nulls under an already-recorded field still flip stale") and the --partial exemption comment ("its null-stored dates flip stale the moment a full refresh brings a value"). The population it hits is the list-invisible recovery path: `upsert-batch --partial` registrations from id-only work lists carry no date by construction, and from CLI 1.0.11 the templates list descends nested folders and reaches those entries with a date. Measured: the re-index reported stale 554 (domain total 570 with 16 stale from before), baselined 0. Against the 2026-08-09 manifest backup, all 554 had a null stored date; all 554 were depth full with a doc_path present on disk; every incoming modifiedDate was earlier than the entry's last_verified (latest incoming 2026-06-16, docs written 2026-07-12). At the owner's choice all were re-described (632 entries in 13 batches of 50, 0 failures); whether any content changed is not measurable here, since those docs carried no fingerprint to compare.
 Repro: a workspace whose journey-email-templates entries were registered with --partial from an id-only work list (no date), then documented in full; re-index the domain from a full jo email templates capture on CLI 1.0.11 or later (upsert-batch with --list-command 'gs-admin --json jo email templates' and no date flag, so the recorded modifiedDate is reused); the summary reports stale equal to the null-dated count and baselined 0
 Expected: proposed refinement; the builder decides, and WONTFIX is a fair answer if the rule stays as stated: a null-stored entry that holds a full doc whose last_verified is later than the incoming date is baselined (date filled, status kept) and counted on its own summary key; a null-stored entry with no doc, or whose incoming date is later than its last_verified, still flips stale. Check: re-run the repro; stale counts only the entries whose incoming date postdates last_verified
+Fix: 2026-12-06 (builder, fix/polish-f596-f607) — upsert-batch fills a null stored date and keeps the status when the entry's doc is full (or records no depth), is on disk, and was verified more than three days after the incoming date; it counts these as datesBackfilled. The three days are the builder's margin, for dates that carry no time zone. Any other null-stored entry still flips stale. First light, offline: a copy of the 2026-08-09 sandbox manifest re-indexed with the dates now stored: 0.61.0 marks 555 stale, the fix marks 1 and backfills 554, every one of those docs at least 56 days newer than its date. Not done: skills/refresh/SKILL.md does not name datesBackfilled in its relay; builder, at the next round that touches it. Pick up: /reload-plugins.
 
-## F-606 — DEFERRED (past 0.61.0)
+## F-606 — FIXED
 Reported: 2026-11-29 (builder)
 Severity: polish — the line is right and the session is told to relay it (operating model, Drift guard); what is missing is the owner seeing it whatever the session does
 Source: tester Noticed line hb-20261129-01 item 1 (VALIDATION, tester round @ hb-20261129-01, arm 1); logged on Bradley's ruling 2026-11-29: polish, show it on screen
@@ -3797,8 +3798,9 @@ What: F-595's session-start sentence reaches only the session's model; the owner
 Repro: terminal launch from a workspace whose .gs-superadmin/catalog.json is older than the bundled reference/version.json; look at the terminal before the first message: nothing is shown, while the session's start context carries the sentence
 Expected: the SessionStart hook also returns the sentence as a systemMessage, which Claude Code shows the user; measured live in a fresh terminal session (whether a SessionStart systemMessage renders is itself the first measurement)
 Defer: 2026-11-29 (auto, release ceremony) - past 0.61.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
+Fix: 2026-12-06 (builder, fix/polish-f596-f607) — the session-start hook also returns the catalog-vintage sentence as a systemMessage. Its other notes stay model-only. First light: Bradley, in a fresh terminal session on Claude Code 2.1.333, read it on screen as "SessionStart:startup says: gs-superadmin: the workspace catalog was generated from gs-admin 1.0.10, older than the 1.0.14 this plugin supports". Pick up: a new session (a SessionStart hook).
 
-## F-605 — DEFERRED (past 0.61.0)
+## F-605 — FIXED
 Reported: 2026-11-29 (builder)
 Severity: polish — the template is reached on a later run, never stranded (F-592's defect is gone); the budget goes to the oldest stale entries, which are gaps too
 Source: tester Noticed line hb-20261129-01 item 2 (VALIDATION, tester round @ hb-20261129-01, email-report walk); logged on Bradley's ruling 2026-11-29: a new polish finding, not a reopen of F-592
@@ -3806,8 +3808,9 @@ What: email-report's gap-fill step 4c item 5 fetches without a keys file, so a t
 Repro: a KB whose templates domain holds entries already stale; move one referenced template doc aside (entry documented); run email-report program mode through 4a (missingTemplatesHeld 1), then item 5's three lines with --limit 1: the fetch documents another stale entry, not the held one (sandbox: 64 stale, the held one 36th)
 Expected: item 5's fetch takes a keys file of the templates 4a counted (missing and held), as the dashboard and email-engagement gap-fills do, so item 5's budget reaches them first; check: with --limit 1 the held template is documented
 Defer: 2026-11-29 (auto, release ceremony) - past 0.61.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
+Fix: 2026-12-06 (builder, fix/polish-f596-f607) — er-gaps.mjs writes er-gap-templates-keys.json, the missing and held templates, and step 4c item 5's fetch takes it as its keys file. Sibling, found in review: item 6's fetch had the same fault and takes er-gap-tokenless.json. Item 3 (programs) is left as it was: the entries it reaches first are stale programs, which the report needs too. First light, live on a scratch copy of the sandbox KB: --limit 1 with four templates already stale documented the held one. Pick up: /reload-plugins.
 
-## F-604 — DEFERRED (past 0.61.0)
+## F-604 — FIXED
 Reported: 2026-11-29 (builder)
 Severity: polish — cosmetic: the two estimates round to the same minute, so the sentence compares a number with itself; the choice and its cost are right
 Source: tester Noticed line hb-20261129-01 item 4 (VALIDATION, tester round @ hb-20261129-01, Noticed)
@@ -3815,8 +3818,9 @@ What: The dashboard interview's customer-lists ask reads 'makes the first pull a
 Repro: dashboard.mjs new <scratch> then answer programs names:<one active program> and step through to the customer-lists question with next; read its ask
 Expected: when the two estimates round to the same figure the ask says the lists add little time (or gives seconds), never 'about N instead of about N'
 Defer: 2026-11-29 (auto, release ceremony) - past 0.61.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
+Fix: 2026-12-06 (builder, fix/polish-f596-f607) — equal estimates read "Adding the lists adds little time to the first pull on a tenant this size: it takes about N minutes either way." First light, live on one sandbox program, with the sandbox's recorded pace: "about 5 minutes either way". Pick up: /reload-plugins.
 
-## F-596 — DEFERRED (past 0.61.0)
+## F-596 — FIXED
 Reported: 2026-11-27 (tester)
 Severity: polish — it warns about more tenants, never fewer, so nothing unsafe passes; the cost is a prompt naming production for a command that cannot reach it
 Source: hb-20261127-02 tester round, Noticed item 1 (VALIDATION F-593 / CP-5, tester round, guard wiring); logged by the builder on the owner's ruling, 2026-11-27: polish
@@ -3825,3 +3829,5 @@ Repro: from a session whose project folder is a workspace with a production and 
 Expected: the tenant line is read from the workspace the command runs in (the cd target the tokenizer already records) and falls back to the session's project folder only when that cannot be resolved, saying which it used; at the next round touching the guard's tenant line
 Carried: 2026-11-29 (builder) — not in the fix/release-blockers-f595-f592 round, by this entry's own trigger: that round changes the guard's unrecognized-command remedy and its journal pointer, not the tenant line. One correction to the Expected for whoever builds it: the tokenizer does NOT record a cd target (hooks/gs-admin-guard.mjs tokenize returns words, segment starts, inert, redirections, substitutions, quoted and arithmetic spans; no cd, Set-Location or pushd handling exists), so the fix starts with reading a literal cd target out of the segments before the gs-admin invocation, then the workspace walk from there. Still OPEN polish, never auto-deferred: the release ceremony defers it once.
 Defer: 2026-11-29 (auto, release ceremony) - past 0.61.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
+Ruling: 2026-12-06 (Bradley) — the prompt names the tenant the login targets, not the folder's. The Expected was not built because the CLI's target is one machine-wide setting (--base-url, then GS_BASE_URL, then base_url in its config file) and the folder has no part in it: a cd into a sandbox folder while logged in to production would have lost the production warning.
+Fix: 2026-12-06 (builder, fix/polish-f596-f607) — the guard reads the login's base URL and names the tenant recorded at that host. The production warning goes only when every manifest at that host is recorded as a sandbox; a host no manifest records reads "may be PRODUCTION". The login is believed only on a plain command line; any other line, an unreadable login or a manifest with no environment keeps the old wording. Stated residual: the user's own shell setup (a profile exporting GS_BASE_URL, a function standing in for gs-admin) is invisible to the hook. First light, the hook driven directly in the real workspace with the real login: the sandbox alone, no production warning; with --base-url the old wording back. The rendered prompt is unmeasured. Pick up: /reload-plugins; if the prompt reads as before, restart (a hook).

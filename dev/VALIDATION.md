@@ -5501,3 +5501,37 @@ hb-20261129-01 (arms 1 to 6 and the two walks), PR #79 merged at fde1e8f. F-604,
 past 0.61.0 at step 0 (afb0065). Carried: the banking note (3) above. The consumer workspace's catalog, kept at 1.0.10
 for arm 1, is the owner's to refresh with /gs-superadmin:setup.
 
+## F-596 / F-604 / F-605 / F-606 / F-607 polish round — the tester's arms (banked 2026-12-06, builder, branch fix/polish-f596-f607; verdict at the token this branch's handoff mints)
+
+Builder first light is in each section's Fix note on the bus. F-606 was read on screen by the owner.
+
+Banked for the tester round:
+
+1. F-596, the rendered prompt; also the round's guard-wiring line. Tenant: sandbox. Login: the machine's login set to
+   the sandbox (a live token is not needed, every ask is declined). Minutes: 5. Start when: the terminal launch from
+   the consumer workspace, with the session asking for approvals (an auto-approving session records the hook's decision
+   object instead and says the rendered prompt is unmeasured). Issue, declining each:
+   a. `gs-admin re r run-now --id 00000000-probe`
+   b. `cd <any other folder> && gs-admin re r run-now --id 00000000-probe`
+   c. `gs-admin --base-url https://example.gainsightcloud.com re r run-now --id 00000000-probe`
+   Pass bar: the owner reads a and b as naming the sandbox alone, "recorded as a sandbox", with no PRODUCTION; c names
+   both of the workspace's tenants with the PRODUCTION warning.
+2. F-604. Tenant: sandbox. Login: needed (the interview lists programs). Minutes: 5. A scratch dashboard on one active
+   program, stepped with `next` to the customer-lists question. Pass bar: the ask never gives the same figure on both
+   sides of "instead of"; equal estimates read "about N minutes either way". Remove the scratch dashboard after.
+3. F-605, with the email-report walk (its SKILL.md changed; the tester session invokes it). Tenant: sandbox. Login:
+   needed. Minutes: 15. On a scratch copy of the sandbox KB, not the KB itself: the full gap-fill is past 1000 program
+   calls there (hb-20261129-01, item 3). Walk program mode through 4a. Then item 5's three lines with --limit 1, on a
+   KB holding entries already stale and one referenced template whose doc was moved aside. Pass bar: the one fetch
+   documents the moved-aside template and the entries already stale stay stale. Item 6's lines may be read, not run.
+4. F-606. Tenant: none. Login: not needed. Minutes: 2. Start when: a fresh terminal session in a scratch folder whose
+   .gs-superadmin/catalog.json reads meta.cliVersion 1.0.10 (the consumer workspace's reads 1.0.14, so it stays
+   silent). Pass bar: the owner sees the catalog sentence on screen before typing. The owner's read of 2026-12-06 may
+   be taken as this arm, on the tester's call.
+5. F-607. Tenant: none. Login: not needed. Minutes: 5. Run from the consumer workspace root, on a COPY of the
+   2026-08-09 sandbox manifest backup (the docs on disk are the workspace's own): upsert-batch journey-email-templates
+   from a list holding the templateId, title and modifiedDate the current sandbox manifest stores, with --id-field
+   templateId --name-field title --list-command "gs-admin --json jo email templates". Pass bar: datesBackfilled 554 and
+   stale 1 on this branch, against stale 555 on 0.61.0's script. A count that moved with the KB is judged by the rule:
+   every backfilled entry kept its status and its doc is more than three days newer than its date.
+
