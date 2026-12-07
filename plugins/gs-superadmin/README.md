@@ -670,6 +670,10 @@ the decision record, including for the retired entries.
 >   not when its domain is unlisted too; nor does a `login`, `logout` or `config` there with
 >   no `--base-url`. A heredoc fed straight to an interpreter (`bash <<'EOF' … EOF`) executes
 >   its body and asks, with the operand-position caveat.
+> - *A command in pieces.* A listed command whose words do not stand in a row (a word in a
+>   variable, a redirection between them), when the text after `gs-admin` does not lead to it
+>   either: the name is in a variable too (`$GS jo p $verb`), or a global flag's value has
+>   several words (`gs-admin --base-url (Get-Content u) jo p $verb`).
 > - *Commands from a file or another program's output.* `bash script.sh`, `bash < script.sh`,
 >   `cat script.sh | bash`, `curl … | sh`: the line names a file or an upstream program, not
 >   the commands, so there is nothing to re-scan. The readable stdin shapes are covered — a
