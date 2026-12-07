@@ -3783,13 +3783,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-608 — OPEN
+## F-608 — DEFERRED (past 0.62.0)
 Reported: 2026-12-07 (builder)
 Severity: polish — no shipped skill line passes two keys; a caller who does is told it worked
 Source: tester Noticed line hb-20261206-01 item 2 (PR #81's verdict comment)
 What: manifest.mjs mark with --key given more than once marks one entry, drops the rest without saying so, and exits 0
 Repro: in a scratch workspace with two documented entries A and B: manifest.mjs mark --manifest <m> --key A --key B --status stale; read both entries' status and the exit code
 Expected: a repeated --key is refused with a non-zero exit, or every key is marked; check the other verbs that take --key (remove) for the same fault
+Defer: 2026-12-07 (auto, release ceremony) - past 0.62.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
 ## F-607 — VERIFIED
 Reported: 2026-11-29 (tester)
