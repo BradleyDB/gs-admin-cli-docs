@@ -5724,3 +5724,7 @@ silent; and no read-only command has started to ask. Tenant: none. Lines to the 
 2. guard-fixtures and guard-oracle pass; the fixtures fail against the hook at cb23ae2.
 3. Two-word commands of your own spelling: none silent.
 4. The review and the battery, owed before the release.
+
+Section status (release 0.62.0, 2026-12-07, builder): CLEARED — F-609 VERIFIED @ hb-20261207-02 by the builder on the
+tester's role-inverted fix; the review is the builder's reading of its diff, the batteries 56/56 and 55/55 on 81bf91e. F-610
+is deferred past 0.62.0. Still owed: whether a command approved through the Monitor tool is journaled.
