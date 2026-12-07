@@ -673,6 +673,16 @@ add("bash matrix: name in a variable × eval payload", "x=eval; $x 'gs-admin jo 
   ]) add(`PS expansion: ${label}`, line, "ps", null, ps);
   add("PS payload: cmd /c, where ' is a character", `cmd /c "echo it's & ${M} & echo it's"`, "ps", null, { cmdExe: true });
 
+  // The tester's matrix (2026-12-07): the ways a call the scans read is made one they cannot, alone and together.
+  for (let k = 0; k < 64; k++) {
+    const on = (bit) => (k >> bit) & 1;
+    const name = on(0) ? "${GS:-gs-admin}" : "gs-admin";
+    const flag = on(1) ? (on(5) ? " --format json" : " --json") : on(5) ? " --base-url=https://x" : "";
+    const call = `${name}${flag}${on(2) ? " 2>f" : ""} jo${on(2) && on(4) ? " >f" : ""} p ${on(3) ? "$v" : "save"}`;
+    add(`matrix ${k}`, `v=save; ${on(4) ? `x="$(${call})"` : call}`, "bash");
+    if (!on(0)) add(`PS matrix ${k}`, `$v='save'; ${on(4) ? `$x = "$(${call})"` : call}`, "ps");
+  }
+
   // The cold review's candidates (2026-12-07): each shell decides whether its line runs, and one that does must be guarded.
   for (const line of [
     `gs-admin --base-url=$(echo https://x) jo p save`, `cmd //c "${M}"`, `l=abc; [[ $l =~ ^(#|$) ]] || ${M}`, `line='a # b'; v=${"$"}{line%% #*}; ${M}`, `echo \`date # now\`; ${M}`,

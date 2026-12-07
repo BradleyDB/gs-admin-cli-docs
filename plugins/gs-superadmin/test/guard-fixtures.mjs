@@ -406,7 +406,9 @@ check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.r
   for (const [line, tool] of [
     ["gs-admin --json jo p list --name 'Bob'\\''s A' && gs-admin --json jo p list --name 'Bob'\\''s B'"], ["gs-admin jo p list --data \"{\\\"a\\\": 1}\""], ["x=\"$(gs-admin --json jo p list)\""],
     ["echo \"run gs-admin login first\""], ["git commit -m \"$(cat <<'EOF'\nfix: the gs-admin guard reads quotes\nEOF\n)\""], ["x=\"$(gs-admin new-domain do-it)\""], // the last is the unread-text residual
-    ["gs-admin --json re r list --search 'weekly report update'"], ["cat ~/.gs-admin/config.json"], ["echo \"$(gs-admin jo p list $x)\""], ["echo \"gs-admin $x\""],
+    ["gs-admin --json re r list --search 'weekly report update'"], ["cat ~/.gs-admin/config.json"], ["echo \"$(gs-admin jo p list $x)\""], ["echo \"the `gs-admin` CLI, see gs-admin <command>\""],
+    ["x=\"$(gs-admin --base-url https://acme.gainsightcloud.com dm deps config)\""], ["echo \"gs-admin $(gs-admin --version)\""], ["printf 'gs-admin: %s\\n' \"$v\""], ["gs-admin --json jo p list > \"/tmp/gs-admin/$id.json\""],
+    ["npm ls -g | grep -iE \"gainsight|gs-admin\""], ["gs-admin jo --json p list"], ["echo \"usage: gs-admin --json <domain> <command>\""], ["echo '<code>gs-admin</code>'"], ["git commit -m 'fix(gs-admin): a note'"], ["x=\"$(gs-admin --format json --base-url https://acme.gainsightcloud.com jo programs list --id $i 2>&1 | head)\""],
     ["# pull with gs-admin first\ngs-admin --json jo p list"], ["cd /c/gs-admin-cli-docs && echo jo p save"], ["$x = \"$(gs-admin --json jo p list)\"", "PowerShell"],
   ]) {
     const x = run(line, tool);
@@ -416,9 +418,17 @@ check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.r
   check("F-609 a command the scans already have is not found again: no caveat", x.decision === "ask" && !x.reason.includes("quote-blind"), x.raw);
   x = run("command -v gs-admin && x=\"$(gs-admin jo p publish --id 5)\"");
   check("F-609 another finding on the line does not hide one: the publish is named", x.decision === "ask" && x.reason.includes("gs-admin journey programs publish") && x.reason.includes("quote-blind"), x.raw);
-  for (const line of ["for v in pause resume; do echo \"$(gs-admin jo p $v --id 1)\"; done", "printf '%s' '{}' | gs-admin --mcp", "cat calls.json | gs-admin"]) {
-    x = run(line);
-    check(`F-609 not silent: ${JSON.stringify(line)}`, x.decision === "ask" || x.decision === "deny", x.raw);
+  for (const [line, tool] of [
+    ["for v in pause resume; do echo \"$(gs-admin jo p $v --id 1)\"; done"], ["for v in save publish; do echo \"$v: $(gs-admin --json jo p $v --id 1)\"; done"], ["x=\"$(gs-admin --format json jo p $(echo save))\""],
+    ["x=\"$(gs-admin $args)\""], ["x=\"$(${GS:-gs-admin} jo p save)\""], ["GS=${GS_BIN:-gs-admin}; out=\"$($GS --json jo p save)\""], ["printf 'true\\012gs-admin jo p save' | bash"],
+    ["x=\"$(gs-admin jo >f p save)\""], ["x=\"$(echo save | xargs gs-admin jo p)\""], ["x=\"$(gs-admin${IFS}jo${IFS}p${IFS}save)\""], ["cmd //c \"for %v in (save publish) do gs-admin jo p %v\""],
+    ["printf 'gs-admin jo p %s --id 1\\n' save | while read -r l; do eval \"$l\"; done"], ["python -c \"base=['gs-admin.cmd','jo','p']; run(base+['save'])\""],
+    ["printf '%s' '{}' | gs-admin --mcp"], ["cat calls.json | gs-admin"], ["cat calls.json | gs-admin 2>err.txt"], ["gs-admin < calls.json"], ["gs-admin \"--mcp\" < calls.json"], ["x=\"$(gs-admin <<'E'\n{}\nE\n)\""], ["python -c \"Popen(['gs-admin.cmd','--mcp'])\""],
+    ["foreach ($v in 'save','publish') { \"$v : $(gs-admin --json jo p $v --id 1)\" }", "PowerShell"], ["'save','publish' | % { Write-Host \"$(gs-admin --json jo p $_)\" }", "PowerShell"],
+    ["$v='save'; iex (\"gs-admin jo p \" + $v + \" --id 1\")", "PowerShell"], ["Get-Content calls.json | & gs-admin", "PowerShell"],
+  ]) {
+    x = run(line, tool);
+    check(`F-609 not silent: ${JSON.stringify(line)}`, x.decision === "ask" && x.reason.includes("quote-blind"), x.raw);
   }
   {
     // a workspace catalog older than the bundled one: what only the bundled one lists is found too

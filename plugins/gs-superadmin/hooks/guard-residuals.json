@@ -20,7 +20,7 @@
     },
     {
       "id": "unread-text",
-      "summary": "A command the catalog does NOT list, or a short one behind other words (login, logout or config with no --base-url; a two-word command not right after gs-admin), in text the scans cannot read: inside double quotes (`x=\"$(gs-admin new-domain do-it)\"`), in a payload stored in a variable, past three nested interpreters. Spelled plainly such a command draws the fail-closed unrecognized-command ask. A command the catalog lists as mutating is not part of this residual: its words are found by the plain-text net (F-609) wherever they stand on the line, so the variable-payload and nesting-depth residuals this entry replaces are closed for every one of them. Asking on any unlisted words after the name would ask on every sentence that mentions gs-admin.",
+      "summary": "A command the catalog does NOT list, in a domain it does not list either, or a login, logout or config with no --base-url, in text the scans cannot read: inside double quotes (`x=\"$(gs-admin new-domain do-it)\"`), in a payload stored in a variable, past three nested interpreters. Spelled plainly such a command draws the fail-closed unrecognized-command ask. Anything under a domain the catalog does list is not part of this residual: the plain-text net (F-609) asks unless it is a read-only command spelled out, so the variable-payload and nesting-depth residuals this entry replaces are closed for all of it. Asking on any unlisted words after the name would ask on every sentence that mentions gs-admin.",
       "readmeMarker": "a command the catalog does not list",
       "pinnedExample": null,
       "pinnedExampleTemplate": null,

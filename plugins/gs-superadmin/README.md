@@ -640,9 +640,10 @@ the decision record, including for the retired entries.
 > **The parsing boundary, in full.** The guard finds `gs-admin` by reading the command
 > text, so the boundary is a parsing boundary, and you should be able to see it rather
 > than infer it. A mutating command the catalog lists draws the prompt wherever its words
-> stand on a line that names `gs-admin` — in quotes, in a substitution, in a comment — so
-> text that only mentions one (`echo "then run gs-admin jo p save"`) prompts too, with a
-> caveat. These spellings run a mutating command **without** the approval prompt and
+> stand on a line that names `gs-admin` — in quotes, in a substitution, in a comment — and
+> so does anything after `gs-admin` that begins like a command and is not a read-only one
+> spelled out (`"$(gs-admin jo p $verb)"`). Text that only mentions a command prompts too
+> (`echo "then run gs-admin jo p save"`), with a caveat. These spellings run a mutating command **without** the approval prompt and
 > **without** a journal entry:
 >
 > - *Not spelled as the binary.* `npx @gainsight/gs-admin-cli …` (covered instead by the
@@ -666,10 +667,9 @@ the decision record, including for the retired entries.
 > - *An unlisted command in unread text.* Spelled plainly, a command the catalog does not list
 >   draws the prompt (fail-closed). Inside double quotes (`x="$(gs-admin …)"`), in a payload
 >   stored in a variable (`eval "$s"`, `iex $s`), or past three nested interpreters, it does
->   not. Neither do the short ones there: `login`, `logout` or `config` with no `--base-url`,
->   and a two-word command (`rp update`) that does not stand right after `gs-admin`. A heredoc
->   fed straight to an interpreter (`bash <<'EOF' … EOF`) executes its body and asks, with
->   the operand-position caveat.
+>   not when its domain is unlisted too; nor does a `login`, `logout` or `config` there with
+>   no `--base-url`. A heredoc fed straight to an interpreter (`bash <<'EOF' … EOF`) executes
+>   its body and asks, with the operand-position caveat.
 > - *Commands from a file or another program's output.* `bash script.sh`, `bash < script.sh`,
 >   `cat script.sh | bash`, `curl … | sh`: the line names a file or an upstream program, not
 >   the commands, so there is nothing to re-scan. The readable stdin shapes are covered — a

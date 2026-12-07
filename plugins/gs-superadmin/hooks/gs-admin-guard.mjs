@@ -1825,29 +1825,39 @@ if (unbalancedQuote) {
 // and no reader of shell text is complete: a call inside double quotes
 // (`x="$(gs-admin jo p save)"`), behind an escape the lexer takes for a quote,
 // in a payload it does not locate, ran with no ask and no journal row. So a line
-// that names gs-admin is read once more as a bag of words, with no grammar at
-// all: the words of a mutating catalog command standing in a row anywhere on it
-// are a finding, unless the scans already have that command. It asks on prose
-// that spells one out (`echo "then run gs-admin jo p save"`), and that is the
-// trade: an extra prompt against a lost one. It only adds (tenet 3).
-// Two spellings of the words: quote and escape characters as separators, and
-// removed (`s""ave`); flags dropped; each level long or short, as the CLI takes
-// them (`jo p nodes remove`); both catalogs. Short commands are prose too often:
-// two words (`report update`) count only right after gs-admin, one (login,
-// logout, config) only on a line with --base-url, which moves the tenant.
-// The line must name gs-admin itself, not a word that contains it (an escaped
-// letter may stand before it: `"Get-Date\`ngs-admin …"`).
-if (/(?:^|[^\w.-]|[\\`][A-Za-z])gs-admin(?![\w-])/i.test(command)) {
+// that names gs-admin is read again with no grammar at all, two ways. Both ask
+// on prose that looks like a call (`echo "then run gs-admin jo p save"`), and that
+// is the trade: an extra prompt against a lost one. They only add (tenet 3).
+//
+// 1. THE WORDS: those of a mutating command standing in a row anywhere on the
+//    line, unless the scans already have that command. Quote and escape
+//    characters are read as separators and as nothing (`s""ave`); flags are
+//    dropped. Short commands are prose too often: two words (`report update`)
+//    count only right after gs-admin, one (login, logout, config) only on a line
+//    with --base-url, which moves the tenant.
+// 2. THE MENTIONS, on a line where nothing at all was found: what follows each
+//    gs-admin, past its flags and redirections, must be a read-only command
+//    SPELLED OUT, or prose. If it begins with one of the CLI's domains and is no
+//    read (`jo p $v`, `jo p` and then a +, a %s, the end), or is a variable, it
+//    asks; so does a gs-admin with no words that is fed input, which is the CLI's
+//    MCP server taking tool calls.
+//
+// Commands are spelled as the CLI takes them, each level long or short (`jo p
+// nodes remove`), from both catalogs. A mention is the name itself, not a word
+// that contains it; an escaped letter (PowerShell's newline in a string) or a default
+// value's hyphen (`${GS:-gs-admin}`) may stand before it.
+const mentions = [...command.matchAll(/(?:^|[^\w.-]|\$\{\w+:?-|[\\`](?:[A-Za-z]|x?[0-9A-Fa-f]{1,3}))gs-admin(?:\.(?:exe|cmd|bat|ps1))?(?![\w-])/gi)];
+if (mentions.length) {
   const scansFound = hits.length + overrideHits.length + unknowns.length + varSubs.length;
-  const phrases = new Map();
+  const phrases = new Map(); // a mutating command's spelling → the command
+  const reads = new Set(); // a read-only command's spellings
   let longest = maxWords;
   for (const cmd of [...new Set(known.values()), ...bundledOnly]) {
-    if (!cmd.mutating) continue;
-    const long = (cmd.path ?? cmd.shortPath).split(" ");
-    const short = (cmd.shortPath ?? cmd.path).split(" ");
-    const levels = long.map((w, i) => [...new Set([w, long.length === short.length ? short[i] : w, i === 0 ? nsToAlias.get(w) ?? w : w])]);
-    for (const p of levels.reduce((acc, ws) => acc.flatMap((a) => ws.map((w) => (a ? `${a} ${w}` : w))), [""])) phrases.set(p, cmd);
-    phrases.set(short.join(" "), cmd);
+    const long = String(cmd.path || cmd.shortPath).split(" ");
+    const short = String(cmd.shortPath || cmd.path).split(" ");
+    const levels = long.map((w, i) => [...new Set([w, long.length === short.length && i < 8 ? short[i] : w, i === 0 ? nsToAlias.get(w) ?? w : w])]);
+    const spellings = levels.reduce((acc, ws) => acc.flatMap((a) => ws.map((w) => (a ? `${a} ${w}` : w))), [""]);
+    for (const p of [...spellings, short.join(" ")]) cmd.mutating ? phrases.set(p, cmd) : reads.add(p);
     longest = Math.max(longest, long.length, short.length);
   }
   const isName = (w) => /gs-admin$/i.test(w ?? "");
@@ -1859,32 +1869,47 @@ if (/(?:^|[^\w.-]|[\\`][A-Za-z])gs-admin(?![\w-])/i.test(command)) {
       for (let n = Math.min(longest, ws.length - i); n >= 1; n--) {
         const phrase = ws.slice(i, i + n).join(" ");
         const cmd = phrases.get(phrase);
-        if (!cmd && !known.has(phrase)) continue;
+        if (!cmd && !reads.has(phrase)) continue;
         const counts = n > 2 || (n === 1 ? all.includes("--base-url") : isName(ws[i - 1]) || (/^(?:exe|cmd|bat|ps1)$/i.test(ws[i - 1] ?? "") && isName(ws[i - 2])));
         if (cmd && counts && !have.has(cmdKey(cmd))) {
           have.add(cmdKey(cmd));
           hits.push({ cmd, args: [], operand: false, masked: false, blind: true });
         }
-        break; // the longest command standing here, a read included
+        i += n - 1; // the longest command standing here, a read included, takes its words
+        break;
       }
     }
   }
-  // Two more the scans pass in silence, on a line where nothing was found: a
-  // subcommand only a variable completes, in text they cannot read (`echo
-  // "$(gs-admin jo p $v)"` — plain, it is coached); and the CLI's MCP server,
-  // whose tool calls arrive on its input.
   if (!scansFound && !hits.length) {
-    for (const m of command.matchAll(/gs-admin(?:\.(?:exe|cmd|bat|ps1))?((?:\s+[a-z][a-z-]*){1,3})\s+["']?[$`@]/gi)) {
-      const text = m[1].trim().split(/\s+/);
-      const ns = aliasToNs.get(text[0]) ?? text[0];
-      if (!nsToAlias.has(ns) || known.has(text.join(" ")) || known.has([ns, ...text.slice(1)].join(" ")) || known.has([nsToAlias.get(ns), ...text.slice(1)].join(" "))) continue;
-      varSubs.push(`${text.join(" ")} $…`);
-      blindOnly.add(`${text.join(" ")} $…`);
-    }
-    if (/(?:^|\s)--mcp(?![\w-])/.test(command) || /\|&?\s*gs-admin(?:\.(?:exe|cmd|bat|ps1))?\s*(?:$|[;&|)\n])/i.test(command)) {
-      const text = "--mcp (the CLI's MCP server: the tool calls it is sent are not read here)";
-      unknowns.push(text);
-      blindOnly.add(text);
+    const domains = new Set([...reads, ...phrases.keys()].filter((p) => p.includes(" ")).map((p) => p.split(" ")[0]));
+    const globals = new Set((catalog.globalFlags ?? []).map((gf) => String(gf.flag ?? "").split(/[\s=<[]/)[0]));
+    // Always the ask, never the variable-subcommand deny: its hint says to rewrite a command, and here there may be none.
+    const doubt = (text) => { if (!blindOnly.has(text)) { unknowns.push(text); blindOnly.add(text); } };
+    for (const m of mentions) {
+      const at = m.index + m[0].toLowerCase().lastIndexOf("gs-admin");
+      const tail = command.slice(m.index + m[0].length, m.index + m[0].length + 400).replace(/[\\`]\r?\n/g, " ");
+      if (/^[:/.!?@]/.test(tail)) continue; // `gs-admin: …`, `gs-admin/…`: prose or a path
+      const words = [];
+      let end = "", skip = false;
+      // A URL, a flag (with its =value), an output redirection (with its target), a variable or substitution, a word, an operator.
+      for (const lx of tail.matchAll(/https?:\/\/\S+|--?[A-Za-z][\w-]*(?:=[^\s"',)]*)?|>[>&|]?\s*[^\s;|&)"']*|\$\(|[$%@]\{?[\w:]+|`|[A-Za-z][\w-]*|[<|;&\n]/g)) {
+        const t = lx[0];
+        if (skip) skip = false; // a flag's value
+        else if (t.startsWith("-")) {
+          if ((words.length && !globals.has(t)) || /^(?:--(?:mcp|help|version)|-h$)/.test(t)) { end = t; break; }
+          skip = valueFlags.has(t);
+        } else if (t.startsWith(">")) { if (words.length) break; }
+        else if (/^[<|;&\n]/.test(t)) { end = /^<[\w /|-]+>/.test(tail.slice(lx.index)) ? "" : t; break; } // <command> is a placeholder
+        else if (/^[$%@`]/.test(t)) { end = (t === "`" && !/\s/.test(tail[lx.index - 1] ?? "")) || /^\$\(\s*gs-admin\S* --version/.test(tail.slice(lx.index)) ? "" : "$"; break; } // `gs-admin` in markdown closes its own quote; a version report runs nothing else
+        else if (!t.startsWith("http") && words.push(t) >= longest) break;
+      }
+      if (!words.length) {
+        const fed = end === "<" || (!end.startsWith("-") && !/^["']/.test(tail) && /(?:^|[^|])\|&?\s*(?:&\s*)?$/.test(command.slice(Math.max(0, at - 20), at)));
+        if (end === "--mcp" || fed) doubt("--mcp (the CLI's MCP server: the tool calls it is sent are not read here)");
+        else if (end === "$") doubt("$…");
+      } else if (domains.has(words[0]) && !words.some((_, n) => reads.has(words.slice(0, n + 1).join(" ")))) {
+        doubt(words.join(" ") + (end === "$" ? " $…" : ""));
+      }
     }
   }
 }
