@@ -5,8 +5,15 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
-## 0.62.0 — 2026-12-06
+## 0.62.0 — 2026-12-07
 
+- **Security: update to this version.** Some command lines could change Gainsight without
+  the approval prompt and without a journal entry, in 0.61.0 and before. The guard reads a
+  command line to find the `gs-admin` calls in it, and it missed calls the shell ran, such
+  as one inside double quotes (`x="$(gs-admin …)"`) or after an escaped quote (two names
+  with apostrophes on one line). It now also prompts whenever a line names `gs-admin` and
+  holds the words of a command that changes Gainsight, however the line is quoted. So a
+  line that only mentions such a command, in a comment or a message, prompts too.
 - **The approval prompt names the tenant your login targets.** Before a command that
   changes Gainsight, the prompt used to list every tenant in the workspace and warn when
   any was production. Which tenant a command reaches is decided by the machine's gs-admin

@@ -403,6 +403,7 @@ for (const cmd of catalog.commands ?? []) {
 // (the isolated-copy fixtures rely on exactly that).
 let bundledCliVer = null;
 const unionPromoted = new Set();
+const bundledOnly = []; // mutating commands the bundled catalog lists and the primary does not — the plain-text net's
 // One stable key per catalog entry, whichever of path/shortPath it carries —
 // promotion writes and every consumer read go through this, so a hand-trimmed
 // entry with only a shortPath keeps its version note and journal basis.
@@ -522,6 +523,7 @@ if (catalogFromWorkspace) {
       bundledCliVer = bundled.meta?.cliVersion ?? "unknown";
       for (const bc of bundled.commands) {
         if (!bc?.mutating) continue;
+        if (![bc.path, bc.shortPath].some((p) => p && known.has(p))) bundledOnly.push(bc);
         for (const p of [bc.path, bc.shortPath]) {
           if (!p) continue;
           const entry = known.get(p);
@@ -1224,7 +1226,7 @@ const expansionNames = new Set();
 // PowerShell accepts any prefix abbreviation of -Command (-c … -command;
 // -EncodedCommand is base64 and stays out of scope); cmd takes /c and /k.
 // Payloads can nest (`bash -c "bash -c '…'"`), so the re-scan recurses,
-// bounded — nesting deeper than the bound falls back to today's behavior.
+// bounded — what nests deeper is left to the plain-text net (F-609).
 // Re-tokenizing a payload can flip unbalancedQuote (an odd quote INSIDE the
 // payload), which triggers the top-level quote-blind pass — union-only, so it
 // can only add asks. Recognizing more spellings only ever ADDS asks
@@ -1276,8 +1278,8 @@ const expansionNames = new Set();
 // asks with the same caveat (the verify-direction trade, same class as
 // `xargs gs-admin`); and a here-string piped into `iex` is denied by the
 // pipe-safety lint before any payload rule runs. A residual is a spelling where
-// a mutation EXECUTES unseen — none of these qualifies. (The variable-fed eval
-// that DOES qualify — `$s = @'…'@` then `iex $s`, `eval "$s"` — is in the file.)
+// a mutation EXECUTES unseen — none of these qualifies. (A variable-fed eval —
+// `$s = @'…'@` then `iex $s`, `eval "$s"` — was one until the plain-text net.)
 //
 // CLOSED and no longer residuals (F-247, Bradley-directed): option-after-flag
 // spellings (`bash -c -x '…'`, `bash -c -- '…'`) and positional powershell
@@ -1819,6 +1821,74 @@ if (unbalancedQuote) {
   for (const v of fresh.varSubs) { blindOnly.add(v); varSubs.push(v); }
 }
 
+// The plain-text net (F-609). The scans above read the line as a shell would,
+// and no reader of shell text is complete: a call inside double quotes
+// (`x="$(gs-admin jo p save)"`), behind an escape the lexer takes for a quote,
+// in a payload it does not locate, ran with no ask and no journal row. So a line
+// that names gs-admin is read once more as a bag of words, with no grammar at
+// all: the words of a mutating catalog command standing in a row anywhere on it
+// are a finding, unless the scans already have that command. It asks on prose
+// that spells one out (`echo "then run gs-admin jo p save"`), and that is the
+// trade: an extra prompt against a lost one. It only adds (tenet 3).
+// Two spellings of the words: quote and escape characters as separators, and
+// removed (`s""ave`); flags dropped; each level long or short, as the CLI takes
+// them (`jo p nodes remove`); both catalogs. Short commands are prose too often:
+// two words (`report update`) count only right after gs-admin, one (login,
+// logout, config) only on a line with --base-url, which moves the tenant.
+// The line must name gs-admin itself, not a word that contains it (an escaped
+// letter may stand before it: `"Get-Date\`ngs-admin …"`).
+if (/(?:^|[^\w.-]|[\\`][A-Za-z])gs-admin(?![\w-])/i.test(command)) {
+  const scansFound = hits.length + overrideHits.length + unknowns.length + varSubs.length;
+  const phrases = new Map();
+  let longest = maxWords;
+  for (const cmd of [...new Set(known.values()), ...bundledOnly]) {
+    if (!cmd.mutating) continue;
+    const long = (cmd.path ?? cmd.shortPath).split(" ");
+    const short = (cmd.shortPath ?? cmd.path).split(" ");
+    const levels = long.map((w, i) => [...new Set([w, long.length === short.length ? short[i] : w, i === 0 ? nsToAlias.get(w) ?? w : w])]);
+    for (const p of levels.reduce((acc, ws) => acc.flatMap((a) => ws.map((w) => (a ? `${a} ${w}` : w))), [""])) phrases.set(p, cmd);
+    phrases.set(short.join(" "), cmd);
+    longest = Math.max(longest, long.length, short.length);
+  }
+  const isName = (w) => /gs-admin$/i.test(w ?? "");
+  const have = new Set(hits.map((h) => cmdKey(h.cmd)));
+  for (const glue of [" ", ""]) {
+    const all = command.replace(/["'`\\^]/g, glue).split(/[^A-Za-z0-9_-]+/).filter(Boolean);
+    const ws = all.filter((w) => !w.startsWith("-"));
+    for (let i = 0; i < ws.length; i++) {
+      for (let n = Math.min(longest, ws.length - i); n >= 1; n--) {
+        const phrase = ws.slice(i, i + n).join(" ");
+        const cmd = phrases.get(phrase);
+        if (!cmd && !known.has(phrase)) continue;
+        const counts = n > 2 || (n === 1 ? all.includes("--base-url") : isName(ws[i - 1]) || (/^(?:exe|cmd|bat|ps1)$/i.test(ws[i - 1] ?? "") && isName(ws[i - 2])));
+        if (cmd && counts && !have.has(cmdKey(cmd))) {
+          have.add(cmdKey(cmd));
+          hits.push({ cmd, args: [], operand: false, masked: false, blind: true });
+        }
+        break; // the longest command standing here, a read included
+      }
+    }
+  }
+  // Two more the scans pass in silence, on a line where nothing was found: a
+  // subcommand only a variable completes, in text they cannot read (`echo
+  // "$(gs-admin jo p $v)"` — plain, it is coached); and the CLI's MCP server,
+  // whose tool calls arrive on its input.
+  if (!scansFound && !hits.length) {
+    for (const m of command.matchAll(/gs-admin(?:\.(?:exe|cmd|bat|ps1))?((?:\s+[a-z][a-z-]*){1,3})\s+["']?[$`@]/gi)) {
+      const text = m[1].trim().split(/\s+/);
+      const ns = aliasToNs.get(text[0]) ?? text[0];
+      if (!nsToAlias.has(ns) || known.has(text.join(" ")) || known.has([ns, ...text.slice(1)].join(" ")) || known.has([nsToAlias.get(ns), ...text.slice(1)].join(" "))) continue;
+      varSubs.push(`${text.join(" ")} $…`);
+      blindOnly.add(`${text.join(" ")} $…`);
+    }
+    if (/(?:^|\s)--mcp(?![\w-])/.test(command) || /\|&?\s*gs-admin(?:\.(?:exe|cmd|bat|ps1))?\s*(?:$|[;&|)\n])/i.test(command)) {
+      const text = "--mcp (the CLI's MCP server: the tool calls it is sent are not read here)";
+      unknowns.push(text);
+      blindOnly.add(text);
+    }
+  }
+}
+
 // ── Change journal (PostToolUse): the command ran, so any mutation in it was
 // approved — record it. Unknown-to-catalog commands are journaled too (same
 // fail-closed reasoning as the ask above: they may have mutated).
@@ -2124,7 +2194,7 @@ if (hits.length || overrideHits.length || unknowns.length || varAskPart || lintA
       const prod = atLogin.find((t) => t.env === "production");
       const t = prod ?? atLogin[0];
       tenantNote =
-        `The gs-admin login targets ${t.slug} (${t.url})${prod ? "" : ", recorded as a sandbox"} — confirm \`gs-admin whoami\` matches before approving.` +
+        `The gs-admin login targets ${t.slug} (${clean(login)})${prod ? "" : ", recorded as a sandbox"} — confirm \`gs-admin whoami\` matches before approving.` +
         (prod ? " ⚠ This tenant is PRODUCTION (recorded at setup) — verify the target before approving." : "");
     } else if (login !== null && !atLogin.length) {
       tenantNote = `The gs-admin login targets ${clean(login)}, which no manifest in this workspace records — ⚠ it may be PRODUCTION. ${tenantNote}`;
@@ -2213,7 +2283,7 @@ if (hits.length || overrideHits.length || unknowns.length || varAskPart || lintA
     unknowns.some((u) => blindOnly.has(u)) || varSubs.some((v) => blindOnly.has(v))
   ) {
     parts.push(
-      "Caveat: this command's quoting is unbalanced, and some or all of the flagged text was " +
+      "Caveat: this command line could not be read with certainty, and some or all of the flagged text was " +
         "found only by a quote-blind re-scan — it may be inert (quoted prose, a heredoc body). " +
         "Check whether it actually invokes gs-admin before approving."
     );
@@ -2464,7 +2534,7 @@ async function journalMutations() {
     // quoted prose), so their entries carry an explicit unverified note instead
     // of reading as an applied change.
     const BLIND_NOTE =
-      "found only by the quote-blind re-scan (this command's quoting is unbalanced) — " +
+      "found only by the quote-blind re-scan (this command line could not be read with certainty) — " +
       "the flagged text may not have executed as a gs-admin invocation; verify before " +
       "treating this entry as an applied change";
     // F-051, BLIND_NOTE's first-pass sibling: matched in operand position, so

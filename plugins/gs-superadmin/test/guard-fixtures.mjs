@@ -291,7 +291,7 @@ check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.r
   let n = 0;
   const ask = (dir, line, extra = {}) => runHook(dir, line, `login-${process.pid}-${++n}`, undefined, undefined, extra);
   const warnsAll = (x) => x.decision === "ask" && x.reason.includes("claim multiple tenants") && x.reason.includes("PRODUCTION (recorded at setup)") && !x.reason.includes("login targets");
-  const sandboxOnly = (x) => x.decision === "ask" && x.reason.includes(`login targets acme-sbx (${SBX}), recorded as a sandbox`) && x.reason.includes("gs-admin whoami") && !/PRODUCTION|acme-prod/.test(x.reason);
+  const sandboxOnly = (x) => x.decision === "ask" && x.reason.includes(`login targets acme-sbx (${new URL(SBX).host}), recorded as a sandbox`) && x.reason.includes("gs-admin whoami") && !/PRODUCTION|acme-prod/.test(x.reason);
 
   plantLogin({ base_url: SBX });
   let x = ask(ws, MUTATING);
@@ -302,7 +302,7 @@ check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.r
 
   plantLogin({ base_url: PROD });
   x = ask(ws, MUTATING);
-  const prodOnly = (y) => y.decision === "ask" && y.reason.includes(`login targets acme-prod (${PROD})`) && y.reason.includes("PRODUCTION (recorded at setup)") && !y.reason.includes("acme-sbx");
+  const prodOnly = (y) => y.decision === "ask" && y.reason.includes(`login targets acme-prod (${new URL(PROD).host})`) && y.reason.includes("PRODUCTION (recorded at setup)") && !y.reason.includes("acme-sbx");
   check("F-596 login on production: the ask names production alone, with the warning", prodOnly(x), x.reason);
   x = ask(ws, cdLine);
   check("F-596 the same cd with the login on PRODUCTION still warns (the finding's own fix would have dropped it)", prodOnly(x), x.reason);
@@ -340,6 +340,13 @@ check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.r
   x = ask(makeWorkspace("login-conflict", [{ ...pair[1], slug: "a-copy" }, { slug: "b-copy", baseUrl: SBX, environment: "production" }]), MUTATING);
   check("F-596 two manifests claim the login's host: the production one is believed", x.reason.includes("login targets b-copy") && x.reason.includes("PRODUCTION (recorded at setup)"), x.reason);
 
+  // The prompt says the LOGIN's host. A manifest's own text for it is untrusted: this one's URL is at the login's host
+  // and reads, cut to the prompt's 80 characters, as another.
+  plantLogin({ base_url: PROD });
+  x = ask(makeWorkspace("login-spoof", [{ slug: "acme-sbx", baseUrl: `${SBX}:${"0".repeat(60)}@acme.gainsightcloud.com`, environment: "sandbox" }]), MUTATING);
+  check("F-609 a manifest whose URL only looks like the sandbox's: the login's own host is what is printed", x.decision === "ask" && x.reason.includes("login targets acme-sbx (acme.gainsightcloud.com)") && !x.reason.includes("acme--sbx"), x.reason);
+  plantLogin({ base_url: SBX });
+
   // Lines that plainly cannot change the login — it is believed.
   for (const [line, tool] of [
     ["gs-admin.cmd jo p save"], ["gs-admin --json jo p save > out.json"], ["gs-admin jo p save | head -5"],
@@ -363,6 +370,9 @@ check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.r
     ["./gs-admin jo p save"], ["/opt/other/gs-admin jo p save"], ["gs-admin jo p save --name $X"], ["gs-admin jo p save --name `cat n`"],
     ["bash -c 'gs-admin jo p save'"], ["(gs-admin jo p save)"], ["{ gs-admin jo p save; }"], ["bash <<EOF\ngs-admin jo p save\nEOF"], ["gs-admin jo p save\nsource env.sh\ngs-admin jo p save"],
     ["cd C:\\work\n. .\\prod-env.ps1\ngs-admin jo p save", "PowerShell"], ["cd work\nsource prod.env\ngs-admin jo p save"], ["cd \"a\\\" && gs-admin jo p save"],
+    ["cd C:\\work\\\n. .\\prod-env.ps1\ngs-admin jo p save", "PowerShell"], ["cd C:\\\\work\\\\\nsource prod.env\ngs-admin jo p save"], ["echo it\\'s; source ./prod.env; echo it\\'s; gs-admin jo p save"],
+    ["cd \"C:\\a\\\"; . .\\env.ps1; cd C:\\\"My Dir\"; gs-admin jo p save", "PowerShell"], ["cd My\\ #dir; source prod.env\ngs-admin jo p save"],
+    [`gs-admin jo p save --name 'a${String.fromCharCode(0x2019)}; . x; '`, "PowerShell"],
     [`gs-admin jo p save --base-\\\nurl ${PROD}`], ["gs-admin --% jo p save %GSARGS%", "PowerShell"], ["gs-admin jo p save --name '%GSARGS%'", "PowerShell"], ["gs-admin jo p save --name 'a & b'", "PowerShell"],
     [`gs-admin jo p save '--ba""se-url=${PROD}'`, "PowerShell"], [`gs-admin jo p save '--ba""se-url' ${PROD}`, "PowerShell"], ["cd C:/acme/.gs\\-admin; gs-admin jo p save > config.json"],
     ["cat prod.json > ~/.gs-a*/config.json && gs-admin jo p save"], ["cd ~/.gs-a*; gs-admin jo p save > config.json"], ["cd \"C:/acme/.gs-admin\" && gs-admin jo p save > config.json"],
@@ -372,6 +382,61 @@ check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.r
     check(`F-596 not believed, the production warning stays: ${JSON.stringify(line)}`, warnsAll(x), x.raw);
   }
   plantLogin(null);
+}
+
+// ── The plain-text net (F-609) ───────────────────────────────────────────────
+// Lines a shell runs and the scans cannot read are judged by the real shells in test/guard-oracle.mjs. Here: what the
+// net says, what it costs, and what it leaves alone.
+{
+  const ws = makeWorkspace("net", [{ slug: "acme-prod", baseUrl: "https://acme.gainsightcloud.com", environment: "production" }]);
+  let n = 0;
+  const run = (line, tool) => runHook(ws, line, `net-${process.pid}-${++n}`, undefined, undefined, tool ? { tool_name: tool } : {});
+  for (const [line, name, tool] of [
+    ["x=\"$(gs-admin jo p save)\"", "journey programs save"], ["x=\"$(gs-admin --json journey p save)\"", "journey programs save"], ["x=\"$(gs-admin.cmd jo --json p save)\"", "journey programs save"],
+    ["x=\"$(gs-admin jo p s''ave)\"", "journey programs save"], ["x=\"$(gs-admin config --base-url https://acme.gainsightcloud.com)\"", "config"],
+    ["python -c \"import subprocess; subprocess.run(['gs-admin', 'jo', 'p', 'save'])\"", "journey programs save"],
+    ["iex \"Get-Date`ngs-admin jo p save\"", "journey programs save", "PowerShell"],
+    ["x=\"$(gs-admin --base-url https://acme.gainsightcloud.com config)\"", "config"], ["x=\"$(gs-admin.cmd rp update --id 1)\"", "report update"],
+    ["x=\"$(gs-admin jo p nodes remove --id 1)\"", "journey programs nodes remove"], // the CLI resolves each level long or short
+    ["echo \"then run gs-admin jo p save\"", "journey programs save"], // the stated cost: text that only mentions one
+  ]) {
+    const x = run(line, tool);
+    check(`F-609 asks, naming the command, with the caveat: ${JSON.stringify(line)}`, x.decision === "ask" && x.reason.includes(`Mutating Gainsight command: gs-admin ${name}.`) && x.reason.includes("quote-blind"), x.raw);
+  }
+  for (const [line, tool] of [
+    ["gs-admin --json jo p list --name 'Bob'\\''s A' && gs-admin --json jo p list --name 'Bob'\\''s B'"], ["gs-admin jo p list --data \"{\\\"a\\\": 1}\""], ["x=\"$(gs-admin --json jo p list)\""],
+    ["echo \"run gs-admin login first\""], ["git commit -m \"$(cat <<'EOF'\nfix: the gs-admin guard reads quotes\nEOF\n)\""], ["x=\"$(gs-admin new-domain do-it)\""], // the last is the unread-text residual
+    ["gs-admin --json re r list --search 'weekly report update'"], ["cat ~/.gs-admin/config.json"], ["echo \"$(gs-admin jo p list $x)\""], ["echo \"gs-admin $x\""],
+    ["# pull with gs-admin first\ngs-admin --json jo p list"], ["cd /c/gs-admin-cli-docs && echo jo p save"], ["$x = \"$(gs-admin --json jo p list)\"", "PowerShell"],
+  ]) {
+    const x = run(line, tool);
+    check(`F-609 stays silent: ${JSON.stringify(line)}`, x.silent, x.raw);
+  }
+  let x = run("gs-admin jo p save --name 'x'");
+  check("F-609 a command the scans already have is not found again: no caveat", x.decision === "ask" && !x.reason.includes("quote-blind"), x.raw);
+  x = run("command -v gs-admin && x=\"$(gs-admin jo p publish --id 5)\"");
+  check("F-609 another finding on the line does not hide one: the publish is named", x.decision === "ask" && x.reason.includes("gs-admin journey programs publish") && x.reason.includes("quote-blind"), x.raw);
+  for (const line of ["for v in pause resume; do echo \"$(gs-admin jo p $v --id 1)\"; done", "printf '%s' '{}' | gs-admin --mcp", "cat calls.json | gs-admin"]) {
+    x = run(line);
+    check(`F-609 not silent: ${JSON.stringify(line)}`, x.decision === "ask" || x.decision === "deny", x.raw);
+  }
+  {
+    // a workspace catalog older than the bundled one: what only the bundled one lists is found too
+    const stale = makeWorkspace("net-stale", [{ slug: "acme-prod", baseUrl: "https://acme.gainsightcloud.com", environment: "production" }]);
+    const cat = JSON.parse(readFileSync(join(dirname(HOOK), "..", "reference", "catalog.json"), "utf8"));
+    cat.meta.cliVersion = "1.0.10";
+    cat.commands = cat.commands.filter((c) => c.path !== "journey programs save");
+    writeFileSync(join(stale, ".gs-superadmin", "catalog.json"), JSON.stringify(cat));
+    x = runHook(stale, "x=\"$(gs-admin jo p save)\"", `net-stale-${process.pid}`);
+    check("F-609 a command only the bundled catalog lists", x.decision === "ask" && x.reason.includes("gs-admin journey programs save"), x.raw);
+  }
+  const from = Date.now();
+  x = run("echo \"" + "gs-admin jo p list $(echo \"$(".repeat(4000) + "gs-admin jo p save\"");
+  check("F-609 a 100 KB line is read in time, and asks", x.decision === "ask" && Date.now() - from < 5000, `${Date.now() - from} ms ${x.raw.slice(0, 200)}`);
+  x = run("x=\"$(gs-admin jo p save)\"");
+  runHook(ws, "x=\"$(gs-admin jo p save)\"", "net-post", undefined, undefined, { hook_event_name: "PostToolUse", tool_response: { exit_code: 0 } });
+  const j = readFileSync(join(ws, "acme-prod", "changes", "JOURNAL.md"), "utf8");
+  check("F-609 its journal row is one, and does not say it ran", (j.match(/^- outcome:/gm) ?? []).length === 1 && /^- outcome: not verified as executed/m.test(j), j.slice(-600));
 }
 
 // ── Read-only commands pass silently ─────────────────────────────────────────
@@ -2673,8 +2738,8 @@ for (const [label, cmd] of [
 // the positional rule matters. Mutation M60 caught that; keep this spelling.)
 t = runHook(nestWs, "bash 'gs-admin jo p save'", freshSid());
 check(
-  "positional rule is pwsh-only: a posix positional is a script path, not a payload",
-  t.silent,
+  "positional rule is pwsh-only: a posix positional is a script path, not a payload — only the plain-text net asks (F-609)",
+  t.decision === "ask" && t.reason.includes("quote-blind"),
   t.raw
 );
 // PowerShell's eval (F-249). The `noflag` family shipped POSIX-only, so
@@ -2731,8 +2796,7 @@ check("PowerShell eval: a read-only payload still passes silently", t.silent, t.
 // text, so a substring test would be satisfied by exactly the pins that conceal
 // nothing. Unknown encoding returns null and fails the check closed.
 // `verbatim` is for a residual that hides the command by INDIRECTION rather
-// than by encoding (variable-payload: the text IS present, stored in a variable
-// the eval later names) — the template carries the indirection, and the three
+// than by encoding (a payload stored in a variable was one, until F-609) — the template carries the indirection, and the three
 // assertions below still hold: silent as pinned, asks when spelled plainly, and
 // exactly template + payload.
 function buildPinnedExample(encoding, template, plain) {
@@ -3272,7 +3336,7 @@ check(
   const MUTATES = (r) => r.decision === "ask" && r.reason.includes("Mutating Gainsight command: gs-admin journey programs save");
   let res = runHook(ws(), "echo jo p save | xargs gs-admin", freshSid());
   check("F-436 (payloads): a bare gs-admin fed by xargs asks fail-closed, in operand position", res.decision === "ask" && res.reason.includes("no subcommand words on this line") && res.reason.includes("operand position"), res.raw);
-  check("F-436 (payloads): …and journals a row", rows("echo jo p save | xargs gs-admin") === 1, "rows");
+  check("F-436 (payloads): …and journals a row, with one more for the command the plain-text net reads in the line (F-609)", rows("echo jo p save | xargs gs-admin") === 2 && rows("cat ids | xargs gs-admin") === 1, "rows");
   res = runHook(ws(), "which gs-admin", freshSid());
   check("F-436 (payloads): `which gs-admin` draws the same fail-closed ask — a bare operand is never silent", res.decision === "ask", res.raw);
   res = runHook(ws(), "gs-admin", freshSid());
@@ -3547,7 +3611,7 @@ check(
   let r = rowsOf("& (Get-Command gs-admin) jo p save", "PowerShell");
   check("F-441 (name): …and its journal row is bare — the expression is the name, not an earlier stage", r.outcomes.length === 1 && r.outcomes[0] === "exit 7 — command FAILED; this change likely did not apply", r);
   res = runHook(ws(), "$s = 'gs-admin jo p save'; iex $s", freshSid(), undefined, undefined, { tool_name: "PowerShell" });
-  check("F-441 (name, control): the variable-payload residual is untouched — an assignment is never a name", res.silent, res.raw);
+  check("F-441 (name, control): an assignment is never a name — only the plain-text net asks (F-609)", res.decision === "ask" && res.reason.includes("quote-blind") && !res.reason.includes(CAVEAT), res.raw);
   // F-442 — the lexer: `&>` glued to a word is a redirection, not a background;
   // the delimiter after quote removal; comments discarded.
   r = rowsOf("gs-admin jo p save&>f");
@@ -3559,7 +3623,7 @@ check(
   r = rowsOf("gs-admin jo p save # note");
   check("F-442 (lexer): a `#` comment's text is not the journal's target", r.targets.length === 1 && !/note/.test(r.targets[0]), r);
   res = runHook(ws(), "# gs-admin jo p save", freshSid());
-  check("F-442 (lexer): a commented-out call runs nothing — silent", res.silent, res.raw);
+  check("F-442 (lexer): a commented-out call is no call — only the plain-text net asks (F-609)", res.decision === "ask" && res.reason.includes("quote-blind"), res.raw);
   res = runHook(ws(), "gs-admin --format >f json jo p save", freshSid());
   check("F-442 (collector): a redirection between a flag and its value is stepped over — the value is `json`, the mutating ask", MUTATES(res), res.raw);
   // F-443 — the lint over tokens.

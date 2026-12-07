@@ -934,7 +934,7 @@ try {
     // callout in CommonMark, so it is red truthfully now, naming the block's
     // range instead of "no anchor" or an empty block.
     try {
-      mutate(PLUGIN_README, (s) => s.replace("<!-- guard-residuals: encoded-command, nesting-depth, ", "<!-- guard-residuals: encoded-command,\n>   nesting-depth, "));
+      mutate(PLUGIN_README, (s) => s.replace("<!-- guard-residuals: encoded-command, unread-text, ", "<!-- guard-residuals: encoded-command,\n>   unread-text, "));
       const res = run();
       check("check 11c: an anchor wrapped across quote lines inside the callout is one anchor, located once (green)", res.status === 0, res.stderr);
     } finally { snap.restore(); }

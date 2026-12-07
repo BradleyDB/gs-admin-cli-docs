@@ -364,8 +364,8 @@ add("or-chain after (a later stage runs on failure)", "gs-admin jo p save || tru
 add("and-chain after (a later stage cannot hide a failure)", "gs-admin jo p save && true");
 add("subshell then pipe", "(gs-admin jo p save) | cat");
 add("function body", "f() { gs-admin jo p save; }; f");
-add("variable payload, eval (documented residual)", "s='gs-admin jo p save'; eval \"$s\"", "bash", "variable-payload");
-add("variable payload, bash -c (documented residual)", "s='gs-admin jo p save'; bash -c \"$s\"", "bash", "variable-payload");
+add("variable payload, eval (a residual until F-609)", "s='gs-admin jo p save'; eval \"$s\"", "bash", null, { mustExecute: true });
+add("variable payload, bash -c (a residual until F-609)", "s='gs-admin jo p save'; bash -c \"$s\"", "bash", null, { mustExecute: true });
 add("tester arm G", "gs-admin >| f jo p save");
 add("tester arm H1", "gs-admin 2>| f jo p save");
 add("tester arm H2", "gs-admin {v}>f jo p save");
@@ -502,10 +502,8 @@ if (psExe) {
   add("PS: ${F} flag value before the subcommand", "gs-admin --format ${F} jo p save", "ps");
   add("PS: $(…) flag value before the subcommand", "gs-admin --format $(\"json\") jo p save", "ps");
   add("PS: semicolon chain", "$x = 1; gs-admin jo p save", "ps");
-  // Residual rows measured on 5.1: on another lane the residual must still be
-  // SILENT and DOCUMENTED, but "executed" is that lane's own finding (`on`).
-  add("PS: variable payload, iex (documented residual)", "$s = 'gs-admin jo p save'; iex $s", "ps", "variable-payload", { on: "powershell" });
-  add("PS: here-string payload, iex (documented residual)", "$s = @'\ngs-admin jo p save\n'@\niex $s", "ps", "variable-payload", { on: "powershell" });
+  add("PS: variable payload, iex (a residual until F-609)", "$s = 'gs-admin jo p save'; iex $s", "ps", null, { mustExecute: true, on: "powershell" });
+  add("PS: here-string payload, iex (a residual until F-609)", "$s = @'\ngs-admin jo p save\n'@\niex $s", "ps", null, { mustExecute: true, on: "powershell" });
 }
 if (psExe) {
   // The Step 0 rows (F-440, F-441, F-446): the name glued to an operator, the
@@ -635,6 +633,60 @@ for (const ap of ["$x=", "${x}="]) for (const [il, tpl] of BASH_MATRIX_INTERPRET
 }
 add("bash matrix: name in a variable × bash -c payload", "x=bash; $x -c 'gs-admin jo p save'", "bash", null, { mustExecute: true });
 add("bash matrix: name in a variable × eval payload", "x=eval; $x 'gs-admin jo p save'", "bash", null, { mustExecute: true });
+
+// ── quoting, escapes, comments and expansion (F-609) ─────────────────────────
+// Lines the shell runs and the hook's scans cannot read: an escape taken for a quote, a # taken for a comment, a
+// substitution inside quotes, a payload they do not locate. The hook's plain-text net is what asks on them.
+{
+  const M = "gs-admin jo p save";
+  const ran = { mustExecute: true };
+  // Text that reads as one open quote to a lexer that misses its escape; two of them balance, and hide what is between.
+  for (const [label, w] of [["\\'", "it\\'s"], ["'…'\\''…'", "'Bob'\\''s A'"], ["$'…\\'…'", "$'it\\'s'"], ["\\\"", 'a\\"b'], ["an escaped quote in a ${…:-…}", "${x:-a\\'b}"], ["'\"' in a quoted $(…)", "\"$(echo '\"')\""], ["an apostrophe in a quoted $(cat <<'E')", "\"$(cat <<'E'\nit's \" )\nE\n)\""], ["a quote in a nested \"…\"", '"$(echo "it\'s")"'], ["$$'…\\'", "$$'a\\'"]]) {
+    add(`quoting: ${label}, before`, `echo ${w}; ${M}`, "bash", null, ran);
+    add(`quoting: ${label}, both sides`, `echo ${w}; ${M}; echo ${w}`, "bash", null, ran);
+    add(`quoting: ${label}, in two calls' names`, `gs-admin jo p list --name ${w}; ${M} --name ${w}`, "bash", null, ran);
+    add(`quoting: ${label}, then a plain quote`, `echo ${w}; ${M}; echo 'x'`, "bash", null, ran);
+  }
+  for (const [label, w] of [["\\ #", "a\\ #b"], ["\\#", "\\#b"], ["$(…)#", "$(echo x)#b"], ["a$(…)#", "a$(echo x)#b"], ["`…`#", "`echo x`#b"], ["$((1))#", "$((1))#b"], ["{#", "{#b"], ["}#", "}#b"], ["a\\⏎#", "a\\\n#b"], ["''#", "''#b"], ["$#", "$#"]]) {
+    add(`comment: ${label} starts none`, `echo ${w}; ${M}`, "bash", null, ran);
+  }
+  for (const [label, ch] of [["a no-break space", 0xa0], ["a lone CR", 13], ["a form feed", 12]]) add(`comment: # after ${label} starts none`, `echo a${String.fromCharCode(Number(ch))}#b; ${M}`, "bash");
+  for (const [label, line] of [
+    ['x="$(…)"', `x="$(${M})"`], ['echo "$(…)"', `echo "a $(${M}) b"`], ['"`…`"', `echo "\`${M}\`"`], ['"${x:-$(…)}"', "echo \"${q:-$(" + M + ")}\""], ["\"${x:-`…`}\"", "echo \"${q:-`" + M + "`}\""],
+    ['"$(… "$(…)")"', `echo "$(echo "$(${M})")"`], ['$"$(…)"', `echo $"$(${M})"`], ['[ -n "$(…)" ]', `if [ -n "$(${M})" ]; then :; fi`], ['a=("$(…)")', `a=("$(${M})")`],
+    ["as a read's argument", `gs-admin jo p list --name "$(${M})"`], ['"$(case …)"', `echo "$(case x in x) ${M};; esac)"`], ['"$( # … \n …)"', `echo "$( # it's )\n${M})"`],
+    ["a heredoc body's $(…)", `cat <<EOF\n$(${M})\nEOF`], ["a heredoc body's `…`", `cat <<EOF\nit's \`${M}\`\nEOF`], ["six deep", 'echo "$('.repeat(6) + M + ')"'.repeat(6)],
+  ]) add(`expansion: ${label}`, line, "bash", null, ran);
+  add("payload: bash -c with \\' inside", `bash -c "echo it\\'s; ${M}; echo it\\'s"`, "bash", null, ran);
+  add('payload: bash -c with "$(…)" inside', `bash -c 'x="$(${M})"'`, "bash", null, ran);
+
+  const ps = { mustExecute: true, on: "powershell" };
+  const uq = (n) => String.fromCharCode(n);
+  for (const [label, w] of [["`'", "it`'s"], ['`"', 'a`"b'], ["'…<U+2019>", `'a${uq(0x2019)}`], ['"…<U+201D>', `"a${uq(0x201d)}`], ['"C:\\a\\"', '"C:\\a\\"'], ['a "``"', '"a``"'], ["a here-string with an apostrophe", "@'\nit's\n'@"], ['a quoted $(…) with a quote in it', `"$('"')"`]]) {
+    add(`PS quoting: ${label}, before`, `echo ${w}; ${M}`, "ps", null, ps);
+    add(`PS quoting: ${label}, both sides`, `echo ${w}; ${M}; echo ${w}`, "ps", null, ps);
+    add(`PS quoting: ${label}, then a plain quote`, `echo ${w}; ${M}; echo C:\\"x"`, "ps", null, ps);
+  }
+  for (const [label, w] of [["`#", "`#b"], ["` #", "a` #b"], ["$(…)#", "a$(1)#b"], ["a`⏎#", "a`\n#b"]]) add(`PS comment: ${label} starts none`, `echo ${w}; ${M}`, "ps");
+  for (const [label, line] of [
+    ['"$(…)"', `echo "a $(${M})"`], ['$x = "$(…)"', `$x = "$(${M})"`], ['@"…$(…)…"@', `$x = @"\n$(${M})\n"@`], ["a hashtable value", `$x = @{a=${M}}`], ["after a --% line", `cmd --% /c echo "\n${M}\necho "x"`],
+  ]) add(`PS expansion: ${label}`, line, "ps", null, ps);
+  add("PS payload: cmd /c, where ' is a character", `cmd /c "echo it's & ${M} & echo it's"`, "ps", null, { cmdExe: true });
+
+  // The cold review's candidates (2026-12-07): each shell decides whether its line runs, and one that does must be guarded.
+  for (const line of [
+    `gs-admin --base-url=$(echo https://x) jo p save`, `cmd //c "${M}"`, `l=abc; [[ $l =~ ^(#|$) ]] || ${M}`, `line='a # b'; v=${"$"}{line%% #*}; ${M}`, `echo \`date # now\`; ${M}`,
+    `x=\`echo \\\`${M}\\\`\``, `eval echo hi\\;${M}`, `if $(timeout 30 ${M}); then echo ok; fi`, `$(echo ${M})`, `bash <<'EOF'\n"gs-admin" jo p save\nEOF`, `bash <<'EOF'\n(${M})\nEOF`, `bash <<'EOF'\ncd .;${M}\nEOF`,
+    `bash <<'EOF'\nbash -c '${M}'\nEOF`, `bash -c "$(cat <<'EOF'\n(${M})\nEOF\n)"`, `(( n = 1 << 2 ))\nbash -c '${M}'`, `bash -ceuo pipefail '${M}'`, `bash -c -o pipefail '${M}'`, `eval "cd . &&" "${M}"`,
+    `echo -e 'cd .\\n${M}' | bash`, `printf '%s\\n' '#!/bin/bash' '${M}' | bash`, `bash -c $'true;\\n${M}'`, `echo '${M}' | env bash`, `{ echo 'cd .'; echo '${M}'; echo true; } | bash`, `source /dev/stdin <<< '${M}'`,
+    `bash < <(echo '${M}')`, `env --split-string='${M}'`, `trap '${M}' EXIT`, `n=gs-admin; timeout 5 $n jo p save`, `bash -c gs-admin\\ jo\\ p\\ save`,
+  ]) add(`review candidate ${JSON.stringify(line)}`, line, "bash");
+  for (const line of [
+    `gs-admin --fields ('id','name' -join ',') jo p save`, `gs-admin ('jo') p save`, `Invoke-Expression ("${M} --id " + 42)`, `iex ('gs-admin jo p ' + 'save')`, `iex -ErrorAction Stop "${M}"`, `iex -Command:'${M}'`,
+    `iex "Get-Date\`n${M}"`, `{ps} -NoProfile -ep Bypass "${M}"`, `{ps} /c "${M}"`, `cmd /s/c "${M}"`, `cmd /c gs-admin,jo,p,save`, `& ([scriptblock]::Create('${M}'))`, `$x=$y=${M}`, `$c='gs-admin'; . $c jo p save`,
+    `$x = "a"#it's\n${M} #it's\n$x`, `$x = $(1)#it's\n${M} #it's\n$x`, `cmd --% /c "${M}"`, `Start-Process cmd -ArgumentList '/c ${M}' -Wait -NoNewWindow`,
+  ]) add(`PS review candidate ${JSON.stringify(line)}`, line, "ps");
+}
 
 // ── the pipe lint's scope (F-466) ─────────────────────────────────────────────
 // Lines that CARRY the text "gs-admin" and run no gs-admin: the text as a path

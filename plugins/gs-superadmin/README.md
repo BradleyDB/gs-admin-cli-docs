@@ -639,8 +639,11 @@ the decision record, including for the retired entries.
 >
 > **The parsing boundary, in full.** The guard finds `gs-admin` by reading the command
 > text, so the boundary is a parsing boundary, and you should be able to see it rather
-> than infer it. These spellings run a mutating command **without** the approval prompt
-> and **without** a journal entry:
+> than infer it. A mutating command the catalog lists draws the prompt wherever its words
+> stand on a line that names `gs-admin` — in quotes, in a substitution, in a comment — so
+> text that only mentions one (`echo "then run gs-admin jo p save"`) prompts too, with a
+> caveat. These spellings run a mutating command **without** the approval prompt and
+> **without** a journal entry:
 >
 > - *Not spelled as the binary.* `npx @gainsight/gs-admin-cli …` (covered instead by the
 >   workspace deny rule setup merges), a node path to the CLI's entry script, a shell
@@ -650,7 +653,7 @@ the decision record, including for the retired entries.
 >   line is read: `$(which gs-admin) jo p save`, `` `which gs-admin` jo p save ``,
 >   `"$(which gs-admin)" jo p save`, `$'gs-admin' jo p save`, `n=gs-admin; $n jo p save`
 >   and PowerShell's `& (Get-Command gs-admin) jo p save` all ask.
-> <!-- guard-residuals: encoded-command, nesting-depth, variable-payload, stdin-payload -->
+> <!-- guard-residuals: encoded-command, unread-text, stdin-payload -->
 > - *Command strings the parser cannot reach.* A mutation inside a nested interpreter's
 >   payload **is** re-scanned — `bash|sh|zsh|dash|ksh -c '…'`, `powershell -Command "…"`,
 >   a positional `powershell "…"`, `cmd /c "…"`, and both shells' eval — `eval '…'` and
@@ -659,17 +662,14 @@ the decision record, including for the retired entries.
 >   assignment that takes the interpreter's output (`$x=iex '…'`, `$x=bash -c '…'`,
 >   `$x=powershell "…"`, `$x=cmd /c '…'`), and a `-Command` standing behind a positional
 >   (`powershell foo.ps1 -Command "…"`) as well as the first positional itself
->   — but not `-EncodedCommand` (base64, where the payload is not shell text at all), and
->   not past three levels of nesting.
-> - *A payload stored in a variable.* The mutation is assigned first — a quoted string or
->   a PowerShell here-string (`$s = @'…'@`) — and evaluated later by name: `eval "$s"`,
->   `bash -c "$s"`, `iex $s`, `Invoke-Expression -Command $s`. A quoted assignment is data,
->   and the variable the eval names carries no text to re-scan; following that dataflow is
->   not a parsing problem, and the guard does not attempt it. Two neighbours are *not*
->   residuals: a heredoc fed straight to an interpreter (`bash <<'EOF' … EOF`) executes
->   its body and still asks, with the operand-position caveat (the same verify-direction
->   trade as `xargs gs-admin`), and a here-string piped into `iex` still draws the
->   shell-safety lint's deny below.
+>   — but not `-EncodedCommand` (base64, where the payload is not shell text at all).
+> - *An unlisted command in unread text.* Spelled plainly, a command the catalog does not list
+>   draws the prompt (fail-closed). Inside double quotes (`x="$(gs-admin …)"`), in a payload
+>   stored in a variable (`eval "$s"`, `iex $s`), or past three nested interpreters, it does
+>   not. Neither do the short ones there: `login`, `logout` or `config` with no `--base-url`,
+>   and a two-word command (`rp update`) that does not stand right after `gs-admin`. A heredoc
+>   fed straight to an interpreter (`bash <<'EOF' … EOF`) executes its body and asks, with
+>   the operand-position caveat.
 > - *Commands from a file or another program's output.* `bash script.sh`, `bash < script.sh`,
 >   `cat script.sh | bash`, `curl … | sh`: the line names a file or an upstream program, not
 >   the commands, so there is nothing to re-scan. The readable stdin shapes are covered — a
