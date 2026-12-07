@@ -3810,7 +3810,7 @@ Expected: item 5's fetch takes a keys file of the templates 4a counted (missing 
 Defer: 2026-11-29 (auto, release ceremony) - past 0.61.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Fix: 2026-12-06 (builder, fix/polish-f596-f607) — er-gaps.mjs writes er-gap-templates-keys.json, the missing and held templates, and step 4c item 5's fetch takes it as its keys file. Sibling, found in review: item 6's fetch had the same fault and takes er-gap-tokenless.json. Item 3 (programs) is left as it was: the entries it reaches first are stale programs, which the report needs too. First light, live on a scratch copy of the sandbox KB: --limit 1 with four templates already stale documented the held one. Pick up: /reload-plugins.
 
-## F-604 — FIXED
+## F-604 — VERIFIED
 Reported: 2026-11-29 (builder)
 Severity: polish — cosmetic: the two estimates round to the same minute, so the sentence compares a number with itself; the choice and its cost are right
 Source: tester Noticed line hb-20261129-01 item 4 (VALIDATION, tester round @ hb-20261129-01, Noticed)
@@ -3819,6 +3819,7 @@ Repro: dashboard.mjs new <scratch> then answer programs names:<one active progra
 Expected: when the two estimates round to the same figure the ask says the lists add little time (or gives seconds), never 'about N instead of about N'
 Defer: 2026-11-29 (auto, release ceremony) - past 0.61.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Fix: 2026-12-06 (builder, fix/polish-f596-f607) — equal estimates read "Adding the lists adds little time to the first pull on a tenant this size: it takes about N minutes either way." First light, live on one sandbox program, with the sandbox's recorded pace: "about 5 minutes either way". Pick up: /reload-plugins.
+Verified: 2026-12-06 (tester, fix/polish-f596-f607 @ hb-20261206-01) — Arm 2, live on one sandbox program, both branches: about 6 minutes instead of about 5 minutes (unequal) and it takes about 5 minutes either way (equal). Over 10181 generated estimates, 0 compared a figure with itself. VALIDATION, tester round @ hb-20261206-01.
 
 ## F-596 — VERIFIED
 Reported: 2026-11-27 (tester)
