@@ -3828,6 +3828,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-611 — OPEN
+Reported: 2026-12-09 (builder)
+Severity: normal — refresh --document rewrites and re-stamps every doc it touches, so the change detection users rely on reports nothing as unchanged
+Source: issue 12 validation session, 2026-12-09; measured on a sandbox and a production tenant
+What: describe-batch --if-changed never skips on CLI 1.0.14: the content fingerprint changes on every describe of an unchanged asset, so every re-document run rewrites every doc
+Repro: In a workspace with documented entries that carry a fingerprint and a doc on disk: write three such keys of one domain to keys.json, then run describe-batch.mjs --manifest <slug>/_manifest.json --domain journey-email-templates --out-dir <slug>/journey-email-templates --limit 3 --statuses documented --if-changed --keys-file keys.json. Measured: selected 3, documented 3, skippedUnchanged 0. Two back-to-back runs over the same 15 assets in three domains recorded 15 of 15 different fingerprints. Cause, measured by fingerprinting two CLI describes of one asset with doc-lib canonicalFingerprint: the fingerprint is taken over the whole CLI JSON envelope (describe-batch.mjs, the canonicalFingerprint(payload) call) and VOLATILE_KEY (doc-lib.mjs) drops only keys matching modified or updated. (1) The envelope carries a per-call top-level requestId: dropping it alone makes the fingerprint stable for email templates and rules. (2) The report envelope also carries a top-level duration: reports need both dropped. (3) Two domains vary INSIDE data between identical calls: data-management (the order of the objectStatsDto stats lists) and journey (participantSourceConfigurations nextRowId), so they stay unstable even over data alone. The suite fixtures carry none of these fields, which is why the five if-changed checks in test/describe-batch.mjs pass. Not measured: which CLI version first put requestId in the envelope, and the other domains.
+Expected: An asset whose tenant content did not change fingerprints the same on every describe, in every domain, and --if-changed skips it. The fix is judged on the class (any field that differs between two describes of an unchanged asset), not on the three fields listed: a differential that describes each domain twice against a live tenant and compares fingerprints is the independent judge, and the fixtures should carry an envelope shaped like the real one.
+
 ## F-610 — DEFERRED (past 0.62.0)
 Reported: 2026-12-07 (tester)
 Severity: normal — a command that changes Gainsight can run with no prompt, on lines that hide or split the command itself; none is likely, and all are silent on 0.61.0 too
