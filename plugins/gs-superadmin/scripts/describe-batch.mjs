@@ -5,9 +5,8 @@
 // Two live E2E runs in a row saw the model improvise its own orchestration for
 // this exact loop (with quoting, encoding, and .cmd-spawn bugs along the way).
 // This is the sanctioned version: it selects the batch through manifest.mjs
-// (same `next` semantics), runs the describes SEQUENTIALLY (on CLI 1.0.9 and
-// earlier parallel gs-admin calls can trip its token-refresh race; 1.0.10 has
-// no refresh, but parallel calls are unmeasured there), writes one structured doc per
+// (same `next` semantics), runs the describes SEQUENTIALLY (see "How the CLI
+// is called" below), writes one structured doc per
 // asset, and marks each entry as its doc lands — so an interruption never
 // loses more than one asset, and bulk payloads never enter model context.
 //
@@ -53,8 +52,11 @@
 // re-priced at the 1.0.14 adoption, where every drilldown makes one more
 // request: 2.3–2.6 s per spawn over two whole runs on one sandbox (59 spawns
 // in 138 s, 18 in 46 s), so 70–77 s for a full budget — still
-// under the harness's ~2-minute shell timeout; floor 2) counts every CLI spawn, template
-// describes included; the composite doc is REWRITTEN after every spawn, so
+// under the harness's ~2-minute shell timeout; those are the SPAWN route's
+// figures, and through the long-lived process a full budget of 30 calls over
+// Data Designs took 39 s on one sandbox, 2026-12-10; floor 2) counts every
+// CLI CALL on either route (the flag keeps its spawn-era name), template
+// describes included; the composite doc is REWRITTEN after every call, so
 // an interruption loses at most one call — the per-asset guarantee above,
 // one level down. When the budget runs out mid-entry the doc on disk says
 // INCOMPLETE, the entry keeps its status (nothing is marked; the one
@@ -139,6 +141,60 @@
 // else: run it directly, where the guard can arbitrate. Exactly one plain
 // command is allowed (no pipes/chains/redirects).
 //
+// How the CLI is called (AGENTS.md tenet 8). Every describe this script makes
+// — the top-level describe, the designer mode's task and field drilldowns, a
+// design's dependency check — goes through doc-lib's CLI transport
+// (makeCliTransport), which has two routes:
+//   process (the default)  ONE long-lived `gs-admin --mcp` child for the whole
+//     run, spoken to over stdio: a describe is a tool call, with no CLI start;
+//   spawn    one CLI process per describe, as this script always ran them.
+// The environment variable GS_SUPERADMIN_CLI_ROUTE picks: `process` (also
+// when unset) or `spawn`; any other value is refused before anything is
+// selected. It is the rollback, and needs no plugin release: set it in the
+// shell, or in the workspace's .claude/settings.json `env` block.
+// What the route does NOT change: the gate (Safety, above — the transport
+// runs only a command that gate admitted, on either route), selection,
+// doc-then-mark per asset, the designer call budget, both within-run aborts,
+// the exit codes. manifest.mjs is still one child process per verb. The calls
+// stay SEQUENTIAL on both routes: parallel CLI processes lose the stored
+// token (measured on CLI 1.0.14, 2026-12-09: 1 to 4 of every 24 parallel
+// spawns failed with "No stored token found" under a valid token), and the
+// long-lived process is used one call at a time by choice.
+// On the process route the run's FIRST describe is still an ordinary spawn —
+// which keeps the CLI's outdated-version block in force; in `--mcp` mode that
+// check only warns — and is then asked again through the process. Equal
+// answers (per-call fields dropped, the --if-changed fingerprint's own
+// definition) put the rest of the run on the process. If they differ, or the
+// process will not start or fails that call, the WHOLE run spawns, and the
+// summary and one stderr line say why. The route never changes mid-run after
+// that: a call that times out costs the process and the next call starts a
+// fresh one; a process that dies fails the call in flight the same way. Each
+// is one failed entry (or one failed drilldown), exactly as a failed spawn
+// is. A command the process cannot carry — a global flag other than --json
+// (a one-off --base-url), a flag value that starts with a dash — is spawned
+// for that call alone.
+// A failed describe's recorded reason starts `exit <n>: ` (then the CLI's own
+// `Error: `) when a spawn failed and `CLI error: ` when the long-lived process
+// answered with an error; the CLI's sentence follows either lead, and the two
+// classifiers below (the re-login sentence, the field-not-found refusal) read
+// the sentence. Both sentences were read on both routes on a sandbox at CLI
+// 1.0.14 (2026-12-10).
+// Pace, measured on one sandbox at CLI 1.0.14 (2026-12-10, 20 assets per run,
+// whole-run wall time, the manifest marks included): 31–33 s by spawn and
+// 8–10 s through the process for rules, email templates and reports. A
+// designer drilldown call costs the server about a second either way, so it
+// gains less: 23 calls for one template took 45 s by spawn and 19 s through
+// the process, 30 calls over Data Designs 76 s and 39 s. A run of one or two
+// calls gains nothing (its first describe is made twice).
+// The summary's ADDITIVE `cliRoute` field:
+//   { requested, ran, fellBack, fallbackWhy, calls: { spawn, process }, processStarts }
+// `requested` is the switch's value; `ran` the route the run settled on (null
+// when no call settled it: nothing was selected, or every call failed its
+// spawn or could only be spawned); `fellBack` true with `fallbackWhy` when a
+// run asked for the process and spawned instead; `calls` the CLI calls per
+// route, the run's first call counted once on each; `processStarts` the
+// long-lived processes started, restarts included.
+//
 // Output: one JSON summary on stdout (including `domainProgress`, the domain's
 // documented/total counts after the batch). Non-zero exit + stderr message on
 // error.
@@ -199,7 +255,7 @@ import {
   renderDesignerDoc, designerDocProgress, designerDrilldownStats, designerTaskFieldLabels, splitTrailingGroup,
   parseDocJson, normalizeText, writeFileAtomicSync,
   readJsonFile, makeCliHelpers, findWorkspaceCatalog, makeCommandResolver,
-  assertReadOnlyCommand, assertPlainGsAdminCommand, resolveCliArgv, isDescribeRead, isAuthDeath, docPathFor, DESCRIBE_NONE, RECORDED_LANES, DESIGNER_DESCRIBES, designInboundFromPayload } from "./doc-lib.mjs";
+  assertReadOnlyCommand, assertPlainGsAdminCommand, resolveCliArgv, resolveCliRoute, makeCliTransport, isDescribeRead, isAuthDeath, docPathFor, DESCRIBE_NONE, RECORDED_LANES, DESIGNER_DESCRIBES, designInboundFromPayload } from "./doc-lib.mjs";
 // R18's link classification, the one home: the template doc's link-tracking
 // reading (R19, TPL-1) leaves system links out with it; doc-lib takes it as an
 // argument because it imports nothing local.
@@ -488,6 +544,12 @@ const resolveCli = () => resolveCliArgv({ binOpt: opt("--bin"), fail });
 // direction is preserved for batches that DO spawn.
 let cliArgv = opt("--bin") ? resolveCli() : null;
 const cli = () => (cliArgv ??= resolveCli());
+// HOW a describe runs (header: "How the CLI is called"). The switch is read
+// here, before the batch is selected or anything is written, so a misspelt
+// value refuses the run up front. The transport is handed the SAME catalog
+// object the gate above resolved against: it runs only what that gate admitted.
+const cliRoute = resolveCliRoute({ fail });
+const transport = makeCliTransport({ cliArgv: cli, catalog, route: cliRoute });
 
 function runManifest(args) {
   const res = spawnSync(process.execPath, [MANIFEST_SCRIPT, ...args, "--manifest", manifestPath], {
@@ -615,25 +677,13 @@ const progress = () => {
 const unwrapOnce = (p) =>
   p && typeof p === "object" && !Array.isArray(p) && p.data && typeof p.data === "object" && !Array.isArray(p.data) ? p.data : p;
 const isRecord = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-// The CLI spawn every level shares: the resolved entry + the template's argv
-// with per-level tokens appended as literal argv (no shell — tenet 4).
-const spawnCli = (args) => {
-  const cliArgs = cli(); // first spawn resolves (and may fail-closed) — F-192
-  const res = spawnSync(cliArgs[0], [...cliArgs.slice(1), ...args], {
-    encoding: "utf8",
-    timeout: timeoutMs,
-    maxBuffer: 64 * 1024 * 1024,
-  });
-  if (res.error || res.status !== 0) {
-    const why = res.error
-      ? /** @type {NodeJS.ErrnoException} */ (res.error).code === "ETIMEDOUT"
-        ? `timed out after ${timeoutMs}ms`
-        : res.error.message
-      : `exit ${res.status}: ${res.stderr?.trim() || res.stdout?.trim() || "no output"}`;
-    return { ok: false, why, stdout: res.stdout ?? "", stderr: res.stderr ?? "" };
-  }
-  return { ok: true, why: null, stdout: res.stdout ?? "", stderr: res.stderr ?? "" };
-};
+// The CLI call every level shares: the template's argv with per-level tokens
+// appended as literal argv (no shell — tenet 4), handed to the transport. The
+// answer has the four fields a spawn has always returned here (ok, why,
+// stdout, stderr), whichever route ran it, so every reader below is unchanged.
+// The first call resolves the CLI (and may fail-closed) — F-192.
+/** @param {string[]} args  @returns {Promise<import("./doc-lib.mjs").CliTransportResult>} */
+const callCli = (args) => transport.run({ argv: args, timeoutMs });
 // The CLI's own not-found sentence for a `--field` that resolves to nothing —
 // one row per wording the CLI has shipped, matched by its WORDS and never by
 // the installed version (a workspace's CLI is whatever the user installed):
@@ -681,7 +731,7 @@ const abort = (reason, lastError) => {
 // Returns "documented" | "failed" | "budget". Writes the composite doc after
 // EVERY spawn (doc-lib renderDesignerDoc; atomic temp+rename) so the doc on
 // disk is always the truth of what was captured.
-function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
+async function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
   const taskRows = Array.isArray(core._tasks) ? core._tasks : [];
   /** @type {string[]} */
   const taskIds = [];
@@ -734,9 +784,9 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
   let authDead = null;
   // One spawn of either lower level: budget-charged, parsed, unwrapped, and
   // validated by the caller's `pick`. Returns { value } | { why, notFound }.
-  const drillSpawn = (level, extra, pick) => {
+  const drillSpawn = async (level, extra, pick) => {
     budgetLeft--; drill.spawns[level]++;
-    const r = spawnCli([...args, ...extra]);
+    const r = await callCli([...args, ...extra]);
     if (!r.ok) {
       if (isAuthDeath(r)) authDead = printable(r.why, 200);
       return { value: null, why: printable(r.why, 200), notFound: isFieldNotFound(r) };
@@ -764,7 +814,7 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
       // The design's id as the payload just described states it (the table's
       // root id key); the manifest's entry id only when the body carries none.
       const designId = designerDescribe && core[designerDescribe.idKey] != null ? String(core[designerDescribe.idKey]) : String(entry.id);
-      const r = spawnCli(inboundArgv(designId));
+      const r = await callCli(inboundArgv(designId));
       if (!r.ok && isAuthDeath(r)) { authDead = printable(r.why, 200); stopped = true; }
       else {
         let rec = null;
@@ -781,7 +831,7 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
     if (stopped) break;
     if (kb.tasks[tid].status !== "ok") {
       if (budgetLeft <= 0) { stopped = true; break; }
-      const r = drillSpawn("task", [DESIGNER_FLAGS.task, tid], (d) => (isRecord(d) ? d : null));
+      const r = await drillSpawn("task", [DESIGNER_FLAGS.task, tid], (d) => (isRecord(d) ? d : null));
       if (authDead !== null) { stopped = true; break; }
       if (!r.value) {
         kb.tasks[tid] = { status: "failed", error: r.why };
@@ -828,7 +878,7 @@ function runDesignerEntry({ entry, payload, core, fp, base, args, prior }) {
       let outcome = null;
       for (const spelling of spellings) {
         if (budgetLeft <= 0) { stopped = true; break; }
-        const r = drillSpawn("field", [DESIGNER_FLAGS.task, tid, DESIGNER_FLAGS.field, spelling], (d) => (isRecord(d) && Array.isArray(d._taskFieldDetail) ? d._taskFieldDetail : null));
+        const r = await drillSpawn("field", [DESIGNER_FLAGS.task, tid, DESIGNER_FLAGS.field, spelling], (d) => (isRecord(d) && Array.isArray(d._taskFieldDetail) ? d._taskFieldDetail : null));
         if (authDead !== null) { stopped = true; break; }
         if (r.value) { outcome = { rows: r.value, spelling }; break; }
         outcome = { why: r.why, notFound: r.notFound };
@@ -886,7 +936,7 @@ for (const entry of batch.entries) {
   }
   const args = tokens.slice(1).map((t) => (t === "{id}" ? String(entry.id) : t === "{name}" ? String(entry.name) : t));
   if (docMode === "designer") { budgetLeft--; drill.spawns.describe++; }
-  const res = spawnCli(args);
+  const res = await callCli(args);
   if (!res.ok) {
     // F-458: the token died, not the asset — nothing marked, the run stops.
     if (isAuthDeath(res)) { abort("auth", res.why); break; }
@@ -1001,7 +1051,7 @@ for (const entry of batch.entries) {
     }
     let result;
     try {
-      result = runDesignerEntry({ entry, payload, core, fp, base, args, prior });
+      result = await runDesignerEntry({ entry, payload, core, fp, base, args, prior });
     } catch (e) {
       markFailed(e?.message ?? String(e));
       continue;
@@ -1059,6 +1109,17 @@ for (const entry of batch.entries) {
   markDocumented();
 }
 
+// The normal end: read what the transport did, then end its long-lived process
+// (close() ends the child's stdin and waits for it to leave). An early exit
+// through fail() or a thrown error does not come this way; the transport's own
+// exit hook, and the child's stdin closing with this process, end it there.
+const routeReport = transport.report();
+await transport.close();
+// Never silent: a run that asked for the long-lived process and did not get it
+// says so as it ends, beside the summary field.
+if (routeReport.fellBack)
+  console.error(`[describe-batch] every describe in this run was a separate CLI start: ${printable(routeReport.fallbackWhy ?? "no reason recorded", 400)}`);
+
 // The moreRemaining probe is one more manifest.mjs spawn; a run that stopped
 // early already knows the answer, so it is not spawned (review round). Under
 // --keys-file the answer is the named keys this chunk did not reach (F-487).
@@ -1070,6 +1131,16 @@ console.log(
       domain,
       docMode,
       commandSource,
+      // ADDITIVE (the one-process route; header "How the CLI is called"):
+      // which route was asked for, which one ran, and why when they differ.
+      cliRoute: {
+        requested: routeReport.requested,
+        ran: routeReport.route,
+        fellBack: routeReport.fellBack,
+        fallbackWhy: routeReport.fallbackWhy === null ? null : printable(routeReport.fallbackWhy, 400),
+        calls: routeReport.calls,
+        processStarts: routeReport.processStarts,
+      },
       // ADDITIVE (issue #13, F-458): present only on a run that stopped early
       // — { reason, after, lastError }; see the header's contract.
       ...(aborted ? { aborted } : {}),

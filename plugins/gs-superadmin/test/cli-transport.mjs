@@ -350,8 +350,10 @@ for (const [label, fakeEnv, opts, whyRe] of /** @type {Array<[string, Record<str
     bad.ok === false && bad.route === "process" && bad.why === "CLI error: boom: simulated describe failure" && bad.stderr === "boom: simulated describe failure" && bad.stdout === "" && good.ok && good.route === "process",
     { bad, good: good.route }
   );
-  // Calls 1 and 2 are the first call's spawn and its comparison; the third dies.
-  const viaProcess = make({ FAKE_AUTH_AFTER: "2", FAKE_AUTH_LITERAL: "1" });
+  // The second call dies on both routes: the first call's comparison takes the
+  // number of the call it repeats (the fake's header, FAKE_SPAWN_LOG), so one
+  // setting means the same call whichever route carries it.
+  const viaProcess = make({ FAKE_AUTH_AFTER: "1", FAKE_AUTH_LITERAL: "1" });
   await viaProcess.call("r-1");
   const pDead = await viaProcess.call("r-2");
   await viaProcess.t.close();
@@ -443,6 +445,22 @@ for (const route of CLI_ROUTES) {
     try { process.kill(pid, 0); alive = true; spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 100)"]); } catch { alive = false; }
   }
   check("no close(): the long-lived process does not outlive its caller", Number.isInteger(pid) && pid > 0 && alive === false, { pid, alive });
+  // The same caller over a server that IGNORES its stdin closing: there the
+  // caller's exit alone ends nothing, and only the transport's exit hook (a
+  // kill) does. The fake would otherwise stay for 30 s, far past this wait.
+  // Measured 2026-12-10: on Windows this arm cannot tell the hook from its
+  // absence (a child with piped stdio goes with its parent there whatever it
+  // ignores; the mutant that removes the hook survives). Whether it can on
+  // Linux or macOS is not measured yet.
+  const log2 = join(ROOT, "orphan-route-2.log");
+  const res2 = spawnSync(process.execPath, [script], { encoding: "utf8", timeout: 30_000, env: { ...process.env, FAKE_CATALOG: CATALOG_FILE, FAKE_ROUTE_LOG: log2, FAKE_MCP_IGNORE_END: "1" } });
+  const pid2 = Number(/^mcp-start\t(\d+)$/m.exec(existsSync(log2) ? readFileSync(log2, "utf8") : "")?.[1]);
+  let alive2 = null;
+  for (let i = 0; i < 20 && alive2 !== false; i++) {
+    try { process.kill(pid2, 0); alive2 = true; spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 100)"]); } catch { alive2 = false; }
+  }
+  check("no close(): a server that ignores its stdin closing is still ended when the caller exits (the transport's exit hook kills it)",
+    res2.status === 0 && Number.isInteger(pid2) && pid2 > 0 && pid2 !== pid && alive2 === false, { status: res2.status, pid2, alive2 });
 }
 
 // ── The switch ──────────────────────────────────────────────────────────────

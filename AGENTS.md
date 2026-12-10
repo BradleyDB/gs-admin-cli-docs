@@ -237,7 +237,8 @@ node plugins/gs-superadmin/test/guard-oracle.mjs
 node plugins/gs-superadmin/test/manifest-init.mjs
 node plugins/gs-superadmin/test/manifest-ops.mjs
 node plugins/gs-superadmin/test/domain-candidates.mjs
-node plugins/gs-superadmin/test/describe-batch.mjs
+node plugins/gs-superadmin/test/describe-batch.mjs # on the process route (the default): every describe after a run's first is a tool call to the fake's long-lived server; its last block names the route of each run and holds docs, manifest entries and summaries equal across the two routes per doc-mode, each reader of CLI error text on each route, and the process-only arms (hang, crash, restart, fallback, a mid-run kill)
+node plugins/gs-superadmin/test/describe-batch.mjs --route spawn # the same suite with GS_SUPERADMIN_CLI_ROUTE=spawn: the rollback route stays held by every check
 node plugins/gs-superadmin/test/relationships-build.mjs
 node plugins/gs-superadmin/test/template-doc.mjs
 node plugins/gs-superadmin/test/program-doc.mjs

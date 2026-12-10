@@ -30,20 +30,33 @@
 // The CLI is faked with a local node script via --bin; fixtures live under
 // the OS temp dir — no real state.
 //
-// Run:  node plugins/gs-superadmin/test/describe-batch.mjs
+// The CLI route (one-process describe): every batch run here inherits
+// GS_SUPERADMIN_CLI_ROUTE, so the whole suite runs on the process route by
+// default and on the spawn route when the switch says so. `--route spawn` sets
+// the switch for this run (the form CI and the battery use: a `VAR=value`
+// prefix is not a command to either). The last block names the route of every
+// run it makes and holds the two routes equal; it passes either way.
+//
+// Run:  node plugins/gs-superadmin/test/describe-batch.mjs [--route spawn]
 // Zero dependencies — Node built-ins only.
 // ─────────────────────────────────────────────────────────────────────────────
 import { mkdirSync, rmSync, readFileSync, writeFileSync, existsSync, readdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
-import { spawnSync } from "node:child_process";
+import { spawnSync, spawn } from "node:child_process";
+import { setTimeout as sleep } from "node:timers/promises";
 import { isDeepStrictEqual } from "node:util";
 import { rulesEnvelope } from "./fixtures/describe-envelopes.mjs";
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), "..", "scripts");
 const BATCH = join(SCRIPTS, "describe-batch.mjs");
 const MANIFEST = join(SCRIPTS, "manifest.mjs");
+{
+  const at = process.argv.indexOf("--route");
+  if (at > -1) process.env.GS_SUPERADMIN_CLI_ROUTE = process.argv[at + 1] ?? "";
+}
+const SUITE_ROUTE = process.env.GS_SUPERADMIN_CLI_ROUTE || "process (the default)";
 const ROOT = join(tmpdir(), `gs-superadmin-describe-batch-${process.pid}`);
 rmSync(ROOT, { recursive: true, force: true });
 mkdirSync(ROOT, { recursive: true });
@@ -64,10 +77,14 @@ function manifest(verb, args) {
   return { code: res.status, json, stderr: res.stderr.trim() };
 }
 
+// Every batch run is handed FAKE_CATALOG: the fake's long-lived server needs
+// the catalog to turn a tool call back into argv. The route itself is NOT set
+// here: the suite runs on whatever GS_SUPERADMIN_CLI_ROUTE says (unset: the
+// process route), so the same checks hold on both — CI runs it once each way.
 function batch(args, env) {
   const res = spawnSync(process.execPath, [BATCH, "--manifest", M, ...args], {
     encoding: "utf8",
-    env: env ? { ...process.env, ...env } : process.env,
+    env: { ...process.env, FAKE_CATALOG: join(ROOT, ".gs-superadmin", "catalog.json"), ...env },
   });
   let json = null;
   try { json = JSON.parse(res.stdout); } catch { /* failure path */ }
@@ -76,8 +93,16 @@ function batch(args, env) {
 
 // ── Fixtures: workspace catalog, manifest, fake CLI ──────────────────────────
 mkdirSync(join(ROOT, ".gs-superadmin"), { recursive: true });
+// The process route's fields (D-1), spelled as the real catalog spells them at
+// the pin: each command's `mcpTool`, and each flag's `name` (the tool
+// argument) and `type`. With them the default-route run of this suite sends
+// its describes to the fake's long-lived server; without them every command
+// would plan a spawn and the suite would never leave the spawn route. Entries
+// left hand-trimmed (no tool) spawn per command, by the transport's own rule.
+const sf = (flag, name) => ({ flag, name, type: "string" });
+const CATALOG_PATH = join(ROOT, ".gs-superadmin", "catalog.json");
 writeFileSync(
-  join(ROOT, ".gs-superadmin", "catalog.json"),
+  CATALOG_PATH,
   JSON.stringify({
     globalFlags: [{ flag: "--json" }, { flag: "--base-url <url>" }],
     domains: [
@@ -86,11 +111,11 @@ writeFileSync(
       { namespace: "journey", aliases: ["jo"] },
     ],
     commands: [
-      { path: "rules-engine rules describe", shortPath: "re r describe", mutating: false },
-      { path: "rules-engine chains describe", shortPath: "re chains describe", mutating: false },
-      { path: "scorecard measures", shortPath: "sc measures", mutating: false },
-      { path: "journey email template", shortPath: "jo e template", mutating: false },
-      { path: "journey programs describe", shortPath: "jo p describe", mutating: false },
+      { path: "rules-engine rules describe", shortPath: "re r describe", mutating: false, mcpTool: "rules_engine_describe_rule", flags: [sf("--id", "ruleId"), sf("--name", "ruleName")] },
+      { path: "rules-engine chains describe", shortPath: "re chains describe", mutating: false, mcpTool: "rules_engine_describe_chain", flags: [sf("--id", "workflowId"), sf("--name", "chainName")] },
+      { path: "scorecard measures", shortPath: "sc measures", mutating: false, mcpTool: "scorecard_get_scorecard_measures", flags: [sf("--id", "scorecardId"), sf("--name", "scorecardName")] },
+      { path: "journey email template", shortPath: "jo e template", mutating: false, mcpTool: "journey_get_email_template", flags: [sf("--id", "templateId")] },
+      { path: "journey programs describe", shortPath: "jo p describe", mutating: false, mcpTool: "journey_describe_program", flags: [sf("--id", "programId"), sf("--name", "programName"), { flag: "--no-cache", name: "cache", type: "boolean" }] },
       // F-429: the LIST command a journey domain is recorded from — the
       // doc-mode resolves through it, whatever the domain is named.
       { path: "journey programs list", shortPath: "jo p list", mutating: false },
@@ -105,7 +130,7 @@ writeFileSync(
         endpoints: [{ method: "PUT", path: "/v1/rulesengine/sneaky" }] },
       // `get`-verb pure-GET read (release review 2026-07-25, F-046): the
       // per-item describe for two setup-indexed domains — must pass the gate.
-      { path: "journey data-designer get", shortPath: "jo dd get", mutating: false,
+      { path: "journey data-designer get", shortPath: "jo dd get", mutating: false, mcpTool: "journey_get_data_designer_object", flags: [sf("--name", "objectName")],
         endpoints: [{ method: "GET", path: "/v1/dd/get" }] },
       // CP-4 (CLI 1.0.6 adoption rider): scheduling/Events-Framework reads
       // admitted by READ_VERB_EXACT, and a schedule-subscribe POST that must
@@ -121,23 +146,23 @@ writeFileSync(
       // W9 (GP-B5 B13): the designer doc-mode's command — its flags are what
       // the mode verifies before appending `--task-id` / `--field` (catalog
       // shape at pin 1.0.8: flag spellings bare, no value placeholder).
-      { path: "data-designer templates describe", shortPath: "dd t describe", mutating: false,
-        flags: [{ flag: "--template-id" }, { flag: "--template-name" }, { flag: "--task-id" }, { flag: "--pivot-column" }, { flag: "--field" }],
+      { path: "data-designer templates describe", shortPath: "dd t describe", mutating: false, mcpTool: "data_designer_describe_template",
+        flags: [sf("--template-id", "templateId"), sf("--template-name", "templateName"), sf("--task-id", "taskId"), sf("--pivot-column", "pivotColumn"), sf("--field", "field")],
         endpoints: [{ method: "GET", path: "/v1/bionicreporting/designTemplates/{{templateId}}" }, { method: "GET", path: "/v1/bionicreporting/designTemplates/{{templateId}}/tasks" }] },
       // CP-7: the Data Design describe (CLI 1.0.14 and later) — flags and
       // endpoints as the 1.0.14 manifest declares them (describe-design).
-      { path: "data-designer designs describe", shortPath: "dd d describe", mutating: false, actionKey: "describe-design",
-        flags: [{ flag: "--config-id" }, { flag: "--config-name" }, { flag: "--task-id" }, { flag: "--task-name" }, { flag: "--pivot-column" }, { flag: "--field" }],
+      { path: "data-designer designs describe", shortPath: "dd d describe", mutating: false, actionKey: "describe-design", mcpTool: "data_designer_describe_design",
+        flags: [sf("--config-id", "configId"), sf("--config-name", "configName"), sf("--task-id", "taskId"), sf("--task-name", "taskName"), sf("--pivot-column", "pivotColumn"), sf("--field", "field")],
         endpoints: [{ method: "GET", path: "/v1/bionicreporting/config-ui/{{configId}}" }, { method: "GET", path: "/v1/bionicreporting/config-ui/{{configId}}/tasks" }, { method: "GET", path: "/v1/bionicreporting/config-ui/{{configId}}/task/{{taskId}}" }] },
       // CP-7 e: the design's dependency check, as the 1.0.14 manifest declares
       // it (check-design-dependencies: a GET and a read-shaped POST).
-      { path: "data-designer designs dependencies", shortPath: "dd d dependencies", mutating: false, actionKey: "check-design-dependencies",
-        flags: [{ flag: "--config-id" }, { flag: "--config-name" }, { flag: "--areas" }],
+      { path: "data-designer designs dependencies", shortPath: "dd d dependencies", mutating: false, actionKey: "check-design-dependencies", mcpTool: "data_designer_check_design_dependencies",
+        flags: [sf("--config-id", "configId"), sf("--config-name", "configName"), { flag: "--areas", name: "areas", type: "array" }],
         endpoints: [{ method: "GET", path: "/v1/bionicreporting/config-ui/bootstrap" }, { method: "POST", path: "/v1/bionicreporting/config-ui/check-dependency-for-config" }] },
       // F-456 (DB-2): a per-item read whose PATH ends in a noun — admitted on
       // its actionKey (the catalog's own statement of what the action is),
       // never on the trailing word. Shape from the 1.0.9 catalog.
-      { path: "connectors chain", shortPath: "cn chain", mutating: false, actionKey: "describe-job-chain",
+      { path: "connectors chain", shortPath: "cn chain", mutating: false, actionKey: "describe-job-chain", mcpTool: "connectors_describe_job_chain", flags: [sf("--id", "chainId"), sf("--name", "name")],
         summary: "Describe a job execution chain set", endpoints: [{ method: "GET", path: "/v1/connectors/chains/{{id}}" }] },
       // …the hand-trimmed shape (path/shortPath/mutating only): no actionKey
       // to read, so the trailing-word fallback decides — and refuses "chain".
@@ -1644,6 +1669,292 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
   });
 }
 
+// ── The two routes (one-process describe: D-1, D-2, D-3) ─────────────────────
+// Everything above runs on whichever route GS_SUPERADMIN_CLI_ROUTE names. The
+// checks below NAME the route of every run, so they hold in both invocations
+// of this suite, and they read what happened from the fake's own route log
+// (one line per spawn, per server start, per tool call), never from the
+// summary alone. Each run gets its own workspace under ROOT, beside the same
+// catalog, so the two routes' docs, manifest entries and summaries can be
+// compared whole.
+{
+  const ROUTE_ENV = "GS_SUPERADMIN_CLI_ROUTE";
+  const ROUTES = ["process", "spawn"];
+  let runN = 0;
+  const node = (script, args, env) => {
+    const res = spawnSync(process.execPath, [script, ...args], { encoding: "utf8", env: { ...process.env, FAKE_CATALOG: CATALOG_PATH, ...env } });
+    let json = null;
+    try { json = JSON.parse(res.stdout); } catch { /* failure path */ }
+    return { code: res.status, json, stderr: (res.stderr ?? "").trim() };
+  };
+  /** One describe-batch run on a NAMED route over manifest `m`, with its own route log. */
+  const routed = (route, m, args, env = {}) => {
+    const log = join(ROOT, `routes-${++runN}.log`);
+    const r = node(BATCH, ["--manifest", m, "--bin", FAKE, ...args], { [ROUTE_ENV]: route, FAKE_ROUTE_LOG: log, ...env });
+    const lines = existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : [];
+    return { ...r, lines, count: (p) => lines.filter((l) => l === p || l.startsWith(p + "\t")).length };
+  };
+  const workspace = (name) => {
+    const m = join(ROOT, name, "_manifest.json");
+    node(MANIFEST, ["init", "--manifest", m, "--slug", name, "--base-url", "https://acme--sbx.gainsightcloud.com", "--environment", "sandbox"], {});
+    return m;
+  };
+  const register = (m, domain, idField, rows, nameField = "name") => {
+    const f = join(dirname(m), `${domain}.list.json`);
+    writeFileSync(f, JSON.stringify({ data: rows }));
+    node(MANIFEST, ["upsert-batch", "--manifest", m, "--file", f, "--domain", domain, "--id-field", idField, "--name-field", nameField], {});
+  };
+  const entriesOf = (m, domain) => Object.fromEntries(Object.entries(JSON.parse(readFileSync(m, "utf8")).inventory).filter(([k]) => k.startsWith(`${domain}/`)));
+  const statusCounts = (m, domain) => {
+    const c = {};
+    for (const e of Object.values(entriesOf(m, domain))) c[e.status] = (c[e.status] ?? 0) + 1;
+    return c;
+  };
+  const rules = (n, prefix = "rule") => Array.from({ length: n }, (_, i) => ({ ruleId: `${prefix}-${i + 1}`, name: `Rule ${i + 1}` }));
+  const spawnLog = () => ({ FAKE_SPAWN_LOG: join(ROOT, `routes-calls-${++runN}.log`) });
+  const outOf = (m, domain) => join(dirname(m), domain);
+  const describeArgs = (m, domain, command, extra = []) => ["--domain", domain, "--out-dir", outOf(m, domain), "--command", command, ...extra];
+
+  // A designer asset for the fake's dd branch: one task, two show-fields, both
+  // resolving (a suffixed label and a bare one).
+  const detailRows = (kv) => Object.entries(kv).map(([k, v]) => ({ _key: k, _value: v }));
+  const ddAsset = (name, fields) => ({
+    name,
+    tasks: [{ taskId: "t1", taskName: "Companies", taskType: "mdaExtract", _parents: "", _object: "company", _connType: "MDA", _fieldCount: 2, _filterCount: 0, _groupByCount: 0 }],
+    details: { t1: { _taskShowFields: [{ _index: 1, _field: "ARR (MAX)", _type: "NUMBER", _calc: "-" }, { _index: 2, _field: "Name", _type: "STRING", _calc: "-" }] } },
+    fields: { t1: fields },
+  });
+  const BOTH = { ARR: detailRows({ "Display Name": "ARR", "Field Name": "Arr__gc" }), Name: detailRows({ "Display Name": "Name", "Field Name": "Name" }) };
+  const DD_FX = join(ROOT, "routes-dd-fixture.json");
+  writeFileSync(DD_FX, JSON.stringify({ templates: {
+    "ddx-1": ddAsset("Acme Rollup", BOTH), "dsx-1": ddAsset("Acme Design", BOTH),
+    // `Name` is on the task's list and the CLI refuses it: D-2's refusal.
+    "ddx-gap": ddAsset("Acme Gap", { ARR: BOTH.ARR }),
+  } }));
+  const DD_T = "gs-admin --json dd t describe --template-id {id}";
+
+  // ── D-1 · the differential: one batch per doc-mode on each route ───────────
+  // `calls` is what describe-batch asks for (the designer rows: the describe,
+  // one task, two fields, and for a design its dependency check).
+  const MODES = [
+    { label: "raw", mode: "raw", domain: "rules-engine-rules", idField: "ruleId", rows: [{ ruleId: "r-1", name: "Risk Rule" }, { ruleId: "r-2", name: "Renewal Rule" }, { ruleId: "r 3", name: "Spaces In Id" }], command: DESCRIBE, calls: 3 },
+    { label: "template", mode: "template", domain: "journey-email-templates", idField: "templateId", nameField: "title", rows: [{ templateId: "tpl-1", title: "Template tpl-1" }, { templateId: "tpl-2", title: "Template tpl-2" }], command: TPL_DESCRIBE, calls: 2 },
+    { label: "program", mode: "program", domain: "journey", idField: "programId", rows: [{ programId: "prog-1", name: "Onboarding Journey" }, { programId: "prog-2", name: "Renewal Journey" }], command: PROG_DESCRIBE, calls: 2 },
+    { label: "designer (a template)", mode: "designer", domain: "data-designer", idField: "templateId", rows: [{ templateId: "ddx-1", name: "Acme Rollup" }], command: DD_T, calls: 4 },
+    { label: "designer (a design, with its dependency check)", mode: "designer", domain: "data-designs", idField: "configId", rows: [{ configId: "dsx-1", name: "Acme Design" }], command: "gs-admin --json dd d describe --config-id {id}", calls: 5 },
+  ];
+  // What may differ between two runs of the same content: the workspace's
+  // name, clocks, and the per-call request id.
+  const settle = (text, ws) =>
+    text.split(ws).join("WS")
+      .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z/g, "<when>")
+      .replace(/\d{4}-\d\d-\d\d/g, "<day>")
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "<request>");
+  for (const md of MODES) {
+    const shot = {};
+    for (const route of ROUTES) {
+      const ws = `routes-diff-${route}`;
+      const m = workspace(ws);
+      register(m, md.domain, md.idField, md.rows, md.nameField);
+      const r = routed(route, m, describeArgs(m, md.domain, md.command), { FAKE_DD: DD_FX });
+      const { cliRoute, ...summary } = r.json ?? {};
+      const out = outOf(m, md.domain);
+      const docs = Object.fromEntries((existsSync(out) ? readdirSync(out).filter((f) => f.endsWith(".md")).sort() : []).map((f) => [f, readFileSync(join(out, f), "utf8")]));
+      shot[route] = { r, cliRoute, summary: settle(JSON.stringify(summary), ws), docs: settle(JSON.stringify(docs), ws), entries: settle(JSON.stringify(entriesOf(m, md.domain)), ws), docCount: Object.keys(docs).length };
+    }
+    const p = shot.process, s = shot.spawn;
+    check(`D-1 differential (${md.label}): both routes document the whole batch in the ${md.mode} doc-mode`,
+      p.r.code === 0 && s.r.code === 0 && p.r.json?.docMode === md.mode && s.r.json?.docMode === md.mode && p.r.json?.documented === md.rows.length && s.r.json?.documented === md.rows.length && p.docCount === md.rows.length,
+      { process: p.r.json ?? p.r.stderr, spawn: s.r.json ?? s.r.stderr });
+    check(`D-1 differential (${md.label}): the process-route run really used the long-lived process — one spawn (the run's first call), one server start, a tool call for every call, the server ended at the close — and the spawn-route run started none`,
+      p.r.count("spawn") === 1 && p.r.count("mcp-start") === 1 && p.r.count("mcp-call") === md.calls && p.r.count("mcp-end") === 1 &&
+        s.r.count("spawn") === md.calls && s.r.count("mcp-start") === 0 && s.r.count("mcp-call") === 0,
+      { process: p.r.lines, spawn: s.r.lines });
+    check(`D-1 differential (${md.label}): the docs are equal across routes (clocks and the per-call request id aside)`, p.docs === s.docs && p.docCount > 0, { process: p.docs.slice(0, 600), spawn: s.docs.slice(0, 600) });
+    check(`D-1 differential (${md.label}): the manifest entries are equal across routes — status, depth, doc_path, fingerprint`, p.entries === s.entries && /"fingerprint":"[0-9a-f]{40}"/.test(p.entries), { process: p.entries, spawn: s.entries });
+    check(`D-1 differential (${md.label}): the summaries are equal across routes apart from cliRoute`, p.summary === s.summary, { process: p.summary, spawn: s.summary });
+    check(`D-1 summary (${md.label}): cliRoute names what was asked for and what ran, with the calls per route and the server starts (the first call counts once on each route)`,
+      isDeepStrictEqual(p.cliRoute, { requested: "process", ran: "process", fellBack: false, fallbackWhy: null, calls: { spawn: 1, process: md.calls }, processStarts: 1 }) &&
+        isDeepStrictEqual(s.cliRoute, { requested: "spawn", ran: "spawn", fellBack: false, fallbackWhy: null, calls: { spawn: md.calls, process: 0 }, processStarts: 0 }),
+      { process: p.cliRoute, spawn: s.cliRoute });
+  }
+  // The one thing that differs by route in what a run WRITES: the lead of a
+  // failed describe's reason (C-1, frozen). The sentence after it is the same.
+  {
+    const errs = {};
+    for (const route of ROUTES) {
+      const m = workspace(`routes-fail-${route}`);
+      register(m, "re-fail", "ruleId", [{ ruleId: "r-1", name: "Fine" }, { ruleId: "r-2", name: "Fine Too" }, { ruleId: "r-500", name: "Doomed" }]);
+      const r = routed(route, m, describeArgs(m, "re-fail", DESCRIBE));
+      errs[route] = { summary: r.json, error: entriesOf(m, "re-fail")["re-fail/r-500"]?.error, starts: r.count("mcp-start") };
+    }
+    // The sentence is the CLI's (captured live on both routes, 2026-12-10; the
+    // fake's header says where): `HTTP 500`, then the request id on a second
+    // line, which the mark's one-line clamp joins with a space.
+    const REQ = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+    check("D-3 a server error on one asset (the CLI's own HTTP 500 text): one entry failed, the rest documented, the server not restarted — and the recorded reason differs by route only in its lead (`CLI error: ` for a tool error, `exit 1: Error: ` for a spawn)",
+      errs.process.summary?.documented === 2 && errs.process.summary?.failed === 1 && errs.process.summary?.aborted === undefined && errs.process.starts === 1 && errs.process.summary?.cliRoute?.processStarts === 1 &&
+        new RegExp(`^CLI error: HTTP 500 Request ID: ${REQ}$`).test(errs.process.error ?? "") && new RegExp(`^exit 1: Error: HTTP 500 Request ID: ${REQ}$`).test(errs.spawn.error ?? "") && errs.spawn.summary?.failed === 1,
+      errs);
+  }
+
+  // ── D-2 · every reader of CLI error text, on each route ────────────────────
+  // The sentences are the captured ones the fake already prints (its header
+  // names each source); on the process route they arrive as a tool error's
+  // message, which the transport puts in `stderr` (C-1), where the same
+  // matchers read them. Each check also proves WHICH route carried the
+  // sentence.
+  /** @type {Array<[string, RegExp]>} */
+  const AUTH_SAID = [
+    ["1", /No stored token found\. Run `gs-admin login` to authenticate\./],
+    ["2", /Access token has expired and no refresh token is available\. Run `gs-admin login` to re-authenticate\./],
+    ["3", /Token expired and silent refresh failed .* Run `gs-admin login` to re-authenticate\./],
+    ["4", /Token refresh failed \(400\)\. Run `gs-admin login` to re-authenticate\./],
+  ];
+  for (const route of ROUTES) {
+    const m = workspace(`routes-readers-${route}`);
+    for (const [lit, said] of AUTH_SAID) {
+      const domain = `auth-${lit}`;
+      register(m, domain, "ruleId", rules(3));
+      // The second call dies: on the process route that is a tool call.
+      const r = routed(route, m, describeArgs(m, domain, DESCRIBE), { ...spawnLog(), FAKE_AUTH_AFTER: "1", FAKE_AUTH_LITERAL: lit });
+      const carried = route === "process" ? r.count("spawn") === 1 && r.count("mcp-call") === 2 : r.count("spawn") === 2 && r.count("mcp-start") === 0;
+      check(`D-2 auth (${route} route, re-login sentence ${lit}): the sentence aborts the run as auth with NOTHING marked for the entry in flight, and it travelled on this route`,
+        r.code === 0 && r.json?.aborted?.reason === "auth" && r.json?.aborted?.after === 2 && said.test(r.json?.aborted?.lastError ?? "") && r.json?.failed === 0 &&
+          isDeepStrictEqual(statusCounts(m, domain), { documented: 1, pending: 2 }) && carried,
+        { summary: r.json ?? r.stderr, lines: r.lines });
+    }
+    // Five failures in a row after one success: the within-run limit.
+    register(m, "five", "ruleId", rules(8));
+    const five = routed(route, m, describeArgs(m, "five", DESCRIBE), { ...spawnLog(), FAKE_FAIL_PATTERN: "SFFFFF" });
+    check(`D-2 consecutive failures (${route} route): five failed describes in a row stop the run after the sixth entry, the five marks standing${route === "process" ? " — each of the five a failed tool call on the SAME server (a tool error never costs the process)" : ""}`,
+      five.json?.aborted?.reason === "consecutive-failures" && five.json?.aborted?.after === 6 && five.json?.failed === 5 && five.json?.documented === 1 &&
+        isDeepStrictEqual(statusCounts(m, "five"), { documented: 1, failed: 5, pending: 2 }) &&
+        (route === "process" ? five.count("spawn") === 1 && five.count("mcp-call") === 6 && five.count("mcp-start") === 1 : five.count("spawn") === 6 && five.count("mcp-start") === 0),
+      { summary: five.json ?? five.stderr, lines: five.lines });
+    // The `--field` not-found refusal, each wording the CLI has shipped, and
+    // the neighbouring refusal that must NOT read as one. The 1.0.14 wording
+    // was captured on the PROCESS route on a sandbox (2026-12-10, an unknown
+    // label on a real template task): the tool error's message is that
+    // sentence and nothing else, which is what the fake sends.
+    const refusals = [...DD_FIELD_REFUSALS.map((x) => ({ name: x.cli, template: x.template, permanent: true })), { name: "near miss: the unknown-task refusal", template: 'No task found with id: "{task}"', permanent: false }];
+    refusals.forEach(({ name, template, permanent }, i) => {
+      const domain = `gap-${i}`;
+      register(m, domain, "templateId", [{ templateId: "ddx-gap", name: "Acme Gap" }]);
+      const r = routed(route, m, describeArgs(m, domain, DD_T), { FAKE_DD: DD_FX, FAKE_DD_REFUSAL: template });
+      let f = null;
+      try { f = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(readFileSync(join(outOf(m, domain), "ddx-gap.md"), "utf8"))[1]).data._kb.fields.t1.Name; } catch { /* asserted below */ }
+      const entry = entriesOf(m, domain)[`${domain}/ddx-gap`];
+      const said = ddRefusalSaid(template, "t1", "Name");
+      const carried = route === "process"
+        ? r.count("spawn") === 1 && r.lines.some((l) => l.startsWith("mcp-call\tdata_designer_describe_template\t") && l.includes('"field":"Name"'))
+        : r.count("mcp-start") === 0 && r.lines.some((l) => l.startsWith("spawn\t") && l.includes('"--field","Name"'));
+      check(permanent
+        ? `D-2 field not found (${route} route, ${name}): the CLI's refusal for a listed field is a PERMANENT gap — recorded with the sentence, the entry documented — and it travelled on this route`
+        : `D-2 field not found (${route} route, ${name}): a refusal in another wording stays retryable — not permanent, the entry failed — on this route too`,
+        f?.status === "failed" && f.error === `${route === "process" ? "CLI error: " : "exit 1: "}${said}` && carried &&
+          (permanent ? f.permanent === true && entry?.status === "documented" && r.json?.drilldowns?.thisRun?.fieldsUnresolvable === 1
+            : f.permanent === undefined && entry?.status === "failed" && r.json?.drilldowns?.thisRun?.fieldsFailed === 1),
+        { f, entry, summary: r.json ?? r.stderr, lines: r.lines });
+    });
+  }
+
+  // ── D-3 · what exists only on the process route ────────────────────────────
+  // (Matching output is the differential above; a missing token and a failed
+  // describe on one asset are D-2's auth checks and the failed-describe check.)
+  const M3 = workspace("routes-process");
+  const d3 = (domain, n, env, extra = []) => {
+    register(M3, domain, "ruleId", rules(n));
+    return routed("process", M3, describeArgs(M3, domain, DESCRIBE, extra), env);
+  };
+  // Tool call 1 is the first call's comparison, so tool call k is entry k.
+  {
+    const r = d3("hang-all", 7, { FAKE_MCP_HANG: "2,3,4,5,6" }, ["--timeout-ms", "1000"]);
+    check("D-3 every call hangs: each times out and is marked failed, the fifth in a row aborts the run (consecutive-failures, after 6), and every hung call cost its server — five starts, never a spawn after the first call",
+      r.code === 0 && r.json?.aborted?.reason === "consecutive-failures" && r.json?.aborted?.after === 6 && /timed out after 1000ms/.test(r.json?.aborted?.lastError ?? "") && r.json?.failed === 5 && r.json?.documented === 1 &&
+        isDeepStrictEqual(statusCounts(M3, "hang-all"), { documented: 1, failed: 5, pending: 1 }) && r.count("spawn") === 1 && r.count("mcp-start") === 5 && r.json?.cliRoute?.processStarts === 5 &&
+        r.json?.cliRoute?.ran === "process" && r.json?.cliRoute?.fellBack === false,
+      { summary: r.json ?? r.stderr, lines: r.lines });
+  }
+  {
+    const r = d3("hang-third", 7, { FAKE_MCP_HANG: "3,6" }, ["--timeout-ms", "1000"]);
+    check("D-3 every third call hangs: the run completes — two entries failed as timeouts, five documented, no abort — on a fresh server after each (three starts), and the run stays on the process route",
+      r.code === 0 && r.json?.aborted === undefined && r.json?.failed === 2 && r.json?.documented === 5 && r.json?.failures?.every((f) => /timed out after 1000ms/.test(f.error)) && r.json?.moreRemaining === true &&
+        r.count("spawn") === 1 && r.count("mcp-start") === 3 && r.json?.cliRoute?.processStarts === 3 && r.json?.cliRoute?.ran === "process",
+      { summary: r.json ?? r.stderr, lines: r.lines });
+  }
+  {
+    const r = d3("crash", 5, { FAKE_MCP_EXIT_ON: "3" });
+    check("D-3 the CLI process dies mid-run: the call in flight is one failed entry naming the exit, the next call starts a new server, and the rest of the batch documents",
+      r.code === 0 && r.json?.aborted === undefined && r.json?.failed === 1 && r.json?.documented === 4 && /the CLI process exited \(3\): boom: simulated CLI crash/.test(r.json?.failures?.[0]?.error ?? "") &&
+        r.count("spawn") === 1 && r.count("mcp-start") === 2 && r.json?.cliRoute?.processStarts === 2,
+      { summary: r.json ?? r.stderr, lines: r.lines });
+  }
+  for (const [label, env, why, toolCalls] of /** @type {Array<[string, Record<string, string>, RegExp, number]>} */ ([
+    ["the handshake is refused", { FAKE_MCP_START: "refuse" }, /the long-lived CLI process failed the run's first call \(the CLI process did not start: the handshake was refused/, 0],
+    ["the first call's two answers differ", { FAKE_MCP_DRIFT: "1" }, /the long-lived CLI process answered the run's first call differently from a spawned CLI/, 1],
+  ])) {
+    const domain = `fallback-${toolCalls}`;
+    const r = d3(domain, 3, env);
+    const docs = readdirSync(outOf(M3, domain)).map((f) => readFileSync(join(outOf(M3, domain), f), "utf8")).join("\n");
+    check(`D-3 fallback (${label}): the whole run is spawned, every entry documents from a spawn's answer, and the run SAYS so — cliRoute { requested process, ran spawn, fellBack, fallbackWhy } and a line on stderr`,
+      r.code === 0 && r.json?.documented === 3 && r.json?.failed === 0 && r.count("spawn") === 3 && r.count("mcp-start") === 1 && r.count("mcp-call") === toolCalls && !docs.includes("routeDrift") &&
+        r.json?.cliRoute?.requested === "process" && r.json?.cliRoute?.ran === "spawn" && r.json?.cliRoute?.fellBack === true && why.test(r.json?.cliRoute?.fallbackWhy ?? "") &&
+        isDeepStrictEqual(r.json?.cliRoute?.calls, { spawn: 3, process: 1 }) && /\[describe-batch\] every describe in this run was a separate CLI start: the long-lived CLI process/.test(r.stderr),
+      { summary: r.json ?? r.stderr, stderr: r.stderr, lines: r.lines });
+  }
+  {
+    // The switch: a value that is neither route refuses before anything runs.
+    register(M3, "switch", "ruleId", rules(2));
+    const bad = routed("mcp", M3, describeArgs(M3, "switch", DESCRIBE));
+    check("D-1 switch: a GS_SUPERADMIN_CLI_ROUTE that is neither route is refused by name before anything is selected, called or marked",
+      bad.code === 1 && /GS_SUPERADMIN_CLI_ROUTE must be "process" or "spawn"/.test(bad.stderr) && bad.lines.length === 0 && isDeepStrictEqual(statusCounts(M3, "switch"), { pending: 2 }), bad);
+    const noneP = routed("process", M3, describeArgs(M3, "switch", DESCRIBE, ["--limit", "0"]));
+    const noneS = routed("spawn", M3, describeArgs(M3, "switch", DESCRIBE, ["--limit", "0"]));
+    check("D-1 summary: a run that makes no call starts nothing and names no route that ran on the process route (ran null); the spawn switch is its own answer",
+      noneP.code === 0 && noneP.lines.length === 0 && isDeepStrictEqual(noneP.json?.cliRoute, { requested: "process", ran: null, fellBack: false, fallbackWhy: null, calls: { spawn: 0, process: 0 }, processStarts: 0 }) &&
+        noneS.json?.cliRoute?.requested === "spawn" && noneS.json?.cliRoute?.ran === "spawn",
+      { process: noneP.json ?? noneP.stderr, spawn: noneS.json ?? noneS.stderr });
+  }
+  {
+    // The script itself is killed mid-run: its fourth describe hangs in the
+    // server, and the kill lands while that call is in flight.
+    register(M3, "killed", "ruleId", rules(6));
+    const log = join(ROOT, "routes-killed.log");
+    const out = outOf(M3, "killed");
+    const child = spawn(process.execPath, [BATCH, "--manifest", M3, "--bin", FAKE, ...describeArgs(M3, "killed", DESCRIBE, ["--timeout-ms", "60000"])],
+      { stdio: "ignore", env: { ...process.env, FAKE_CATALOG: CATALOG_PATH, [ROUTE_ENV]: "process", FAKE_ROUTE_LOG: log, FAKE_MCP_HANG: "4" } });
+    const exited = new Promise((done) => child.once("exit", (code, signal) => done({ code, signal })));
+    const logged = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean) : []);
+    const toolCalls = () => logged().filter((l) => l.startsWith("mcp-call\t")).length;
+    for (let i = 0; i < 300 && toolCalls() < 4; i++) await sleep(100);
+    const reached = toolCalls();
+    child.kill("SIGKILL");
+    const end = await exited;
+    const pid = Number(/^mcp-start\t(\d+)$/m.exec(logged().join("\n"))?.[1]);
+    let alive = null;
+    for (let i = 0; i < 50 && alive !== false; i++) {
+      try { process.kill(pid, 0); alive = true; await sleep(100); } catch { alive = false; }
+    }
+    const entries = Object.values(entriesOf(M3, "killed"));
+    const documented = entries.filter((e) => e.status === "documented");
+    const onDisk = existsSync(out) ? readdirSync(out).filter((f) => f.endsWith(".md")) : [];
+    check("D-3 mid-run kill: the script died with its fourth describe in flight (three entries done, the kill a signal or a non-zero exit)", reached === 4 && (end.signal !== null || end.code !== 0), { reached, end });
+    check("D-3 mid-run kill: the docs on disk are exactly the documented marks — three of each, every recorded doc_path a file — and the entry in flight is still pending",
+      documented.length === 3 && onDisk.length === 3 && documented.every((e) => typeof e.doc_path === "string" && existsSync(e.doc_path)) && isDeepStrictEqual(statusCounts(M3, "killed"), { documented: 3, pending: 3 }),
+      { statuses: statusCounts(M3, "killed"), onDisk });
+    check("D-3 mid-run kill: no manifest lock is left behind", !existsSync(`${M3}.lock`), null);
+    // A killed script runs no exit hook: what ends the server is its stdin
+    // closing with the script. (How the fake notices differs by OS — an end
+    // of input, or a broken pipe — so the check is the pid, not its last line.)
+    check("D-3 mid-run kill: no orphan — the long-lived CLI process (its pid read from the fake's own start line) is gone once the script's death closed its stdin",
+      Number.isInteger(pid) && pid > 0 && alive === false, { pid, alive, lines: logged() });
+    const resumed = routed("process", M3, describeArgs(M3, "killed", DESCRIBE));
+    check("D-3 mid-run kill: the next run resumes — the three untried entries document and the domain is whole",
+      resumed.code === 0 && resumed.json?.documented === 3 && resumed.json?.failed === 0 && isDeepStrictEqual(statusCounts(M3, "killed"), { documented: 6 }), resumed.json ?? resumed.stderr);
+  }
+}
+
 rmSync(ROOT, { recursive: true, force: true });
-console.log(failures ? `\n${failures} check(s) failed` : "\nAll describe-batch checks passed");
+console.log(failures ? `\n${failures} check(s) failed (suite route: ${SUITE_ROUTE})` : `\nAll describe-batch checks passed (suite route: ${SUITE_ROUTE})`);
 process.exit(failures ? 1 : 0);

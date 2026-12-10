@@ -152,6 +152,8 @@ jobs:
         run: node plugins/gs-superadmin/test/domain-candidates.mjs
       - name: Describe-batch fixtures
         run: node plugins/gs-superadmin/test/describe-batch.mjs
+      - name: Describe-batch fixtures (the spawn route, the rollback)
+        run: node plugins/gs-superadmin/test/describe-batch.mjs --route spawn
       - name: Relationships-build fixtures
         run: node plugins/gs-superadmin/test/relationships-build.mjs
       - name: Template doc generator fixtures

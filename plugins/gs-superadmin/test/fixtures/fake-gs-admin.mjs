@@ -19,6 +19,16 @@
 //                    calls from it, never from a summary. A one-byte-per-call
 //                    sibling `<log>.n` is the call counter (O(1): its size IS
 //                    the count), shared by both routes and across processes.
+//                    ONE call is not counted: the transport's first-call
+//                    comparison, which repeats through the server the command
+//                    a spawn has just answered. It is the caller's SAME call
+//                    asked a second way, so it takes that call's number (and
+//                    so its FAKE_FAIL_PATTERN / FAKE_AUTH_AFTER outcome) and
+//                    adds no line here or in FAKE_DD_LOG; the route log below
+//                    still shows it as an `mcp-call`. Recognised as: a
+//                    server's FIRST tool call whose flags equal the last
+//                    logged call's. That keeps every call-numbered check the
+//                    same on both routes.
 //   FAKE_FAIL_PATTERN  an F/S string indexed by call number modulo its length;
 //                    F fails that call with a transport-shaped error (exit 1,
 //                    no re-login sentence).
@@ -31,7 +41,12 @@
 //                    failed call is classified, ruled 2026-09-14).
 //   FAKE_DD, FAKE_DD_LOG, FAKE_DD_REFUSAL   the designer branch's fixture
 //                    file, its per-call argv log, and the `--field` not-found
-//                    wording (F-593).
+//                    wording (F-593). The branch answers `dd t describe
+//                    --template-id` and, from the same fixture file, `dd d
+//                    describe --config-id` (a Data Design: `configId` where a
+//                    template has `templateId`); a design's dependency check
+//                    (`dd d dependencies`, either spelling of its path) is
+//                    answered with the corpus's DESIGN_DEPS.withDependents.
 //   FAKE_RULE_VERSION, FAKE_KEY_ORDER=rev   the rules branch's content change
 //                    and key-order permutation.
 //
@@ -60,6 +75,10 @@
 //                    difference the two routes must still compare equal over.
 //   FAKE_MCP_DRIFT=1        one more key in the payload on THIS route only: a
 //                    CONTENT difference the first-call comparison must catch.
+//   FAKE_MCP_IGNORE_END=1   do NOT leave when stdin closes or its pipe breaks
+//                    (a server that ignores its caller going away): only a
+//                    kill ends this process then. It ends itself after 30 s,
+//                    so a failing check leaves no process behind for long.
 //
 // Tool errors are the spawn side's own failure, re-wrapped as the CLI wraps a
 // thrown error (`{ "error": true, "message": … }`, isError: true): the message
@@ -73,6 +92,7 @@
 import { appendFileSync, readFileSync, statSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { rulesEnvelope } from "./describe-envelopes.mjs";
+import { DESIGN_DEPS } from "./reader-payloads.mjs";
 
 const E = process.env;
 const AUTH_LITERALS = [
@@ -99,19 +119,25 @@ if ((E.FAKE_MCP_HANG || E.FAKE_MCP_EXIT_ON) && !E.FAKE_ROUTE_LOG) {
  * Answer one command. `a` is the argv after the script path — what a spawn
  * passes, and what a tool call is turned back into.
  * @param {string[]} a
- * @returns {{code: number, out: string, err: string}}
+ * @param {boolean} [repeat]  the first-call comparison (header, FAKE_SPAWN_LOG):
+ *   answered under the number of the call it repeats, and logged nowhere here
+ * @returns {{code: number, out: string, err: string, said?: string}}
+ *   said: a failure's own text (it may span lines), without what a warning
+ *   printed before it — what the tool-error wrapper carries
  */
-function answer(a) {
+function answer(a, repeat = false) {
   const at = (f) => { const i = a.indexOf(f); return i > -1 ? a[i + 1] : undefined; };
   const id = at("--id") ?? at("--name");
   let err = "";
-  const fail = (line) => ({ code: 1, out: "", err: err + line + "\n" });
+  const fail = (line) => ({ code: 1, out: "", err: err + line + "\n", said: line });
   const ok = (s) => ({ code: 0, out: s, err });
   let callN = 0;
   if (E.FAKE_SPAWN_LOG) {
-    appendFileSync(E.FAKE_SPAWN_LOG, a.join(" ") + "\n");
-    appendFileSync(E.FAKE_SPAWN_LOG + ".n", ".");
-    callN = statSync(E.FAKE_SPAWN_LOG + ".n").size;
+    if (!repeat) {
+      appendFileSync(E.FAKE_SPAWN_LOG, a.join(" ") + "\n");
+      appendFileSync(E.FAKE_SPAWN_LOG + ".n", ".");
+    }
+    callN = existsSync(E.FAKE_SPAWN_LOG + ".n") ? statSync(E.FAKE_SPAWN_LOG + ".n").size : 0;
   }
   if (E.FAKE_AUTH_AFTER !== undefined && callN > Number(E.FAKE_AUTH_AFTER)) {
     return fail("Error: " + AUTH_LITERALS[Number(E.FAKE_AUTH_LITERAL ?? "3") - 1]);
@@ -122,19 +148,32 @@ function answer(a) {
   }
   if (E.FAKE_WARN_AUTH === "1") err += "Error: " + AUTH_LITERALS[2] + "\n";
   if (id === "r-fail") return fail("boom: simulated describe failure");
+  // A server error, as the CLI prints one (captured on a sandbox at 1.0.14,
+  // 2026-12-10: a rule id that does not exist answers HTTP 500): two lines,
+  // the second naming the request. On the process route the tool error's
+  // message is the same two lines without the `Error: ` lead.
+  if (id === "r-500") return fail("Error: HTTP 500\n  Request ID: " + randomUUID());
 
   // W9 designer branch — the three levels of `dd t describe` at pin 1.0.8,
   // fixtures under $FAKE_DD (a JSON file: { templates: { <id>: { tasks:[summary
   // rows], details: { <taskId>: tables }, fields: { <taskId>: { <label>: rows } } } } }).
+  // A design's dependency check (CP-7 e), recognised by its COMMAND WORDS —
+  // the words before the first flag — never by a stray value (a `--field
+  // dependencies` drilldown is a describe). The payload is the corpus's.
+  if (pathWords(a).at(-1) === "dependencies" && (a.includes("dd") || a.includes("data-designer"))) {
+    if (E.FAKE_DD_LOG && !repeat) appendFileSync(E.FAKE_DD_LOG, JSON.stringify(a) + "\n");
+    return ok(JSON.stringify(DESIGN_DEPS.withDependents));
+  }
   if (a.includes("dd") && a.includes("describe")) {
-    if (E.FAKE_DD_LOG) appendFileSync(E.FAKE_DD_LOG, JSON.stringify(a) + "\n");
+    if (E.FAKE_DD_LOG && !repeat) appendFileSync(E.FAKE_DD_LOG, JSON.stringify(a) + "\n");
     const fx = JSON.parse(readFileSync(/** @type {string} */ (E.FAKE_DD), "utf8"));
-    const tid = at("--template-id"); const task = at("--task-id"); const field = at("--field");
+    const design = at("--config-id") !== undefined;
+    const tid = at("--template-id") ?? at("--config-id"); const task = at("--task-id"); const field = at("--field");
     const t = fx.templates[tid];
-    if (!t) return fail("No template found");
+    if (!t) return fail(design ? "No design found" : "No template found");
     if (t.scalar !== undefined && !task) return ok(JSON.stringify(t.scalar));
     const empty = () => Object.fromEntries(["_taskDetailRows", "_taskShowFields", "_taskFieldDetail", "_taskFieldFormula", "_taskFieldCase", "_taskJoinConditions", "_taskUnionMerged", "_taskUnionOther", "_taskS3Export", "_taskS3FieldOrder", "_taskCriteriaExpressionRows", "_taskCriteriaConditions", "_taskPivotColumns", "_taskPivotConditions"].map((k) => [k, []]));
-    const header = { templateId: tid, name: t.name, description: "", folderId: "", modifiedByName: "", modifiedDateStr: new Date().toISOString(), _taskCount: t.taskCount ?? t.tasks.length };
+    const header = { [design ? "configId" : "templateId"]: tid, name: t.name, description: "", folderId: "", modifiedByName: "", modifiedDateStr: new Date().toISOString(), _taskCount: t.taskCount ?? t.tasks.length };
     if (!task) return ok(JSON.stringify({ result: true, data: { ...header, _tasks: t.tasks, ...empty() } }));
     if (task === "t-fail" || (t.failTasks || []).includes(task)) return fail("boom: simulated drilldown failure");
     if (!field) return ok(JSON.stringify({ result: true, data: { ...header, _tasks: [], ...empty(), ...(t.details[task] || {}) } }));
@@ -154,7 +193,10 @@ function answer(a) {
       ], powerListConfig: { sourceType: "CSV", width: 99 } }),
       canvas: { zoom: 1.2 }, width: 800 } }));
   }
-  if (a.includes("email")) {
+  // The email template describe, under either spelling of its path: the suites
+  // write `jo email template`, and a tool call comes back as the catalog's
+  // short path, `jo e template`.
+  if (a.includes("email") || (a.includes("jo") && pathWords(a).at(-1) === "template")) {
     if (id === "tpl-bad") return ok(JSON.stringify({ data: { ruleId: id } }));
     return ok(JSON.stringify({ result: true, data: { emailTemplate: {
       templateId: id, title: `Template ${id}`, subject: "Hi &amp; welcome",
@@ -179,6 +221,26 @@ function answer(a) {
   const out = {};
   for (const k of keys) out[k] = d[k];
   return ok(JSON.stringify({ ...rulesEnvelope(null, 0), requestId: randomUUID(), data: out }));
+}
+
+/** The command's path words: what stands before its first flag (a leading `--json` aside). @param {string[]} a */
+function pathWords(a) {
+  const start = a[0] === "--json" ? 1 : 0;
+  const firstFlag = a.findIndex((t, k) => k >= start && t.startsWith("-"));
+  return a.slice(start, firstFlag < 0 ? a.length : firstFlag);
+}
+/** A call's flags and values as one string: what stays equal when the path is spelled another way. @param {string[]} a */
+function flagTail(a) {
+  const start = a[0] === "--json" ? 1 : 0;
+  const firstFlag = a.findIndex((t, k) => k >= start && t.startsWith("-"));
+  return firstFlag < 0 ? "" : a.slice(firstFlag).join(" ");
+}
+/** The last call a counting log recorded, as its line; null when no such log is in use. */
+function lastLoggedCall() {
+  const lastLine = (p) => (existsSync(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean).pop() ?? null : null);
+  if (E.FAKE_SPAWN_LOG) return lastLine(E.FAKE_SPAWN_LOG);
+  if (E.FAKE_DD_LOG) { const l = lastLine(E.FAKE_DD_LOG); try { return l === null ? null : JSON.parse(l).join(" "); } catch { return null; } }
+  return null;
 }
 
 const routeLog = (line) => { if (E.FAKE_ROUTE_LOG) appendFileSync(E.FAKE_ROUTE_LOG, line + "\n"); };
@@ -225,6 +287,15 @@ if (!process.argv.includes("--mcp")) {
       return argv;
     };
 
+    // FAKE_MCP_IGNORE_END: nothing about its stdin ends this server — not the
+    // end of input, not a broken pipe (how a caller's exit arrives on Windows).
+    // The timer both keeps it alive and bounds its life.
+    if (E.FAKE_MCP_IGNORE_END === "1") {
+      setTimeout(() => process.exit(0), 30_000);
+      process.stdin.on("error", () => {});
+      process.stdout.on("error", () => {});
+    }
+    let toolCallsHere = 0; // this server's own tool calls (the route log counts across restarts)
     let buf = "";
     process.stdin.setEncoding("utf8");
     process.stdin.on("data", (chunk) => {
@@ -246,9 +317,14 @@ if (!process.argv.includes("--mcp")) {
         if (hangOn.has(n)) continue;
         const argv = toArgv(m.params?.name, m.params?.arguments);
         if (!argv) { send({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: `fake: tool ${m.params?.name} not found` } }); continue; }
-        const r = answer(argv);
+        // The first-call comparison (header, FAKE_SPAWN_LOG): this server's
+        // first tool call, carrying the flags of the call a spawn just logged.
+        const last = ++toolCallsHere === 1 ? lastLoggedCall() : null;
+        const tail = flagTail(argv);
+        const repeat = last !== null && tail !== "" && (last === tail || last.endsWith(" " + tail));
+        const r = answer(argv, repeat);
         if (r.code !== 0) {
-          const message = r.err.trim().split("\n").pop()?.replace(/^Error: /, "") ?? "";
+          const message = (r.said ?? r.err.trim()).replace(/^Error: /, "");
           send({ jsonrpc: "2.0", id: m.id, result: { isError: true, content: [{ type: "text", text: JSON.stringify({ error: true, message }, null, 2) }] } });
           continue;
         }
@@ -259,6 +335,10 @@ if (!process.argv.includes("--mcp")) {
       }
     });
     // The CLI's server exits when its stdin closes (StdioServerTransport).
-    process.stdin.on("end", () => { routeLog("mcp-end"); process.exit(0); });
+    process.stdin.on("end", () => {
+      if (E.FAKE_MCP_IGNORE_END === "1") return;
+      routeLog("mcp-end");
+      process.exit(0);
+    });
   }
 }
