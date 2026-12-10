@@ -13,7 +13,8 @@
 //   across separate runs; ids that are already clean (the normal case) keep
 //   their plain name.
 // - canonicalFingerprint(): the content fingerprint of a parsed describe
-//   payload (volatile modified/updated keys dropped, keys sorted, sha1) —
+//   payload (volatile modified/updated keys and the measured per-call fields
+//   dropped, keys sorted, sha1) —
 //   computed by describe-batch.mjs on every documented mark and compared by
 //   its --if-changed gate, so a platform event that bumps modifiedDate en
 //   masse doesn't trigger a mass re-document of unchanged assets.
@@ -251,23 +252,67 @@ export const STUB_MARKER_RE = new RegExp("^" + escapeRe(STUB_MARKER), "m");
 // the rendered doc: doc-modes and renderers change across plugin versions, and a
 // renderer tweak must not read as a tenant-side content change. Canonicalization:
 // object keys sorted, keys matching the volatile regex below dropped at any
-// depth, arrays kept in order; sha1 hex of the canonical JSON. The volatile
-// blocklist stays deliberately tight (/modified|updated/i — the timestamp/actor
-// fields platform events bump en masse): a false KEEP costs one unnecessary
-// re-document (the safe direction); a false DROP silently misses real changes.
+// depth, arrays kept in order (except the unordered lists below); sha1 hex of
+// the canonical JSON. The volatile blocklist stays deliberately tight
+// (/modified|updated/i — the timestamp/actor fields platform events bump en
+// masse): a false KEEP costs one unnecessary re-document (the safe direction);
+// a false DROP silently misses real changes.
 const VOLATILE_KEY = /modified|updated/i;
+// PER-CALL fields (bus F-611; this definition is frozen contract C-4 of the
+// one-process-describe program — changing it re-documents every asset of every
+// workspace once). Measured by build/fingerprint-judge.mjs on CLI 1.0.14: the
+// fields that differ between two describes of an UNCHANGED asset, each dropped
+// at its measured PATH only, never by a bare name at any depth (owner's ruling:
+// path-scoped, so an exception cannot hide a real change where it was never
+// measured). Re-run the judge at every CLI adoption; a new per-call field is a
+// new row here, found by the judge, never by reading payloads.
+//   - top-level envelope keys: requestId (every enveloped describe), duration
+//     (report). Top level ONLY — content lives beside `data` in some envelopes
+//     (dropdowns' _category/_values, report's alerts), so the envelope is never
+//     dropped wholesale.
+//   - nextRowId on an element of a participantSourceConfigurations array
+//     (journey programs: a per-call cursor).
+//   - the lists directly under an objectStatsDto key (data-management objects:
+//     the same items, returned in no fixed order) — compared as unordered.
+const PER_CALL_TOP_LEVEL = new Set(["requestId", "duration"]);
+const PER_CALL_IN_ELEMENT = { participantSourceConfigurations: new Set(["nextRowId"]) };
+const UNORDERED_LISTS_UNDER = new Set(["objectStatsDto"]);
+/**
+ * @param {unknown} payload a parsed describe payload (any JSON value)
+ * @returns {string} 40-hex sha1
+ */
 export function canonicalFingerprint(payload) {
-  const canon = (node) => {
-    if (Array.isArray(node)) return node.map(canon);
+  /**
+   * @param {unknown} node
+   * @param {{ top: boolean, key: ?string, parentKey: ?string, elementOf: ?string }} at
+   *   top: node is the payload itself · key: the object key this node is the
+   *   value of · parentKey: the key of the object holding it · elementOf: the
+   *   key of the array this node is an element of
+   * @returns {unknown}
+   */
+  const canon = (node, at) => {
+    if (Array.isArray(node)) {
+      const items = node.map((x) => canon(x, { top: false, key: null, parentKey: null, elementOf: at.key }));
+      if (at.parentKey !== null && UNORDERED_LISTS_UNDER.has(at.parentKey))
+        return items.map((x) => JSON.stringify(x)).sort().map((s) => JSON.parse(s));
+      return items;
+    }
     if (!node || typeof node !== "object") return node;
+    const rec = /** @type {Record<string, unknown>} */ (node);
+    const dropInElement = at.elementOf !== null && Object.hasOwn(PER_CALL_IN_ELEMENT, at.elementOf)
+      ? PER_CALL_IN_ELEMENT[/** @type {keyof typeof PER_CALL_IN_ELEMENT} */ (at.elementOf)]
+      : null;
+    /** @type {Record<string, unknown>} */
     const out = {};
-    for (const k of Object.keys(node).sort()) {
+    for (const k of Object.keys(rec).sort()) {
       if (VOLATILE_KEY.test(k)) continue;
-      out[k] = canon(node[k]);
+      if (at.top && PER_CALL_TOP_LEVEL.has(k)) continue;
+      if (dropInElement !== null && dropInElement.has(k)) continue;
+      out[k] = canon(rec[k], { top: false, key: k, parentKey: at.key, elementOf: null });
     }
     return out;
   };
-  return createHash("sha1").update(JSON.stringify(canon(payload))).digest("hex");
+  return createHash("sha1").update(JSON.stringify(canon(payload, { top: true, key: null, parentKey: null, elementOf: null }))).digest("hex");
 }
 
 // The doc_path SPELLING every writer records and every reader resolves against

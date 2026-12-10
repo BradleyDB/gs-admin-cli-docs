@@ -387,8 +387,14 @@ documentation of stale/pending assets only), adding **`--if-changed`** to every
 safe: one describe per stale asset, and the doc is rewritten (fingerprint re-recorded)
 only when the payload's content actually changed — a timestamp-only bump re-marks the
 entry documented without touching the doc file (`skippedUnchanged` / `unchangedKeys` in
-the summary). Entries documented before fingerprints existed have none recorded, so they
-document normally once and get one. One domain-specific exception: a `data-designer`
+the summary); the fields the CLI changes on every call (a request id, a report's
+duration) are ignored the same way. Entries documented before fingerprints existed have
+none recorded, so they document normally once and get one. The same happens once after
+updating to plugin 0.62.1, which made the fingerprint ignore those per-call fields: an
+asset whose recorded fingerprint still includes them (most domains; not the Data
+Designer or chain domains) is re-documented on the first `--if-changed` run, and from
+the next run on it is skipped while unchanged. Tell the user before that first run, so
+a re-document of nearly everything is not read as a change on the tenant. One domain-specific exception: a `data-designer`
 doc is skipped only when it is already a COMPLETE three-level composite — a
 summary-only doc from an earlier plugin version, or a budget-cut partial, is
 re-described (1 + tasks + fields calls under the batch script's spawn budget) and

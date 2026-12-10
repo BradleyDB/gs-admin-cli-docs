@@ -77,7 +77,8 @@
 //
 // Content fingerprints: every successful describe with parseable JSON records
 // a canonicalFingerprint of the payload (doc-lib.mjs — volatile modified/
-// updated keys dropped) on the documented mark, via manifest.mjs mark
+// updated keys and the per-call fields build/fingerprint-judge.mjs measured
+// dropped, F-611) on the documented mark, via manifest.mjs mark
 // --fingerprint. --if-changed uses it as a re-document gate: when an entry
 // has a recorded fingerprint, its recorded doc file still exists on disk,
 // and the fresh payload fingerprints equal, the doc write is SKIPPED and the
@@ -941,7 +942,7 @@ for (const entry of batch.entries) {
     typeof entry.doc_path === "string" && existsSync(resolve(entry.doc_path)) &&
     (docMode !== "designer" || (prior !== null && prior.complete && prior.kb.templateFingerprint === fp && (!inboundArgv || prior.inbound === "ok")))
   ) {
-    // Unchanged content (only volatile modified/updated fields moved): skip
+    // Unchanged content (only volatile or per-call fields moved): skip
     // the doc write; mark documented with NO --depth and NO --doc-path (mark
     // keeps existing values when omitted — --depth full here would silently
     // promote metadata-era entries out of the --upgrade queue). The recorded

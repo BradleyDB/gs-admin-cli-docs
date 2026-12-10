@@ -39,6 +39,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
+import { rulesEnvelope } from "./fixtures/describe-envelopes.mjs";
 
 const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), "..", "scripts");
 const BATCH = join(SCRIPTS, "describe-batch.mjs");
@@ -235,13 +236,18 @@ writeFileSync(
     "// Default (rules) branch: modifiedDate moves every run (volatile — the",
     "// fingerprint must ignore it); FAKE_RULE_VERSION simulates a real content",
     "// change; FAKE_KEY_ORDER=rev permutes key order without changing content.",
+    "// The payload rides the rules-engine ENVELOPE the CLI really returns (key set",
+    "// captured at the pin — fixtures/describe-envelopes.mjs) with a fresh",
+    "// requestId on every spawn, as the real CLI does (F-611: a bare { data }",
+    "// here is why the --if-changed checks could not fail).",
+    "const ENV = " + JSON.stringify(rulesEnvelope(null, 0)) + ";",
     "const d = { ruleId: id, name: `Rule ${id}`, active: true, version: process.env.FAKE_RULE_VERSION ?? '1',",
     "  modifiedDate: new Date().toISOString(), argsSeen: a.slice(2).join(' ') };",
     "const keys = Object.keys(d);",
     "if (process.env.FAKE_KEY_ORDER === 'rev') keys.reverse();",
     "const out = {};",
     "for (const k of keys) out[k] = d[k];",
-    "console.log(JSON.stringify({ data: out }));",
+    "console.log(JSON.stringify({ ...ENV, requestId: (await import('node:crypto')).randomUUID(), data: out }));",
     "}",
   ].join("\n")
 );
@@ -573,6 +579,19 @@ r = batch(["--domain", "journey", "--out-dir", PROG_OUT, "--bin", FAKE, "--doc-m
 check("program: --doc-mode raw override honored", r.json?.docMode === "raw" && readFileSync(join(PROG_OUT, "prog-4.md"), "utf8").includes("```json"), r.json);
 
 // ── Content fingerprints + --if-changed: docs rewritten only on real change ──
+// Non-vacuity (F-611): the fake's describes of one unchanged rule really differ
+// call to call — in the per-call requestId (the envelope key set the CLI
+// returns) — so the skip arms below measure the fingerprint, not a stable fake.
+{
+  const one = () => JSON.parse(spawnSync(process.execPath, [FAKE, "--json", "re", "r", "describe", "--id", "fp-1"], { encoding: "utf8" }).stdout);
+  const [d1, d2] = [one(), one()];
+  check(
+    "if-changed rig: two describes of one rule differ in the per-call requestId and carry the captured envelope keys",
+    typeof d1.requestId === "string" && d1.requestId !== d2.requestId &&
+      isDeepStrictEqual(Object.keys(d1), Object.keys(rulesEnvelope(null, 0))),
+    { keys: Object.keys(d1) }
+  );
+}
 const fpList = join(ROOT, "fp-rules.json");
 writeFileSync(fpList, JSON.stringify({ data: [{ ruleId: "fp-1", name: "Fingerprint Rule" }] }));
 manifest("upsert-batch", ["--file", fpList, "--domain", "fp-rules", "--id-field", "ruleId", "--name-field", "name"]);

@@ -5728,3 +5728,27 @@ silent; and no read-only command has started to ask. Tenant: none. Lines to the 
 Section status (release 0.62.0, 2026-12-07, builder): CLEARED — F-609 VERIFIED @ hb-20261207-02 by the builder on the
 tester's role-inverted fix; the review is the builder's reading of its diff, the batteries 56/56 and 55/55 on 81bf91e. F-610
 is deferred past 0.62.0. Still owed: whether a command approved through the Monitor tool is journaled.
+
+## F-611 — the --if-changed fingerprint on a real tenant (banked 2026-12-09, builder, Session A, branch fix/f-611-fingerprint; verdict at the token this branch's handoff mints)
+
+The judge is `build/fingerprint-judge.mjs` (an instrument: live, read-only, never a gate). It describes a sample of every
+describable domain back to back and names the JSON paths that differed (paths, never values), then runs the shipped
+describe-batch.mjs --if-changed twice on a scratch copy of the sampled entries in the OS temp dir. Builder first light:
+the F-611 Fix line on the bus (before the fix: run 2 skipped 0 in 8 of 13 domains; after: every domain all skipped).
+
+1. The judge, as banked. Tenant: sandbox. Login: needed (every call is a real describe). Minutes: 10 (measured
+   2026-12-09: 13 domains, 5 assets each, 3 describes per asset, about 9 minutes). Start when: `gs-admin whoami` names the
+   sandbox with at least 15 minutes left on the token. From the repo root of the checkout under test:
+     node build/fingerprint-judge.mjs --manifest <consumer workspace>/sandbox/_manifest.json --per-domain 5 --runs 3
+   Pass bar: exit 0, and the last column reads n/n in every domain that has inventory. The paths column may still list
+   per-call fields (requestId and the rest): that column is the raw differential, not the verdict.
+2. The refresh path on the workspace itself. Tenant: sandbox. Login: needed. Minutes: 3. Start when: arm 1 passed, the
+   terminal launch from the consumer workspace. Pick 10 documented keys of journey-email-templates that carry a fingerprint
+   (a short node one-liner over sandbox/_manifest.json into a scratch keys.json), then run twice, through the workspace
+   link:
+     node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest sandbox/_manifest.json --domain journey-email-templates --out-dir sandbox/journey-email-templates --limit 10 --statuses documented --if-changed --keys-file <scratch>/keys.json
+   Pass bar: run 1 documents 10 (their fingerprints were taken the old way: the expected one-time re-document, CHANGELOG
+   0.62.1); run 2 reports skippedUnchanged 10, documented 0, and the 10 doc files keep run 1's modification time.
+   Builder run, 2026-12-09, on a scratch copy of the manifest and those 10 docs with the checkout's script (this
+   session's workspace link names the installed copy): run 1 documented 10 in 28 s, run 2 skippedUnchanged 10 in 27 s,
+   doc times unchanged. The tester runs it on the workspace itself, through the link the --plugin-dir launch repoints.
