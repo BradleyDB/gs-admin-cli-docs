@@ -202,6 +202,11 @@ jobs:
       # definition site instead of relying on transitive consumer fixtures).
       - name: Doc-lib direct fixtures
         run: node plugins/gs-superadmin/test/doc-lib-fixtures.mjs
+      # The CLI transport in doc-lib (AGENTS.md tenet 8): both routes against
+      # the two-way fake CLI — this step is where the stdio plumbing of the
+      # one-process route runs on Ubuntu.
+      - name: CLI transport fixtures (doc-lib makeCliTransport)
+        run: node plugins/gs-superadmin/test/cli-transport.mjs
       # The jo-engagement adapter (ENG-2): the fictional tenant's stand-in CLI
       # reproduces the send log's measured behaviours (silent row caps, null
       # date ordering, LOOKUP collapse), and the snapshot must equal a straight

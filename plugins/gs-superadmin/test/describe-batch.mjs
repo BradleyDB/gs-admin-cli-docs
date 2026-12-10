@@ -150,108 +150,12 @@ writeFileSync(
   })
 );
 
-const FAKE = join(ROOT, "fake-gs-admin.mjs");
-writeFileSync(
-  FAKE,
-  [
-    // finish(): write, then exit in the write callback (F-356 — a pipe write past
-    // the first chunk is lost on a synchronous process.exit; macOS shows it).
-    "const finish = (s) => { process.stdout.write(s + '\\n', () => process.exit(0)); };",
-    "const a = process.argv;",
-    "const at = (f) => { const i = a.indexOf(f); return i > -1 ? a[i + 1] : undefined; };",
-    "const id = at('--id') ?? at('--name');",
-    // DB-3 / DB-4 (issue #13, F-458) run controls, all env-driven and off by
-    // default. FAKE_SPAWN_LOG: one line per spawn — the suite counts spawns
-    // from it, never from the summary. FAKE_FAIL_PATTERN: an F/S string
-    // indexed by spawn number modulo its length; F fails that spawn with a
-    // transport-shaped error (exit 1, no re-login sentence). FAKE_AUTH_AFTER=N:
-    // every spawn past the Nth dies the way the CLI's shared handler prints a
-    // thrown auth error (`Error: <message>` on stderr, exit 1 —
-    // dist/commands/base.js BaseCommand.catch at 1.0.9); FAKE_AUTH_LITERAL
-    // picks which of the four dist/core/auth/index.js throws (default 3, the
-    // finding's half-life literal). FAKE_WARN_AUTH=1: the phrase on stderr
-    // under a NORMAL exit 0 — the ruling's negative arm (2026-09-14: only a
-    // failed spawn is classified).
-    "const AUTH_LITERALS = [",
-    "  'No stored token found. Run `gs-admin login` to authenticate.',",
-    "  'Access token has expired and no refresh token is available. Run `gs-admin login` to re-authenticate.',",
-    "  'Token expired and silent refresh failed (GET https://acme.gainsightcloud.com/v1/oauth/apps returned 401). Run `gs-admin login` to re-authenticate.',",
-    "  'Token refresh failed (400). Run `gs-admin login` to re-authenticate.',",
-    "];",
-    // The spawn number comes from a one-byte-per-spawn sibling counter file
-    // (O(1): its size IS the count); the log itself keeps the argv lines. A
-    // control set without the log would silently no-op — refused loudly.
-    "let spawnN = 0;",
-    "if ((process.env.FAKE_FAIL_PATTERN || process.env.FAKE_AUTH_AFTER !== undefined) && !process.env.FAKE_SPAWN_LOG) { console.error('fake: FAKE_FAIL_PATTERN / FAKE_AUTH_AFTER need FAKE_SPAWN_LOG (the spawn counter) — refusing'); process.exit(97); }",
-    "if (process.env.FAKE_SPAWN_LOG) { const fs0 = await import('node:fs'); fs0.appendFileSync(process.env.FAKE_SPAWN_LOG, a.slice(2).join(' ') + '\\n'); fs0.appendFileSync(process.env.FAKE_SPAWN_LOG + '.n', '.'); spawnN = fs0.statSync(process.env.FAKE_SPAWN_LOG + '.n').size; }",
-    "if (process.env.FAKE_AUTH_AFTER !== undefined && spawnN > Number(process.env.FAKE_AUTH_AFTER)) { console.error('Error: ' + AUTH_LITERALS[Number(process.env.FAKE_AUTH_LITERAL ?? '3') - 1]); process.exit(1); }",
-    "if (process.env.FAKE_FAIL_PATTERN) { const p = process.env.FAKE_FAIL_PATTERN; if (p[(spawnN - 1) % p.length] === 'F') { console.error('boom: simulated transport failure on spawn ' + spawnN); process.exit(1); } }",
-    "if (process.env.FAKE_WARN_AUTH === '1') console.error('Error: ' + AUTH_LITERALS[2]);",
-    "if (id === 'r-fail') { console.error('boom: simulated describe failure'); process.exit(1); }",
-    // W9 designer branch — the three levels of `dd t describe` at pin 1.0.8,
-    // fixtures under $FAKE_DD (a JSON file: { templates: { <id>: { tasks:[summary
-    // rows], details: { <taskId>: tables }, fields: { <taskId>: { <label>: rows } } } } }).
-    // Every call is logged to $FAKE_DD_LOG (one argv line per spawn) so the
-    // suite can assert the exact tokens the mode appended.
-    "if (a.includes('dd') && a.includes('describe')) {",
-    "  const fs = await import('node:fs');",
-    "  if (process.env.FAKE_DD_LOG) fs.appendFileSync(process.env.FAKE_DD_LOG, JSON.stringify(a.slice(2)) + '\\n');",
-    "  const fx = JSON.parse(fs.readFileSync(process.env.FAKE_DD, 'utf8'));",
-    "  const tid = at('--template-id'); const task = at('--task-id'); const field = at('--field');",
-    "  const t = fx.templates[tid];",
-    "  if (!t) { console.error('No template found'); process.exit(1); }",
-    "  if (t.scalar !== undefined && !task) finish(JSON.stringify(t.scalar));",
-    "  const empty = () => Object.fromEntries(['_taskDetailRows','_taskShowFields','_taskFieldDetail','_taskFieldFormula','_taskFieldCase','_taskJoinConditions','_taskUnionMerged','_taskUnionOther','_taskS3Export','_taskS3FieldOrder','_taskCriteriaExpressionRows','_taskCriteriaConditions','_taskPivotColumns','_taskPivotConditions'].map((k) => [k, []]));",
-    "  const header = { templateId: tid, name: t.name, description: '', folderId: '', modifiedByName: '', modifiedDateStr: new Date().toISOString(), _taskCount: t.taskCount ?? t.tasks.length };",
-    "  if (!task) finish(JSON.stringify({ result: true, data: { ...header, _tasks: t.tasks, ...empty() } }));",
-    "  else if (task === 't-fail' || (t.failTasks || []).includes(task)) { console.error('boom: simulated drilldown failure'); process.exit(1); }",
-    "  else if (!field) finish(JSON.stringify({ result: true, data: { ...header, _tasks: [], ...empty(), ...(t.details[task] || {}) } }));",
-    // The `--field` not-found sentence is the suite's choice (F-593: the CLI
-    // reworded it at 1.0.14): $FAKE_DD_REFUSAL is a template with {task} and
-    // {field} (DD_FIELD_REFUSALS below holds the wordings); unset, 1.0.12's.
-    "  else { const rows = (t.fields[task] || {})[field]; if (!rows) { console.error((process.env.FAKE_DD_REFUSAL ?? 'No field found on task \"{task}\" matching: \"{field}\"').replace('{task}', () => task).replace('{field}', () => field)); process.exit(1); }",
-    "    finish(JSON.stringify({ result: true, data: { ...header, _tasks: [], ...empty(), _taskFieldDetail: rows, _hideHeaderFields: true } })); }",
-    "}",
-    "else if (a.includes('jo') && a.includes('describe')) {",
-    "  if (id === 'prog-bad') finish(JSON.stringify({ data: { foo: 1 } }));",
-    "  else finish(JSON.stringify({ data: { programId: id, name: `Program ${id}`, status: 'ACTIVE',",
-    "    stepJson: JSON.stringify({ nodes: [",
-    "      { type: 'EMAIL', name: 'Send welcome', templateId: 'tpl-1', x: 120, y: 340, style: { color: '#fff' } },",
-    "      { type: 'WAIT', name: 'Wait 3 days', timerValue: 3, intervalUnit: 'DAY', position: { x: 1, y: 2 } },",
-    "    ], powerListConfig: { sourceType: 'CSV', width: 99 } }),",
-    "    canvas: { zoom: 1.2 }, width: 800 } }));",
-    "}",
-    "else if (a.includes('email')) {",
-    "  if (id === 'tpl-bad') finish(JSON.stringify({ data: { ruleId: id } }));",
-    "  else finish(JSON.stringify({ result: true, data: { emailTemplate: {",
-    "    templateId: id, title: `Template ${id}`, subject: 'Hi &amp; welcome',",
-    "    plainTextContent: `Plain body for ${id} kept verbatim and long enough.`,",
-    "    htmlContent: '&lt;p&gt;HTML ONLY MARKER&lt;/p&gt;',",
-    "    folderId: 7, active: true, transactional: false, variantCount: 0,",
-    "    builderVersion: 2, system: false, published: true,",
-    "    createdDateStr: '2023-04-14 03:04:53 UTC', createdByName: 'Jordan',",
-    "    modifiedDateStr: '2023-06-12 18:26:31 UTC', modifiedByName: 'Leah',",
-    "  }, variants: [] } }));",
-    "} else {",
-    "// Default (rules) branch: modifiedDate moves every run (volatile — the",
-    "// fingerprint must ignore it); FAKE_RULE_VERSION simulates a real content",
-    "// change; FAKE_KEY_ORDER=rev permutes key order without changing content.",
-    "// The payload rides the rules-engine ENVELOPE the CLI really returns (key set",
-    "// captured at the pin — fixtures/describe-envelopes.mjs) with a fresh",
-    "// requestId on every spawn, as the real CLI does (F-611: with a bare { data }",
-    "// here the --if-changed checks tested the modifiedDate drop but were blind to",
-    "// every per-call field in the envelope).",
-    "const ENV = " + JSON.stringify(rulesEnvelope(null, 0)) + ";",
-    "const d = { ruleId: id, name: `Rule ${id}`, active: true, version: process.env.FAKE_RULE_VERSION ?? '1',",
-    "  modifiedDate: new Date().toISOString(), argsSeen: a.slice(2).join(' ') };",
-    "const keys = Object.keys(d);",
-    "if (process.env.FAKE_KEY_ORDER === 'rev') keys.reverse();",
-    "const out = {};",
-    "for (const k of keys) out[k] = d[k];",
-    "console.log(JSON.stringify({ ...ENV, requestId: (await import('node:crypto')).randomUUID(), data: out }));",
-    "}",
-  ].join("\n")
-);
+// The stand-in CLI is a fixture file (T-2): one payload function answers a
+// spawned command and `--mcp` tool calls alike, so this suite's checks can run
+// on either route. Its run controls (FAKE_SPAWN_LOG, FAKE_FAIL_PATTERN,
+// FAKE_AUTH_AFTER, FAKE_WARN_AUTH, FAKE_DD*, FAKE_RULE_VERSION, FAKE_KEY_ORDER)
+// are documented in its header.
+const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-gs-admin.mjs");
 
 const M = join(ROOT, "acme-sbx", "_manifest.json");
 manifest("init", ["--slug", "acme-sbx", "--base-url", "https://acme--sbx.gainsightcloud.com", "--environment", "sandbox"]);
