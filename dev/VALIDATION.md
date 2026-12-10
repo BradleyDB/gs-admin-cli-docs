@@ -5743,7 +5743,8 @@ skipped in every domain).
    sandbox with at least 15 minutes left on the token. From the repo root of the checkout under test:
      node build/fingerprint-judge.mjs --manifest <consumer workspace>/sandbox/_manifest.json --per-domain 5 --runs 3
    Pass bar: exit 0, and the last column reads "n/n, n/n" (run 1 documented every sampled entry, run 2 skipped every one)
-   in every domain that has an entry that is not failed. The paths column may still list per-call fields (requestId and the
+   in every domain the judge sampled (documented or stale entries, else pending ones; a row reading "no entry to sample"
+   is not measured and says why). The paths column may still list per-call fields (requestId and the
    rest): that column is the raw differential, not the verdict.
 2. The refresh path on the workspace itself. Tenant: sandbox. Login: needed. Minutes: 3. Start when: arm 1 passed, the
    terminal launch from the consumer workspace. Pick 10 documented keys of journey-email-templates that carry a fingerprint

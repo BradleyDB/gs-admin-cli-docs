@@ -11,7 +11,8 @@
 // measures it against a real tenant instead of a list of known fields.
 //
 // For every domain of a workspace manifest that records a describe command, it
-// samples entries from the inventory, never a failed one (no list calls) and,
+// samples entries from the inventory (no list calls) — documented or stale
+// ones, else pending ones, never a failed one — and,
 // per domain, in this order:
 //
 //   0. gate — runs the SHIPPED describe-batch.mjs with --limit 0 on a scratch
@@ -251,10 +252,13 @@ for (const [domain, rec] of Object.entries(indexed)) {
   if (!template || !/\{(id|name)\}/.test(template)) continue; // no describe recorded (list-only domains)
   if (/["']/.test(template)) { rows.push({ domain, skipped: "the recorded command carries quotes; this judge does not parse them" }); allPass = false; continue; }
   const byName = template.includes("{name}");
-  // Every status but failed (an asset the last describe could not read — often
-  // gone from the tenant): pending entries are real assets never documented.
-  const entries = inventory.filter((e) => e.domain === domain && e.status !== "failed" && (!byName || (typeof e.name === "string" && e.name !== "")));
-  if (entries.length === 0) { rows.push({ domain, skipped: "no entry that is not failed" }); continue; }
+  // Documented or stale entries first: a describe has read each of them
+  // before. Pending entries (real assets never documented) only when a domain
+  // has none; failed ones (often gone from the tenant) never.
+  const usable = inventory.filter((e) => e.domain === domain && (!byName || (typeof e.name === "string" && e.name !== "")));
+  const read = usable.filter((e) => e.status === "documented" || e.status === "stale");
+  const entries = read.length > 0 ? read : usable.filter((e) => e.status === "pending");
+  if (entries.length === 0) { rows.push({ domain, skipped: `no entry to sample (every entry failed${byName ? ", or has no name for the {name} command" : ""})` }); continue; }
   const picked = sample(entries);
   const t0 = Date.now();
   const m = measureDomain(domain, template, picked);
@@ -283,7 +287,7 @@ for (const r of rows) {
   console.log(`| ${r.domain} | ${r.sampled} | ${r.paths.join("<br>") || "none"}${r.describeFailures ? ` (${r.describeFailures} describe failure(s))` : ""} | ${icCell} |`);
 }
 if (measured === 0) {
-  console.error("fingerprint-judge: no domain was measured — check --domains and that the manifest records describe commands with entries that are not failed");
+  console.error("fingerprint-judge: no domain was measured — check --domains and that the manifest records describe commands with entries to sample");
   allPass = false;
 }
 // exitCode, never process.exit: the table above must flush (stdout-then-exit, F-356).
