@@ -5,6 +5,14 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## Unreleased
+
+- **Documenting a tenant gets faster (draft; lands with the `feat/one-process-describe`
+  branch).** `describe-batch` will run its read-only describes through one long-lived
+  CLI process instead of starting the CLI once per asset. The one-process-per-describe
+  route stays available behind a switch as the fallback and the rollback. Nothing in
+  this entry is in a released version yet.
+
 ## 0.62.1 — 2026-12-09
 
 - **`refresh --document` now skips assets that did not change.** Its change check

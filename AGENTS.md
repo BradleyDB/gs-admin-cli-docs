@@ -124,6 +124,15 @@ Two cases, because the demotion pass runs at EVERY CLI adoption:
    `.gs-superadmin/` workspaces** and must never countermand `gs-admin` used on its
    own. (`scripts/plugin-link.mjs`, run by the `SessionStart` hook, touches nothing
    when cwd has no `.gs-superadmin/` directory — GP-B5 DS-43.)
+8. **Reads only over the CLI's stdio server** (Bradley, 2026-12-09). Plugin scripts may
+   speak to the CLI's stdio server (`gs-admin --mcp`, started by the script as a child
+   process) only for commands that pass the shared read-only gate
+   (`assertReadOnlyCommand` in `scripts/doc-lib.mjs`). A catalog-mutating command is
+   never sent that way: writes go through a shell command, where the guard asks and the
+   journal records. The guard sees shell commands only, so a tool call a script sends is
+   invisible to it — the gate is the whole control on that route, which is why the route
+   carries reads and nothing else. Do not propose sending writes that way to save a
+   process start.
 
 ### Architecture principles (A-1..A-11)
 

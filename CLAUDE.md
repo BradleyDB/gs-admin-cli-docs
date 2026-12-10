@@ -83,7 +83,10 @@ View the wiki: open `wiki/index.html` in a browser — it's self-contained (runs
 - **The CLI's MCP server is deliberately not wired into this repo** (no `.mcp.json`).
   Everything here reads the installed package's manifests from disk, so no live MCP
   connection is needed to build or verify anything. Wiring it is an open option, not a
-  missing step — don't add it as a drive-by fix.
+  missing step — don't add it as a drive-by fix. This is about sessions in this repo.
+  The plugin's describe script starts the CLI's stdio server as a child process for
+  catalog-gated reads in a user's workspace; that is the plugin's transport, not a
+  wiring of this repo, and its tests use a fake CLI (AGENTS.md tenet 8).
 - The **gs-superadmin plugin** (`plugins/gs-superadmin/`) shipped and is maintained here:
   a Claude Code plugin that bootstraps per-tenant Gainsight workspaces, with a PreToolUse
   mutation guard (asks, never blocks) and a pipe-safety lint. See its README and
