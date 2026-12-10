@@ -3829,6 +3829,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-612 — OPEN
+Reported: 2026-12-09 (tester)
+Severity: polish — shipped refresh still works but either stalls in 3b or the operator skips it by hand, and the deps reports stay blind to those programs; nothing wrong is written
+Source: tester Noticed line hb-20261209-01 item 1 (VALIDATION, F-611 tester round)
+What: refresh step 3b prices the Power List gap-fill as a few hundred calls at most, but runs on every refresh: on a KB with hundreds of queued Power List rules it owes more describes than one token's hour before step 4
+Repro: on a KB whose power-list-gaps run reports hundreds unreadable/queued: node .gs-superadmin/plugin/scripts/power-list-gaps.mjs <slug>/_manifest.json, then read refresh/SKILL.md step 3b's first paragraph
+Expected: 3b states its real cost from the queued count and runs under a budget with a carry-over to the next refresh, so step 4 is always reached
+
 ## F-611 — VERIFIED
 Reported: 2026-12-09 (builder)
 Severity: normal — refresh --document rewrites and re-stamps every doc it touches, so the change detection users rely on reports nothing as unchanged
