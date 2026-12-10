@@ -11,25 +11,29 @@
 // measures it against a real tenant instead of a list of known fields.
 //
 // For every domain of a workspace manifest that records a describe command, it
-// samples entries from the inventory (no list calls) and measures two things:
+// samples documented or stale entries from the inventory (no list calls) and,
+// per domain, in this order:
 //
+//   0. gate — runs the SHIPPED describe-batch.mjs with --limit 0 on a scratch
+//      copy: its read-only catalog gate checks the recorded command and nothing
+//      is spawned. A refused command stops the domain before any describe.
 //   1. paths — describes each sampled asset back to back (--runs times) with
 //      the domain's RECORDED describe command and reports every JSON path that
 //      differed, array indices folded to [] and each tagged value | order |
 //      presence ("order" = the same elements in another order). Paths and
 //      types only: never a value.
-//   2. if-changed — copies the sampled entries into a scratch manifest in the
-//      OS temp dir and runs the SHIPPED describe-batch.mjs twice with
-//      --if-changed. The second run must report every entry skippedUnchanged;
-//      that count is the verdict, read from describe-batch's own summary.
-//      Designer domains run with --doc-mode raw: the fingerprint is the same
-//      template-describe call, and the drilldowns would spend the spawn
-//      budget without touching it.
+//   2. if-changed — runs describe-batch.mjs twice with --if-changed on that
+//      scratch copy (the sampled entries, fingerprints and doc paths removed).
+//      Run 1 must document every sampled entry; run 2 must select and skip
+//      every one. Both counts are describe-batch's own summary. Every domain
+//      runs with --doc-mode raw: the fingerprint is taken from the describe
+//      payload whatever the doc mode, and designer drilldowns would spend the
+//      spawn budget without touching it.
 //
-// Read-only: every CLI call is a recorded describe command, and describe-batch
-// refuses a mutating one through its own read-only gate. Check which tenant is
-// active (`gs-admin whoami`) before running it; use a sandbox. Writes only
-// under the OS temp dir, removed at exit unless --keep.
+// Read-only: every CLI call is the recorded describe command, run only after
+// describe-batch's gate accepted it. Check which tenant is active
+// (`gs-admin whoami`) before running it; use a sandbox. Writes only under the
+// OS temp dir, removed at exit unless --keep.
 //
 // This is an INSTRUMENT, not a gate (needs a live tenant; build/sweep-twins.mjs
 // is the precedent). It spawns the plugin's scripts rather than importing them
@@ -37,9 +41,10 @@
 //
 // Run:  node build/fingerprint-judge.mjs --manifest <workspace>/<slug>/_manifest.json
 //         [--domains a,b] [--per-domain 4] [--runs 2] [--paths-only] [--keep]
-//         [--bin <path to gs-admin.js>]
-// Exit: 0 every measured domain skipped every unchanged entry on the second
-//       run · 1 at least one did not (or a describe failed) · 2 usage/setup.
+//         [--bin <path to the CLI's JS entry>]
+// Exit: 0 at least one domain measured, and every measured domain passed its
+//       gate, its describes and (unless --paths-only) both if-changed runs ·
+//       1 otherwise, nothing measured included · 2 usage/setup.
 // ─────────────────────────────────────────────────────────────────────────────
 import { execSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -70,13 +75,18 @@ const onlyDomains = opt("--domains")?.split(",").map((s) => s.trim()).filter(Boo
 const pathsOnly = argv.includes("--paths-only");
 const keep = argv.includes("--keep");
 
-// The CLI's JS entry, run with this node (no shell — {name} values are
-// tenant text). Same resolution order as build/extract-catalog.mjs.
+// The CLI's JS entry, run with this node (no shell — {name} values are tenant
+// text): --bin, else the package's own `bin` field (GS_ADMIN_PKG or the global
+// npm root, as build/extract-catalog.mjs finds the package).
 function resolveBin() {
   const explicit = opt("--bin");
   if (explicit) return resolve(explicit);
   const pkg = process.env.GS_ADMIN_PKG ?? join(execSync("npm root -g", { encoding: "utf8" }).trim(), "@gainsight", "gs-admin-cli");
-  return join(pkg, "bin", "gs-admin.js");
+  /** @type {any} */
+  let bin = null;
+  try { bin = readJsonFile(join(pkg, "package.json")).bin; } catch { /* reported below */ }
+  const rel = typeof bin === "string" ? bin : bin && typeof bin === "object" ? (bin["gs-admin"] ?? Object.values(bin)[0]) : null;
+  return typeof rel === "string" ? join(pkg, rel) : join(pkg, "bin", "gs-admin.js");
 }
 const BIN = resolveBin();
 if (!existsSync(BIN)) usage(`gs-admin entry not found at ${BIN} (pass --bin or set GS_ADMIN_PKG)`);
@@ -88,6 +98,8 @@ const manifest = readJsonFile(manifestPath); // BOM-tolerant (build/lib.mjs)
 const inventory = Object.entries(manifest.inventory ?? {}).map(([key, e]) => ({ ...e, key }));
 const indexed = manifest.domains_indexed ?? {};
 
+// Whitespace split, valid only for a template with no quote character — the
+// caller refuses those (describe-batch parses quotes; this judge does not guess).
 /** @param {string} template @param {any} entry */
 function describeArgv(template, entry) {
   const tokens = template.trim().split(/\s+/);
@@ -132,7 +144,7 @@ function diffPaths(a, b, p, out) {
   }
   if (a && b && typeof a === "object" && typeof b === "object" && !Array.isArray(a) && !Array.isArray(b)) {
     for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      if (!(k in a) || !(k in b)) out.set(p + "." + k, "presence");
+      if (!Object.hasOwn(a, k) || !Object.hasOwn(b, k)) out.set(p + "." + k, "presence");
       else diffPaths(a[k], b[k], p + "." + k, out);
     }
     return;
@@ -140,7 +152,7 @@ function diffPaths(a, b, p, out) {
   if (canonJson(a) !== canonJson(b)) out.set(p, `value (${typeof a})`);
 }
 
-/** Deterministic spread sample over the domain's entries sorted by key. @param {any[]} entries */
+/** Deterministic spread sample over the entries sorted by key. @param {any[]} entries */
 function sample(entries) {
   const sorted = [...entries].sort((x, y) => (x.key < y.key ? -1 : x.key > y.key ? 1 : 0));
   if (sorted.length <= perDomain) return sorted;
@@ -148,8 +160,8 @@ function sample(entries) {
   return Array.from({ length: perDomain }, (_, i) => sorted[Math.floor(i * step)]);
 }
 
-/** @param {string} domain @param {string} template @param {any[]} picked */
-function measurePaths(domain, template, picked) {
+/** @param {string} template @param {any[]} picked */
+function measurePaths(template, picked) {
   /** @type {Map<string, {kind: string, entries: number}>} */
   const paths = new Map();
   let describes = 0;
@@ -175,12 +187,20 @@ function measurePaths(domain, template, picked) {
   return { describes, failures, paths };
 }
 
-/** @param {string} domain @param {any[]} picked */
-function measureIfChanged(domain, picked) {
+/** One describe-batch run on the scratch copy. @param {string} dir @param {string[]} args @param {number} limit */
+function batch(dir, args, limit) {
+  const res = spawnSync(process.execPath, [...args, "--limit", String(limit)], { cwd: dir, encoding: "utf8", maxBuffer: 1 << 28, timeout: 600000 });
+  /** @type {any} */
+  let s = null;
+  try { s = JSON.parse(res.stdout); } catch { /* reported by the caller */ }
+  return { s, why: `exit ${res.status ?? res.signal}: ${String(res.stderr).trim().split("\n").pop()?.slice(0, 200) ?? ""}` };
+}
+
+/** @param {string} domain @param {string} template @param {any[]} picked */
+function measureDomain(domain, template, picked) {
   const dir = mkdtempSync(join(tmpdir(), "fp-judge-"));
   try {
-    const ws = join(dir, "ws");
-    mkdirSync(ws);
+    mkdirSync(join(dir, "ws"));
     const entries = picked.map((e) => {
       const c = { ...e, status: "documented" };
       delete c.fingerprint;
@@ -188,29 +208,32 @@ function measureIfChanged(domain, picked) {
       return c;
     });
     const scratch = { ...manifest, inventory: Object.fromEntries(entries.map((e) => [e.key, e])) };
-    writeFileSync(join(ws, "_manifest.json"), JSON.stringify(scratch, null, 2));
+    writeFileSync(join(dir, "ws", "_manifest.json"), JSON.stringify(scratch, null, 2));
     writeFileSync(join(dir, "keys.json"), JSON.stringify(entries.map((e) => e.key)));
-    const designer = /\bdd\s+(t|templates|d|designs)\s+describe\b/.test(String(indexed[domain].describeCommand));
     const args = [
       DESCRIBE_BATCH, "--manifest", "ws/_manifest.json", "--domain", domain, "--out-dir", `ws/${domain}`,
-      "--limit", String(entries.length), "--statuses", "documented", "--if-changed", "--keys-file", "keys.json", "--bin", BIN,
-      ...(designer ? ["--doc-mode", "raw"] : []),
+      "--statuses", "documented", "--if-changed", "--keys-file", "keys.json", "--bin", BIN, "--doc-mode", "raw",
     ];
-    /** @type {any[]} */
-    const summaries = [];
-    for (let r = 0; r < 2; r++) {
-      const res = spawnSync(process.execPath, args, { cwd: dir, encoding: "utf8", maxBuffer: 1 << 28, timeout: 600000 });
-      let s = null;
-      try { s = JSON.parse(res.stdout); } catch { /* reported below */ }
-      if (!s) return { error: `describe-batch run ${r + 1} printed no summary (exit ${res.status}): ${String(res.stderr).trim().split("\n").pop()?.slice(0, 160)}` };
-      summaries.push(s);
-    }
-    const [first, second] = summaries;
+    // 0. The shipped read-only gate decides before any describe is spawned.
+    const gate = batch(dir, args, 0);
+    if (!gate.s || gate.s.ok !== true) return { refused: `describe-batch refused the recorded command (${gate.why})` };
+    const p = measurePaths(template, picked);
+    if (pathsOnly) return { p, ic: null };
+    const first = batch(dir, args, entries.length);
+    if (!first.s) return { p, ic: { error: `describe-batch run 1 printed no summary (${first.why})` } };
+    const second = batch(dir, args, entries.length);
+    if (!second.s) return { p, ic: { error: `describe-batch run 2 printed no summary (${second.why})` } };
+    const n = entries.length;
+    const f = first.s, s = second.s;
     return {
-      designerAsRaw: designer,
-      first: { selected: first.selected, documented: first.documented, failed: first.failed },
-      second: { selected: second.selected, documented: second.documented, skippedUnchanged: second.skippedUnchanged, failed: second.failed },
-      pass: second.failed === 0 && second.selected > 0 && second.skippedUnchanged === second.selected,
+      p,
+      ic: {
+        first: { selected: f.selected, documented: f.documented, failed: f.failed },
+        second: { selected: s.selected, documented: s.documented, skippedUnchanged: s.skippedUnchanged, failed: s.failed },
+        // Against the SAMPLE, not run 2's own selection: an entry run 1 failed
+        // drops out of run 2's selection and must not read as a pass.
+        pass: f.failed === 0 && f.documented === n && s.failed === 0 && s.selected === n && s.skippedUnchanged === n,
+      },
     };
   } finally {
     if (keep) console.error(`  (kept ${dir})`);
@@ -218,39 +241,48 @@ function measureIfChanged(domain, picked) {
   }
 }
 
+/** @type {any[]} */
 const rows = [];
 let allPass = true;
+let measured = 0;
 for (const [domain, rec] of Object.entries(indexed)) {
   const template = rec && typeof rec.describeCommand === "string" ? rec.describeCommand : null;
   if (onlyDomains && !onlyDomains.includes(domain)) continue;
-  if (!template || !/\{(id|name)\}/.test(template)) continue; // no describe recorded (connectors list-only etc.)
-  const entries = inventory.filter((e) => /** @type {any} */ (e).domain === domain);
-  if (entries.length === 0) { rows.push({ domain, skipped: "no inventory entries" }); continue; }
+  if (!template || !/\{(id|name)\}/.test(template)) continue; // no describe recorded (list-only domains)
+  if (/["']/.test(template)) { rows.push({ domain, skipped: "the recorded command carries quotes; this judge does not parse them" }); allPass = false; continue; }
+  const byName = template.includes("{name}");
+  const entries = inventory.filter((e) => e.domain === domain && (e.status === "documented" || e.status === "stale") && (!byName || (typeof e.name === "string" && e.name !== "")));
+  if (entries.length === 0) { rows.push({ domain, skipped: "no documented or stale entries" }); continue; }
   const picked = sample(entries);
   const t0 = Date.now();
-  const p = measurePaths(domain, template, picked);
-  const ic = pathsOnly ? null : measureIfChanged(domain, picked);
+  const m = measureDomain(domain, template, picked);
+  if ("refused" in m) { rows.push({ domain, skipped: m.refused }); allPass = false; console.log(JSON.stringify(rows.at(-1))); continue; }
+  measured++;
   const row = {
     domain,
     sampled: picked.length,
-    describes: p.describes,
-    describeFailures: p.failures.length,
-    paths: [...p.paths].map(([path, v]) => `${path} [${v.kind}; ${v.entries}/${picked.length}]`),
-    ifChanged: ic,
+    describes: m.p.describes,
+    describeFailures: m.p.failures.length,
+    paths: [...m.p.paths].map(([path, v]) => `${path} [${v.kind}; ${v.entries}/${picked.length}]`),
+    ifChanged: m.ic,
     seconds: Math.round((Date.now() - t0) / 1000),
   };
-  if (p.failures.length || (ic && ("error" in ic || !ic.pass))) allPass = false;
+  if (m.p.failures.length || (m.ic && ("error" in m.ic || !m.ic.pass))) allPass = false;
   rows.push(row);
   console.log(JSON.stringify(row));
 }
 
-console.log("\n| Domain | Sampled | Paths that differ between describes of an unchanged asset | --if-changed run 2 skipped |");
+console.log("\n| Domain | Sampled | Paths that differ between describes of an unchanged asset | --if-changed: run 1 documented, run 2 skipped |");
 console.log("|---|---|---|---|");
 for (const r of rows) {
   if ("skipped" in r) { console.log(`| ${r.domain} | 0 | (${r.skipped}) | — |`); continue; }
   const ic = r.ifChanged;
-  const icCell = !ic ? "not run" : "error" in ic ? `error: ${ic.error}` : `${ic.second.skippedUnchanged}/${ic.second.selected}${ic.second.failed ? ` (${ic.second.failed} failed)` : ""}${ic.designerAsRaw ? " (raw mode)" : ""}`;
+  const icCell = !ic ? "not run" : "error" in ic ? `error: ${ic.error}` : `${ic.first.documented}/${r.sampled}, ${ic.second.skippedUnchanged}/${r.sampled}${ic.first.failed || ic.second.failed ? ` (${ic.first.failed + ic.second.failed} failed)` : ""}${ic.pass ? "" : " FAIL"}`;
   console.log(`| ${r.domain} | ${r.sampled} | ${r.paths.join("<br>") || "none"}${r.describeFailures ? ` (${r.describeFailures} describe failure(s))` : ""} | ${icCell} |`);
 }
+if (measured === 0) {
+  console.error("fingerprint-judge: no domain was measured — check --domains and that the manifest records describe commands with documented entries");
+  allPass = false;
+}
 // exitCode, never process.exit: the table above must flush (stdout-then-exit, F-356).
-process.exitCode = pathsOnly ? (rows.some((r) => "describeFailures" in r && r.describeFailures) ? 1 : 0) : allPass ? 0 : 1;
+process.exitCode = allPass ? 0 : 1;

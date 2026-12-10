@@ -391,10 +391,14 @@ the summary); the fields the CLI changes on every call (a request id, a report's
 duration) are ignored the same way. Entries documented before fingerprints existed have
 none recorded, so they document normally once and get one. The same happens once after
 updating to plugin 0.62.1, which made the fingerprint ignore those per-call fields: an
-asset whose recorded fingerprint still includes them (most domains; not the Data
-Designer or chain domains) is re-documented on the first `--if-changed` run, and from
-the next run on it is skipped while unchanged. Tell the user before that first run, so
-a re-document of nearly everything is not read as a change on the tenant. One domain-specific exception: a `data-designer`
+asset whose fingerprint was recorded by an earlier version is re-documented on its first
+`--if-changed` run, and from the next run on it is skipped while unchanged. This touches
+every domain except the Data Designer ones (`dd t describe`, `dd d describe`), rule and
+connector chains (`re chains describe`, `cn chain`) and rule external actions
+(`re r describe-external-action`), whose describes carry none of those fields. So when a
+batch summary shows `skippedUnchanged` 0 with nearly every selected asset documented, tell
+the user that this is most likely that one-time re-document after the update, not a change
+on the tenant, and that the next refresh will skip the unchanged ones. One domain-specific exception: a `data-designer`
 doc is skipped only when it is already a COMPLETE three-level composite — a
 summary-only doc from an earlier plugin version, or a budget-cut partial, is
 re-described (1 + tasks + fields calls under the batch script's spawn budget) and

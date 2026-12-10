@@ -10,7 +10,8 @@
 // build/fingerprint-judge.mjs measured differing between two describes of an
 // unchanged asset — the suites use these to prove the fingerprint ignores
 // exactly them, and nothing beside them. Before F-611 the suites' fake CLI
-// emitted `{ data }` alone, so its --if-changed checks could not fail.
+// emitted `{ data }` alone, so its --if-changed checks were blind to every
+// per-call field in the envelope.
 //
 // `call` is the call number: each factory varies only its per-call fields
 // with it, so two calls describe the SAME unchanged asset.

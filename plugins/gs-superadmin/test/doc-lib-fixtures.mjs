@@ -405,21 +405,32 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
   // Path scope: each exception holds ONLY where it was measured.
   check("fingerprint F-611 scope: requestId below the top level still counts", fp({ data: { requestId: "a" } }) !== fp({ data: { requestId: "b" } }));
   check("fingerprint F-611 scope: duration below the top level still counts", fp({ data: { duration: 1 } }) !== fp({ data: { duration: 2 } }));
-  check("fingerprint F-611 scope: nextRowId outside a participantSourceConfigurations element still counts",
+  // The rules hold at their FULL measured path only: the same names anywhere
+  // else (another depth, another domain's shape) still count.
+  const psc = (/** @type {unknown} */ v) => ({ data: { advancedOutreach: { participantSourceConfigurations: [v] } } });
+  check("fingerprint F-611 scope: nextRowId off its measured path still counts",
     fp({ data: { nextRowId: "a" } }) !== fp({ data: { nextRowId: "b" } }) &&
     fp({ data: { otherSources: [{ nextRowId: "a" }] } }) !== fp({ data: { otherSources: [{ nextRowId: "b" }] } }) &&
-    fp({ data: { participantSourceConfigurations: [{ inner: { nextRowId: "a" } }] } }) !== fp({ data: { participantSourceConfigurations: [{ inner: { nextRowId: "b" } }] } }));
-  check("fingerprint F-611 scope: the other keys of a participantSourceConfigurations element still count",
-    fp({ data: { participantSourceConfigurations: [{ ruleId: "a" }] } }) !== fp({ data: { participantSourceConfigurations: [{ ruleId: "b" }] } }));
-  check("fingerprint F-611 scope: list order outside objectStatsDto is still significant",
+    fp(psc({ inner: { nextRowId: "a" } })) !== fp(psc({ inner: { nextRowId: "b" } })) &&
+    fp({ data: { participantSourceConfigurations: [{ nextRowId: "a" }] } }) !== fp({ data: { participantSourceConfigurations: [{ nextRowId: "b" }] } }) &&
+    fp({ x: { advancedOutreach: { participantSourceConfigurations: [{ nextRowId: "a" }] } } }) !== fp({ x: { advancedOutreach: { participantSourceConfigurations: [{ nextRowId: "b" }] } } }));
+  check("fingerprint F-611 scope: the other keys of a participant source still count", fp(psc({ ruleId: "a" })) !== fp(psc({ ruleId: "b" })));
+  check("fingerprint F-611 scope: list order off the three measured stats lists is still significant",
     fp({ data: { steps: [1, 2] } }) !== fp({ data: { steps: [2, 1] } }) &&
-    fp({ data: { objectStatsDto: { inner: { list: [1, 2] } } } }) !== fp({ data: { objectStatsDto: { inner: { list: [2, 1] } } } }));
-  check("fingerprint F-611 scope: an objectStatsDto list with different items still counts",
+    fp({ data: { objectStatsDto: { otherStats: [1, 2] } } }) !== fp({ data: { objectStatsDto: { otherStats: [2, 1] } } }) &&
+    fp({ data: { objectStatsDto: { inner: { list: [1, 2] } } } }) !== fp({ data: { objectStatsDto: { inner: { list: [2, 1] } } } }) &&
+    fp({ data: { child: { objectStatsDto: { allStats: [1, 2] } } } }) !== fp({ data: { child: { objectStatsDto: { allStats: [2, 1] } } } }) &&
+    fp({ objectStatsDto: { allStats: [1, 2] } }) !== fp({ objectStatsDto: { allStats: [2, 1] } }));
+  check("fingerprint F-611 scope: a stats list with different items still counts",
     fp({ data: { objectStatsDto: { allStats: [1, 2] } } }) !== fp({ data: { objectStatsDto: { allStats: [1, 3] } } }) &&
     fp({ data: { objectStatsDto: { allStats: [1, 2] } } }) !== fp({ data: { objectStatsDto: { allStats: [1, 2, 2] } } }));
-  // Fingerprints recorded before F-611 stay valid where no per-call field
-  // exists (the five domains FP-1 found stable, Data Designer composites
-  // included): the definition before the fix, kept here as the legacy oracle.
+  check("fingerprint: a key spelled __proto__ is data — a change to it counts (null-prototype canonical objects)",
+    fp(JSON.parse('{"data":{"__proto__":{"x":1}}}')) !== fp(JSON.parse('{"data":{"__proto__":{"x":2}}}')) &&
+    fp(JSON.parse('{"data":{"objectStatsDto":{"allStats":[{"__proto__":1}]}}}')) !== fp(JSON.parse('{"data":{"objectStatsDto":{"allStats":[{"__proto__":2}]}}}')));
+  // Fingerprints recorded before F-611 stay valid where a payload carries none
+  // of the measured paths (the five domains FP-1 found stable, Data Designer
+  // composites included): the definition before the fix, kept here as the
+  // legacy oracle. (It lost a key spelled __proto__; no payload here has one.)
   const legacy = (/** @type {unknown} */ payload) => {
     const canon = (/** @type {any} */ node) => {
       if (Array.isArray(node)) return node.map(canon);
@@ -435,6 +446,8 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
     { result: true, data: { chainId: "c-1", rules: [{ ruleId: "r-2" }, { ruleId: "r-1" }], modifiedDate: "x" } },
     { data: { chainId: "cn-1", jobs: ["j-1", "j-2"] } },
     { result: true, data: { templateId: "dd-1", _tasks: [{ taskId: "t1" }], _taskCount: 1 } },
+    { result: true, data: { advancedOutreach: { participantSourceConfigurations: [{ ruleId: "r-1" }] } } },
+    { data: { child: { objectStatsDto: { allStats: [2, 1] } } } },
     [3, 1, 2],
     "plain text",
   ];

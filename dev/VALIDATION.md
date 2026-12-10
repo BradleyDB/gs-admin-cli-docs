@@ -5733,15 +5733,18 @@ is deferred past 0.62.0. Still owed: whether a command approved through the Moni
 
 The judge is `build/fingerprint-judge.mjs` (an instrument: live, read-only, never a gate). It describes a sample of every
 describable domain back to back and names the JSON paths that differed (paths, never values), then runs the shipped
-describe-batch.mjs --if-changed twice on a scratch copy of the sampled entries in the OS temp dir. Builder first light:
-the F-611 Fix line on the bus (before the fix: run 2 skipped 0 in 8 of 13 domains; after: every domain all skipped).
+describe-batch.mjs --if-changed twice on a scratch copy of the sampled entries in the OS temp dir. Before any describe it
+runs describe-batch with --limit 0, so the shipped read-only gate judges the recorded command first. Builder first light:
+the F-611 Fix line on the bus (before the fix: run 2 skipped 0 in 7 of the 12 domains with inventory; after: all
+skipped in every domain).
 
 1. The judge, as banked. Tenant: sandbox. Login: needed (every call is a real describe). Minutes: 10 (measured
    2026-12-09: 13 domains, 5 assets each, 3 describes per asset, about 9 minutes). Start when: `gs-admin whoami` names the
    sandbox with at least 15 minutes left on the token. From the repo root of the checkout under test:
      node build/fingerprint-judge.mjs --manifest <consumer workspace>/sandbox/_manifest.json --per-domain 5 --runs 3
-   Pass bar: exit 0, and the last column reads n/n in every domain that has inventory. The paths column may still list
-   per-call fields (requestId and the rest): that column is the raw differential, not the verdict.
+   Pass bar: exit 0, and the last column reads "n/n, n/n" (run 1 documented every sampled entry, run 2 skipped every one)
+   in every domain that has documented entries. The paths column may still list per-call fields (requestId and the
+   rest): that column is the raw differential, not the verdict.
 2. The refresh path on the workspace itself. Tenant: sandbox. Login: needed. Minutes: 3. Start when: arm 1 passed, the
    terminal launch from the consumer workspace. Pick 10 documented keys of journey-email-templates that carry a fingerprint
    (a short node one-liner over sandbox/_manifest.json into a scratch keys.json), then run twice, through the workspace

@@ -12,13 +12,14 @@ history when this file was introduced.
   1.0.14 carries fields that change on every call: a request id, a report's duration, a
   journey program's participant-source cursor, and the order of a data object's stats
   lists. So no asset ever read as unchanged, and every run rewrote every doc. The
-  fingerprint now ignores exactly those fields, each where it was measured, and still
-  counts everything else — including the content some describes carry beside their data
-  (a dropdown's values, a report's alerts).
+  fingerprint now ignores exactly those fields, each at the one place in the describe
+  where it was measured, and still counts everything else — including the content some
+  describes carry beside their data (a dropdown's values, a report's alerts).
 - **Expect one more full re-document.** The first `--if-changed` run after this update
-  re-documents every asset whose stored fingerprint was taken the old way (most domains;
-  the Data Designer and chain domains keep theirs, so no design re-runs its drilldowns).
-  From the next run on, unchanged assets are skipped.
+  re-documents every asset whose stored fingerprint was taken the old way. Data Designs
+  and templates, rule and connector chains, and rule external actions keep theirs (their
+  describes carry none of those fields), so no design re-runs its drilldowns. From the
+  next run on, unchanged assets are skipped.
 
 ## 0.62.0 — 2026-12-07
 
