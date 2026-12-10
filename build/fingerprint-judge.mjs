@@ -252,13 +252,21 @@ for (const [domain, rec] of Object.entries(indexed)) {
   if (!template || !/\{(id|name)\}/.test(template)) continue; // no describe recorded (list-only domains)
   if (/["']/.test(template)) { rows.push({ domain, skipped: "the recorded command carries quotes; this judge does not parse them" }); allPass = false; continue; }
   const byName = template.includes("{name}");
-  // Documented or stale entries first: a describe has read each of them
-  // before. Pending entries (real assets never documented) only when a domain
-  // has none; failed ones (often gone from the tenant) never.
-  const usable = inventory.filter((e) => e.domain === domain && (!byName || (typeof e.name === "string" && e.name !== "")));
+  // Documented or stale entries first (most were described before; a
+  // metadata stub was not), pending ones (real assets never documented) only
+  // when a domain has none, failed ones (often gone from the tenant) never. An
+  // asset the describe refuses shows as a describe failure and a FAIL — loud,
+  // never a false pass. The row names the pool it sampled.
+  const inDomain = inventory.filter((e) => e.domain === domain);
+  const usable = inDomain.filter((e) => !byName || (typeof e.name === "string" && e.name !== ""));
   const read = usable.filter((e) => e.status === "documented" || e.status === "stale");
+  const pool = read.length > 0 ? "documented or stale" : "pending";
   const entries = read.length > 0 ? read : usable.filter((e) => e.status === "pending");
-  if (entries.length === 0) { rows.push({ domain, skipped: `no entry to sample (every entry failed${byName ? ", or has no name for the {name} command" : ""})` }); continue; }
+  if (entries.length === 0) {
+    const why = inDomain.length === 0 ? "no inventory entries" : usable.length === 0 ? "no entry has a name for the {name} command" : "every entry failed";
+    rows.push({ domain, skipped: `no entry to sample: ${why}` });
+    continue;
+  }
   const picked = sample(entries);
   const t0 = Date.now();
   const m = measureDomain(domain, template, picked);
@@ -267,6 +275,7 @@ for (const [domain, rec] of Object.entries(indexed)) {
   const row = {
     domain,
     sampled: picked.length,
+    pool,
     describes: m.p.describes,
     describeFailures: m.p.failures.length,
     paths: [...m.p.paths].map(([path, v]) => `${path} [${v.kind}; ${v.entries}/${picked.length}]`),
@@ -284,7 +293,7 @@ for (const r of rows) {
   if ("skipped" in r) { console.log(`| ${r.domain} | 0 | (${r.skipped}) | — |`); continue; }
   const ic = r.ifChanged;
   const icCell = !ic ? "not run" : "error" in ic ? `error: ${ic.error}` : `${ic.first.documented}/${r.sampled}, ${ic.second.skippedUnchanged}/${r.sampled}${ic.first.failed || ic.second.failed ? ` (${ic.first.failed + ic.second.failed} failed)` : ""}${ic.pass ? "" : " FAIL"}`;
-  console.log(`| ${r.domain} | ${r.sampled} | ${r.paths.join("<br>") || "none"}${r.describeFailures ? ` (${r.describeFailures} describe failure(s))` : ""} | ${icCell} |`);
+  console.log(`| ${r.domain} | ${r.sampled}${r.pool === "pending" ? " (pending)" : ""} | ${r.paths.join("<br>") || "none"}${r.describeFailures ? ` (${r.describeFailures} describe failure(s))` : ""} | ${icCell} |`);
 }
 if (measured === 0) {
   console.error("fingerprint-judge: no domain was measured — check --domains and that the manifest records describe commands with entries to sample");
