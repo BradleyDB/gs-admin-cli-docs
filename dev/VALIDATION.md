@@ -5739,7 +5739,7 @@ the F-611 Fix line on the bus (before the fix: run 2 skipped 0 in 7 of the 12 do
 skipped in every domain).
 
 1. The judge, as banked. Tenant: sandbox. Login: needed (every call is a real describe). Minutes: 10 (measured
-   2026-12-09: 13 domains, 5 assets each, 3 describes per asset, about 9 minutes). Start when: `gs-admin whoami` names the
+   2026-12-09 on the final sampling: 12 domains measured, 5 assets each, 3 describes per asset, 491 s). Start when: `gs-admin whoami` names the
    sandbox with at least 15 minutes left on the token. From the repo root of the checkout under test:
      node build/fingerprint-judge.mjs --manifest <consumer workspace>/sandbox/_manifest.json --per-domain 5 --runs 3
    Pass bar: exit 0, and the last column reads "n/n, n/n" (run 1 documented every sampled entry, run 2 skipped every one)
