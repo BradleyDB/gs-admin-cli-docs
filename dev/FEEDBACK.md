@@ -3828,7 +3828,7 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-611 — FIXED
+## F-611 — VERIFIED
 Reported: 2026-12-09 (builder)
 Severity: normal — refresh --document rewrites and re-stamps every doc it touches, so the change detection users rely on reports nothing as unchanged
 Class: reader-shape
@@ -3846,6 +3846,7 @@ Fix: 2026-12-09 (builder, fix/f-611-fingerprint) — the class: any field that d
     R13 ignore test before the volatile test: SURVIVED pred:SURVIVE (equivalent: no ignored path matches the volatile pattern)
   Reload: none for the skills; scripts run through the workspace link, repointed at session start.
 Sibling sweep: git grep 'canonicalFingerprint(' over plugins/ and build/: 8 hits, 1 production caller (describe-batch.mjs, the documented-mark fingerprint, which also keys the designer composite's templateFingerprint), the definition, a historical CHANGELOG line and the tests. Readers of a recorded fingerprint, git grep -E 'entry\.fingerprint|kb\.templateFingerprint' over scripts/: 4 (describe-batch's if-changed gate and designer resume, doc-lib's composite reader) — all compare the same function's output, none re-derives it. Wording, git grep -i 'modified/updated|only modified' over plugins/, the READMEs, reference/, AGENTS.md and CLAUDE.md: 4 hits; MAINTAINERS' describe-batch row, the describe-batch header and skip comment, and tenant-deps' designer note now name the per-call fields; the CHANGELOG line is history. User-facing wording, git grep -i 'if-changed|fingerprint' over the skills and READMEs: 17 hits read; the refresh skill's --document paragraph gained the one-time re-document note, the rest stay true. node build/sweep-twins.mjs: no pair touches the fingerprint.
+Verified: 2026-12-09 (tester, fix/f-611-fingerprint @ hb-20261209-01) — re-verification round. Arm 1, build/fingerprint-judge.mjs --per-domain 5 --runs 3 on the sandbox: exit 0, every sampled domain n/n, n/n across 12 domains (journey-surveys has no inventory, not measured; one extra raw path, data-management objectStatsDto.lastUpdatedTime, is held by the old VOLATILE_KEY). Arm 2, on the workspace through the junction to this checkout, 10 journey-email-templates keys run twice with --if-changed: run 1 documented 10, run 2 skippedUnchanged 10 documented 0, 10 of 10 doc mtimes and fingerprints unchanged. Walk of refresh/SKILL.md (owner typed /gs-superadmin:refresh --document --budget 10): 4 stale data-management objects documented 4 skippedUnchanged 0, the new paragraph's case reached and its sentence relayed; the same 4 re-run skipped 4; step 3b not run (828 queued Power Lists, Noticed). Guard wiring: re r run-now on a zero id drew the plugin ask naming the sandbox, declined, no journal row. Detail: VALIDATION, F-611 tester round @ hb-20261209-01
 
 ## F-610 — DEFERRED (past 0.62.0)
 Reported: 2026-12-07 (tester)
