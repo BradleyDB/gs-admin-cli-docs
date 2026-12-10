@@ -13,7 +13,8 @@
 //   across separate runs; ids that are already clean (the normal case) keep
 //   their plain name.
 // - canonicalFingerprint(): the content fingerprint of a parsed describe
-//   payload (volatile modified/updated keys dropped, keys sorted, sha1) —
+//   payload (volatile modified/updated keys dropped, the measured per-call
+//   fields ignored at their paths, keys sorted, sha1) —
 //   computed by describe-batch.mjs on every documented mark and compared by
 //   its --if-changed gate, so a platform event that bumps modifiedDate en
 //   masse doesn't trigger a mass re-document of unchanged assets.
@@ -251,23 +252,78 @@ export const STUB_MARKER_RE = new RegExp("^" + escapeRe(STUB_MARKER), "m");
 // the rendered doc: doc-modes and renderers change across plugin versions, and a
 // renderer tweak must not read as a tenant-side content change. Canonicalization:
 // object keys sorted, keys matching the volatile regex below dropped at any
-// depth, arrays kept in order; sha1 hex of the canonical JSON. The volatile
-// blocklist stays deliberately tight (/modified|updated/i — the timestamp/actor
-// fields platform events bump en masse): a false KEEP costs one unnecessary
-// re-document (the safe direction); a false DROP silently misses real changes.
+// depth, arrays kept in order (except the unordered lists below); sha1 hex of
+// the canonical JSON. The volatile blocklist stays deliberately tight
+// (/modified|updated/i — the timestamp/actor fields platform events bump en
+// masse): a false KEEP costs one unnecessary re-document (the safe direction);
+// a false DROP silently misses real changes.
 const VOLATILE_KEY = /modified|updated/i;
+// PER-CALL fields (bus F-611; this table is frozen contract C-4 of the
+// one-process-describe program — changing it re-documents every asset of every
+// workspace once). Measured by build/fingerprint-judge.mjs on CLI 1.0.14: the
+// fields that differ between two describes of an UNCHANGED asset. Each rule
+// holds at its full measured path from the payload root and nowhere else — a
+// same-named key at any other depth or in any other domain still counts
+// (owner's ruling, path-scoped: an exception cannot hide a real change where
+// it was never measured). Re-run the judge at every CLI adoption; a new
+// per-call field is a new path here, found by the judge, never by reading
+// payloads. A path is a list of object keys, with null standing for "an
+// element of this array".
+//   - IGNORED values: the top-level requestId (every enveloped describe) and
+//     duration (report) — top level only: content lives beside `data` in some
+//     envelopes (dropdowns' _category/_values, report's alerts), so the envelope
+//     is never dropped wholesale; and nextRowId on each participant source of a
+//     journey program (a per-call cursor).
+//   - UNORDERED lists (nothing dropped: the same items, compared without their
+//     order): the three stats lists of a data-management object, which come
+//     back in no fixed order.
+/** @type {ReadonlyArray<ReadonlyArray<string | null>>} */
+const PER_CALL_IGNORED = [
+  ["requestId"],
+  ["duration"],
+  ["data", "advancedOutreach", "participantSourceConfigurations", null, "nextRowId"],
+];
+/** @type {ReadonlyArray<ReadonlyArray<string | null>>} */
+const PER_CALL_UNORDERED = [
+  ["data", "objectStatsDto", "allStats"],
+  ["data", "objectStatsDto", "activeStats"],
+  ["data", "objectStatsDto", "disabledStats"],
+];
+const IGNORED_AT = new Set(PER_CALL_IGNORED.map((p) => JSON.stringify(p)));
+const UNORDERED_AT = new Set(PER_CALL_UNORDERED.map((p) => JSON.stringify(p)));
+/**
+ * @param {unknown} payload a parsed describe payload (any JSON value)
+ * @returns {string} 40-hex sha1
+ */
 export function canonicalFingerprint(payload) {
-  const canon = (node) => {
-    if (Array.isArray(node)) return node.map(canon);
+  /**
+   * @param {unknown} node
+   * @param {Array<string | null>} path the node's path from the payload root
+   *   (object keys; null for an array element)
+   * @returns {unknown}
+   */
+  const canon = (node, path) => {
+    if (Array.isArray(node)) {
+      const items = node.map((x) => canon(x, [...path, null]));
+      if (UNORDERED_AT.has(JSON.stringify(path)))
+        return items.map((x) => JSON.stringify(x)).sort().map((s) => JSON.parse(s));
+      return items;
+    }
     if (!node || typeof node !== "object") return node;
-    const out = {};
-    for (const k of Object.keys(node).sort()) {
+    const rec = /** @type {Record<string, unknown>} */ (node);
+    // Null prototype: a key spelled __proto__ (an own key after JSON.parse) is
+    // kept as data, never applied as a prototype (A-4; untrusted tenant keys).
+    /** @type {Record<string, unknown>} */
+    const out = Object.create(null);
+    for (const k of Object.keys(rec).sort()) {
       if (VOLATILE_KEY.test(k)) continue;
-      out[k] = canon(node[k]);
+      const at = [...path, k];
+      if (IGNORED_AT.has(JSON.stringify(at))) continue;
+      out[k] = canon(rec[k], at);
     }
     return out;
   };
-  return createHash("sha1").update(JSON.stringify(canon(payload))).digest("hex");
+  return createHash("sha1").update(JSON.stringify(canon(payload, []))).digest("hex");
 }
 
 // The doc_path SPELLING every writer records and every reader resolves against

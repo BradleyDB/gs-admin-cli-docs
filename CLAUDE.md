@@ -109,7 +109,8 @@ build/        lib.mjs — the lane's shared module (ROOT + BOM-tolerant readJson
               test-{wiki,comparison}-html.mjs · test-render-cheatsheet.mjs ·
               test-emit-reader-shapes.mjs ·
               instruments (a recipe runs them; never gates): sweep-twins.mjs ·
-              sweep-fence-grammar.mjs
+              sweep-fence-grammar.mjs · fingerprint-judge.mjs (live, read-only:
+              the --if-changed fingerprint against a sandbox, at each CLI upgrade)
 data/         catalog.json + reader-shapes.json (both generated)
 reference/    concept docs + domains/ (generated) + workflows/
 wiki/         index.html (generated, self-contained — ~500 KB; don't read it whole)

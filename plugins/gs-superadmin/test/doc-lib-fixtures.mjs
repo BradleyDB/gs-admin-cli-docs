@@ -43,6 +43,8 @@ import {
 // List-page envelope docs and the indexer payload live in the shared reader
 // payload corpus (test/fixtures/reader-payloads.mjs) — the tracer scans the same docs.
 import { INDEXER_PAYLOAD, LIST_PAGE_ROWS, LIST_PAGE_TOTALS, LIST_PAGE_PAGEINFO } from "./fixtures/reader-payloads.mjs";
+import { rulesEnvelope, reportEnvelope, dropdownEnvelope, journeyProgram, dmObject } from "./fixtures/describe-envelopes.mjs";
+import { createHash } from "node:crypto";
 import { docJsonBody } from "../scripts/jo-report-deps.mjs";
 import { NON_CONTENT_LINK_RULES } from "../scripts/engagement-query.mjs";
 import { readdirSync } from "node:fs";
@@ -379,6 +381,90 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
   check("fingerprint: a real value change changes the hash", a !== c);
   check("fingerprint: array order is significant", canonicalFingerprint([1, 2]) !== canonicalFingerprint([2, 1]));
   check("fingerprint: 40-hex sha1", /^[0-9a-f]{40}$/.test(a));
+}
+
+// ── canonicalFingerprint — the per-call fields, path-scoped (F-611) ──────────
+// Two describes of one UNCHANGED asset in the envelope the CLI really returns
+// (fixtures/describe-envelopes.mjs: key sets captured at the pin) fingerprint
+// equal; a real content change, and every look-alike OFF the measured path,
+// still changes the hash.
+{
+  const fp = canonicalFingerprint;
+  const RULE = { ruleId: "r-1", name: "Acme rule", active: true };
+  check("fingerprint F-611: rules envelope — a per-call requestId is ignored", fp(rulesEnvelope(RULE, 1)) === fp(rulesEnvelope(RULE, 2)));
+  check("fingerprint F-611: rules envelope — a real change still counts", fp(rulesEnvelope(RULE, 1)) !== fp(rulesEnvelope({ ...RULE, active: false }, 2)));
+  const REPORT = { reportId: "rp-1", name: "Acme report" };
+  check("fingerprint F-611: report envelope — a per-call requestId and duration are ignored", fp(reportEnvelope(REPORT, 1)) === fp(reportEnvelope(REPORT, 2)));
+  check("fingerprint F-611: report envelope — content beside data (alerts) still counts", fp(reportEnvelope(REPORT, 1)) !== fp(reportEnvelope(REPORT, 2, [{ code: "ROW_LIMIT" }])));
+  check("fingerprint F-611: dropdown envelope — a per-call requestId is ignored", fp(dropdownEnvelope(1)) === fp(dropdownEnvelope(2)));
+  check("fingerprint F-611: dropdown envelope — content beside data (_values) still counts", fp(dropdownEnvelope(1)) !== fp(dropdownEnvelope(2, ["Gold", "Silver", "Platinum"])));
+  check("fingerprint F-611: journey — nextRowId on a participant source is ignored", fp(journeyProgram(1)) === fp(journeyProgram(2)));
+  check("fingerprint F-611: journey — a real change still counts", fp(journeyProgram(1)) !== fp(journeyProgram(2, { name: "Acme Renewal" })));
+  check("fingerprint F-611: data-management — the objectStatsDto lists in another order are ignored", fp(dmObject(1)) === fp(dmObject(2)) && fp(dmObject(1)) === fp(dmObject(3)));
+  check("fingerprint F-611: data-management — a changed stats item still counts", fp(dmObject(1)) !== fp(dmObject(2, { totalColumns: 43 })));
+  // Path scope: each exception holds ONLY where it was measured.
+  check("fingerprint F-611 scope: requestId below the top level still counts", fp({ data: { requestId: "a" } }) !== fp({ data: { requestId: "b" } }));
+  check("fingerprint F-611 scope: duration below the top level still counts", fp({ data: { duration: 1 } }) !== fp({ data: { duration: 2 } }));
+  // The rules hold at their FULL measured path only: the same names anywhere
+  // else (another depth, another domain's shape) still count.
+  const psc = (/** @type {unknown} */ v) => ({ data: { advancedOutreach: { participantSourceConfigurations: [v] } } });
+  check("fingerprint F-611 scope: nextRowId off its measured path still counts",
+    fp({ data: { nextRowId: "a" } }) !== fp({ data: { nextRowId: "b" } }) &&
+    fp({ data: { otherSources: [{ nextRowId: "a" }] } }) !== fp({ data: { otherSources: [{ nextRowId: "b" }] } }) &&
+    fp(psc({ inner: { nextRowId: "a" } })) !== fp(psc({ inner: { nextRowId: "b" } })) &&
+    fp({ data: { participantSourceConfigurations: [{ nextRowId: "a" }] } }) !== fp({ data: { participantSourceConfigurations: [{ nextRowId: "b" }] } }) &&
+    fp({ x: { advancedOutreach: { participantSourceConfigurations: [{ nextRowId: "a" }] } } }) !== fp({ x: { advancedOutreach: { participantSourceConfigurations: [{ nextRowId: "b" }] } } }));
+  check("fingerprint F-611 scope: the other keys of a participant source still count", fp(psc({ ruleId: "a" })) !== fp(psc({ ruleId: "b" })));
+  check("fingerprint F-611 scope: list order off the three measured stats lists is still significant",
+    fp({ data: { steps: [1, 2] } }) !== fp({ data: { steps: [2, 1] } }) &&
+    fp({ data: { objectStatsDto: { otherStats: [1, 2] } } }) !== fp({ data: { objectStatsDto: { otherStats: [2, 1] } } }) &&
+    fp({ data: { objectStatsDto: { inner: { list: [1, 2] } } } }) !== fp({ data: { objectStatsDto: { inner: { list: [2, 1] } } } }) &&
+    fp({ data: { child: { objectStatsDto: { allStats: [1, 2] } } } }) !== fp({ data: { child: { objectStatsDto: { allStats: [2, 1] } } } }) &&
+    fp({ objectStatsDto: { allStats: [1, 2] } }) !== fp({ objectStatsDto: { allStats: [2, 1] } }));
+  check("fingerprint F-611 scope: a stats list with different items still counts",
+    fp({ data: { objectStatsDto: { allStats: [1, 2] } } }) !== fp({ data: { objectStatsDto: { allStats: [1, 3] } } }) &&
+    fp({ data: { objectStatsDto: { allStats: [1, 2] } } }) !== fp({ data: { objectStatsDto: { allStats: [1, 2, 2] } } }));
+  check("fingerprint: a key spelled __proto__ is data — a change to it counts (null-prototype canonical objects)",
+    fp(JSON.parse('{"data":{"__proto__":{"x":1}}}')) !== fp(JSON.parse('{"data":{"__proto__":{"x":2}}}')) &&
+    fp(JSON.parse('{"data":{"objectStatsDto":{"allStats":[{"__proto__":1}]}}}')) !== fp(JSON.parse('{"data":{"objectStatsDto":{"allStats":[{"__proto__":2}]}}}')));
+  // Fingerprints recorded before F-611 stay valid where a payload carries none
+  // of the measured paths (the five domains FP-1 found stable, Data Designer
+  // composites included): the definition before the fix, kept here as the
+  // legacy oracle. (It lost a key spelled __proto__; no payload here has one.)
+  const legacy = (/** @type {unknown} */ payload) => {
+    const canon = (/** @type {any} */ node) => {
+      if (Array.isArray(node)) return node.map(canon);
+      if (!node || typeof node !== "object") return node;
+      /** @type {Record<string, unknown>} */
+      const out = {};
+      for (const k of Object.keys(node).sort()) if (!/modified|updated/i.test(k)) out[k] = canon(node[k]);
+      return out;
+    };
+    return createHash("sha1").update(JSON.stringify(canon(payload))).digest("hex");
+  };
+  const stablePayloads = [
+    { result: true, data: { chainId: "c-1", rules: [{ ruleId: "r-2" }, { ruleId: "r-1" }], modifiedDate: "x" } },
+    { data: { chainId: "cn-1", jobs: ["j-1", "j-2"] } },
+    { result: true, data: { templateId: "dd-1", _tasks: [{ taskId: "t1" }], _taskCount: 1 } },
+    { result: true, data: { advancedOutreach: { participantSourceConfigurations: [{ ruleId: "r-1" }] } } },
+    { data: { child: { objectStatsDto: { allStats: [2, 1] } } } },
+    [3, 1, 2],
+    "plain text",
+  ];
+  check("fingerprint F-611: payloads with no per-call field fingerprint exactly as before the fix", stablePayloads.every((p) => fp(p) === legacy(p)));
+  // The definition is frozen contract C-4: any edit to it re-documents every
+  // asset of every workspace once, so it is pinned byte for byte. These digests
+  // were recorded from the F-611 definition; a change here is a contract change
+  // (bump C-4, a CHANGELOG line saying the next --if-changed run re-documents
+  // everything), never a fixture refresh.
+  const golden = {
+    rules: fp(rulesEnvelope(RULE, 1)) === "ed6a6bf8758eda4b9986075bb02dd19a12b81258",
+    report: fp(reportEnvelope(REPORT, 1)) === "ad1e3b9054b2f7e8ba610c8c6dfe5a835ab20536",
+    dropdown: fp(dropdownEnvelope(1)) === "487f4439b9c053493381281e0c6c6f8953ccf1eb",
+    journey: fp(journeyProgram(1)) === "6b69afadb0744a360bd679e96a7ec55cac6264b8",
+    dm: fp(dmObject(1)) === "885e347abc2e5c6f72fecb6830dae6ceafb30284",
+  };
+  check("fingerprint C-4: the definition is unchanged (golden digests of the envelope fixtures)", Object.values(golden).every(Boolean), golden);
 }
 
 // ── getPath / extractIds / findItemsArray (F-108/F-237) ──────────────────────

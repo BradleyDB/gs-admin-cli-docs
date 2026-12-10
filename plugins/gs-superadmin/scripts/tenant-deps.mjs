@@ -655,7 +655,8 @@ export function extractJobUsages(payload) {
  * buildTaskOverviewRows (task-detail.js), which adds `_index` to each row —
  * declared below so the shape is whole, read by nothing here. It IS part of
  * the payload describe-batch fingerprints (doc-lib canonicalFingerprint drops
- * only modified/updated keys), so a template documented on 1.0.12 reads as
+ * modified/updated keys and a few measured per-call fields, none of which a
+ * designer payload carries), so a template documented on 1.0.12 reads as
  * changed on its first describe on 1.0.14 and is re-documented once. The same two
  * functions build a Data Design's rows (`dd d describe`, 1.0.14 and later).
  * @typedef {object} DesignerTask

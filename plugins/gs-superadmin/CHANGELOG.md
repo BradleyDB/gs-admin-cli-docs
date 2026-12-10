@@ -5,6 +5,22 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.62.1 — 2026-12-09
+
+- **`refresh --document` now skips assets that did not change.** Its change check
+  (`--if-changed`) compared a fingerprint of each describe, and every describe on CLI
+  1.0.14 carries fields that change on every call: a request id, a report's duration, a
+  journey program's participant-source cursor, and the order of a data object's stats
+  lists. So no asset ever read as unchanged, and every run rewrote every doc. The
+  fingerprint now ignores exactly those fields, each at the one place in the describe
+  where it was measured, and still counts everything else — including the content some
+  describes carry beside their data (a dropdown's values, a report's alerts).
+- **Expect one more full re-document.** The first `--if-changed` run after this update
+  re-documents every asset whose stored fingerprint was taken the old way. Data Designs
+  and templates, rule and connector chains, and rule external actions keep theirs (their
+  describes carry none of those fields), so no design re-runs its drilldowns. From the
+  next run on, unchanged assets are skipped.
+
 ## 0.62.0 — 2026-12-07
 
 - **Security: update to this version.** Some command lines could change Gainsight without
