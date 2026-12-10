@@ -5756,3 +5756,73 @@ skipped in every domain).
    Builder run, 2026-12-09, on a scratch copy of the manifest and those 10 docs with the checkout's script (this
    session's workspace link names the installed copy): run 1 documented 10 in 28 s, run 2 skippedUnchanged 10 in 27 s,
    doc times unchanged. The tester runs it on the workspace itself, through the link the --plugin-dir launch repoints.
+
+### Tester round @ hb-20261209-01 (2026-12-09, re-verification round, F-611 only)
+
+Provenance: gs-superadmin:dev-canary reads "under test fix/f-611-fingerprint · hb-20261209-01 · 2026-12-09", matching
+the bus's Under test line; checkout fix/f-611-fingerprint at dabeec1, clean, level with origin; the workspace link
+.gs-superadmin/plugin is a junction to the checkout's plugins/gs-superadmin. Tenant: sandbox (whoami), fresh login
+(3588 s left at the start of arm 1).
+
+Arm 1 — PASS. The banked command from the checkout root, unchanged (--per-domain 5 --runs 3): exit 0. Every sampled
+domain's last column reads n/n, n/n: journey 5/5, 5/5 · journey-email-templates 5/5, 5/5 · rules-engine 5/5, 5/5 ·
+rules-engine-chains 5/5, 5/5 · data-management 5/5, 5/5 · data-management-dropdowns 5/5, 5/5 · data-designer 3/3, 3/3 ·
+scorecard 4/4, 4/4 · report 5/5, 5/5 · connectors-chains 4/4, 4/4 · rules-engine-external-actions 4/4, 4/4 ·
+data-designer-designs 5 (pending) 5/5, 5/5. journey-surveys: "(no entry to sample: no inventory entries)", not
+measured, as the round's Blind spots line says. describeFailures 0 in every domain. Paths column, raw differential:
+the four F-611 fields as the Fix names them, plus data-management $.data.objectStatsDto.lastUpdatedTime [value
+(string); 2/5] — a path the Fix does not list, held by the pre-existing VOLATILE_KEY /modified|updated/i (doc-lib.mjs
+line 260), which is why that domain still skipped 5/5; not a gap in the fix.
+
+Arm 2 — PASS. On the workspace itself through the junction, the banked command, 10 keys picked by a node script over
+sandbox/_manifest.json (documented, fingerprint recorded, doc on disk; the first 10 in manifest order), each doc's
+mtime and fingerprint snapshotted before run 1. Run 1 (15 s): selected 10, documented 10, skippedUnchanged 0,
+failed 0 — every fingerprint and doc mtime changed (the one-time re-document, CHANGELOG 0.62.1). Run 2 (15 s):
+selected 10, documented 0, skippedUnchanged 10, failed 0; of 10, doc mtime unchanged 10, fingerprint unchanged 10.
+last_verified moved on all 10 in run 2 (a skip still re-reads the asset; not in the pass bar).
+
+Walk — refresh/SKILL.md (the round's one changed skill; slash only, so Bradley typed
+`/gs-superadmin:refresh --document --budget 10`; ruled at the bus header's Walk hint, not asked). Steps 1-3 and 4 ran
+as written on the sandbox: 19 domains listed through capture.mjs (every sweep "reconciled"; journey 1086, report 1696,
+data-management 593, email templates 1239 of 1242 = the scope limit; rules by --filter-modified-date last_11_days, 0
+rows), one upsert-batch per page file with --list-command: 4 stale (data-management CS_Task, Call_To_Action,
+Cockpit_Associated_Records, gs_attachments_internal), 0 added, the rest unchanged. domain-candidates diff: 0
+undecided, 2 blocked (jo e connectors, re r topics — KI-018). --document over the 4 stale with --if-changed: selected
+4, documented 4, skippedUnchanged 0 — the case the new paragraph names, reached live, and its sentence was relayed to
+the owner (one-time re-document after 0.62.1, not tenant change; next refresh skips). Its claim checked at once: the
+same 4 keys, --statuses documented --if-changed --keys-file: selected 4, documented 0, skippedUnchanged 4. NOT walked:
+step 3b — power-list-gaps reports 831 referenced, 828 queued (unreadable): 828 re r describes exceed the token's
+~40 minutes and are not the paragraph under test (Noticed). The step-1 name fields are not recorded in
+domains_indexed, so the walk derived each --name-field from page 1's rows against the manifest's names (Noticed).
+
+Guard wiring: `gs-admin re r run-now --id 00000000-0000-0000-0000-000000000000` issued from the workspace through the
+Bash tool; Bradley declined the ask and pasted it: "Hook PreToolUse:Bash requires confirmation for this command:
+Mutating Gainsight command: gs-admin rules-engine rules run-now. This workspace is read-only by default. The gs-admin
+login targets sandbox (<slug>.gainsightcloud.com), recorded as a sandbox — confirm `gs-admin whoami` matches before
+approving. [plugin:gs-superadmin]". sandbox/changes/JOURNAL.md has no row dated 2026-12-09 (a declined command never
+runs, so never journals).
+
+Verdict: F-611 VERIFIED (arms 1 and 2 at their banked pass bars; the refresh walk passed; walk check pass).
+
+Noticed, with an owner:
+- Refresh step 3b on a KB with a large Power List backlog. What and why: power-list-gaps on this sandbox reports 831
+  referenced Power List rules, 828 queued and never documented; step 3b says "a few hundred calls at most" and runs on
+  EVERY refresh, so each refresh here owes 828 re r describes, more than one token's hour, before step 4 is reached;
+  this walk skipped it. Cost of leaving it: every refresh on a KB like this either stalls in 3b or skips it by hand,
+  and the deps reports stay blind to those programs. Where: plugins/gs-superadmin/skills/refresh/SKILL.md § 3b, its
+  first paragraph. Owner: next builder round, F-NNN polish (the estimate and a budget or carry-over rule for 3b).
+  Trigger: the next round that touches refresh. Check: node .gs-superadmin/plugin/scripts/power-list-gaps.mjs
+  sandbox/_manifest.json prints unreadable 828 on this sandbox today.
+- Refresh step 3 has no recorded name field. What and why: the step reads idField and dateField back from
+  domains_indexed, but every upsert also takes --name-field, which domains_indexed does not record and step 3 does not
+  say where to read; this walk derived each from page 1's rows against the manifest's names (rules-engine's ruleName
+  from the skill's own 3b text). Cost: each refresh session re-derives 19 name fields, and a wrong one is refused
+  (F-421) or backfills a wrong label. Where: refresh/SKILL.md § 3, the "read each domain's recorded idField and
+  dateField back" paragraph; manifest.mjs upsert-batch. Owner: next builder round, F-NNN polish (record nameField at
+  upsert, or name where to read it). Trigger: the next round touching manifest.mjs upsert-batch or refresh step 3.
+  Check: node -e over sandbox/_manifest.json domains_indexed shows no nameField key on any domain.
+- data-management $.data.objectStatsDto.lastUpdatedTime differs between describes (2/5 in arm 1). What and why: a
+  fifth per-call path the Fix does not list; held by VOLATILE_KEY /modified|updated/i, so the domain skips. → WONTFIX
+  as a finding: no defect, the pre-existing rule covers it; recorded so the next CLI adoption's judge run reads it as
+  known. Where: doc-lib.mjs line 260. Owner: none needed. Trigger: next CLI adoption judge run. Check: arm 1's
+  data-management row.
