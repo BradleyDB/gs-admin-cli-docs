@@ -181,6 +181,19 @@ Noticed (hb-20261024-01): 2026-10-24 (tester) — (1) arm D's bar reads "a line 
 Noticed (hb-20261021-02): 2026-10-21 (tester) — (1) VALIDATION § R16's banked F-576 line and the kickoff carry `PROCESSING,PAUSED`, but PAUSED is not a status the writer accepts (`must be one of PROCESSING, PAUSE, NEW, STOP`), so the line as banked exits 1 even on the fixed tree → builder, correct the banked value at the next round touching R16; (2) the fast path saved a dashboard that selects 0 programs on the sandbox with no word of it (the closing ask priced "about 40 calls and about 5 minutes"; the pull summary's `pull.programs` 0 and the pages empty) → owner ruling: polish finding or WONTFIX, at the next round touching the fast path or the closing step; (3) R1 case (a)'s bar reads the last line's measured part, which is 0 whenever the tail is all unseen families (it was here: 0 s for 0 s), so case (a) checks the split's honesty, not the live pace → builder, reword the bar if case (a) is re-run. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #71 @ hb-20261021-02.
 Noticed (hb-20261021-01): 2026-10-21 (tester) — (1) VALIDATION § R16 R1's BROKEN list names "status.progress null while the run holds the lock", the designed state through the plan's reads (step P: null until the first fact call) → builder, reword the bar in the next round touching R16; (2) F-581's whoami re-read and retry never ran live (no call died on the login wording in R3; both pulls small, re-documentation 0) → builder, bank a re-run of R3 with both pulls re-documenting, at the next round touching engagement.mjs's auth path or the pull lock per knowledge base; (3) the refusal sample is unreachable on the sandbox (0 entry refusals in the last 30 days) → builder, bank it for a tenant with recent refusals; (4) the accounts add-on's price moved from 3 calls / 21 s (A's first plan) to 14 calls / 94.70 s (A's second), unexplained, and change --dry-run quotes it → builder, explain or log at the next round touching F-575's pricing. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #71 @ hb-20261021-01.
 
+<!-- builder 2026-12-09 (Dependabot #83 MERGED to dev — actions/setup-node 7.1.0 -> 7.2.0, workflows only):
+     Reviewed before merge: the new pin 8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce is the commit actions/setup-node's 7.2.0
+       tag names, 6 commits ahead of the old pin and 0 behind; all three setup-node uses (docs-drift.yml once,
+       validate-plugin.yml twice) moved; released 2026-12-02, not a prerelease; runtime still node24. Release notes
+       touch nothing we use (node-version: 20 is pinned, no alias; no mirror token; allow-alpha unused).
+     CI on the PR head cb7aaab, all pass: GitGuardian; validate-plugin changes / manifests / validate (ubuntu-latest);
+       docs-drift drift (full) (generic instance-data patterns only: a Dependabot PR gets no secrets; the push run on the
+       merge commit loads the private ones). CLEAN.
+     Merged as a merge commit (as #50 was) at 769257b on Bradley's go-ahead for this PR. No plugin bytes: no version bump,
+       no CHANGELOG entry. Open PRs to dev after the merge: none.
+     Carried forward: the next release's close-out reads "Now live from main: workflow change (actions/setup-node 7.2.0
+       pin in docs-drift.yml and validate-plugin.yml)", not "nothing". -->
+
 <!-- builder 2026-12-07 (0.62.0 RELEASED — post-release housekeeping):
      Payload: a security fix, the guard's plain-text net (F-609), and the polish round (PR #81): the prompt names the
        login's tenant (F-596), the catalog sentence on screen (F-606), dates backfilled without a re-queue (F-607),
