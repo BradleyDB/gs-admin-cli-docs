@@ -263,7 +263,10 @@ for (const [domain, rec] of Object.entries(indexed)) {
   const pool = read.length > 0 ? "documented or stale" : "pending";
   const entries = read.length > 0 ? read : usable.filter((e) => e.status === "pending");
   if (entries.length === 0) {
-    const why = inDomain.length === 0 ? "no inventory entries" : usable.length === 0 ? "no entry has a name for the {name} command" : "every entry failed";
+    // Counts, not a single cause: an entry can be failed, nameless or both.
+    const failed = inDomain.filter((e) => e.status === "failed").length;
+    const nameless = inDomain.length - usable.length;
+    const why = inDomain.length === 0 ? "no inventory entries" : `of ${inDomain.length} entries, ${failed} failed${byName ? ` and ${nameless} have no name for the {name} command` : ""}`;
     rows.push({ domain, skipped: `no entry to sample: ${why}` });
     continue;
   }
