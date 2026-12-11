@@ -5949,6 +5949,10 @@ worktree root, CLI 1.0.14.
 - Arm 4 (kill check, sandbox): as banked. `route-judge: PASS`, exit 0: killedMidRun true, serverSeen true, 6 docs at the
   kill, serverAliveFiveSecondsAfter false, 0 manifest locks, 7 docs on disk, 7 marks. Probe beyond the instrument:
   a separate process listing (Win32_Process, node.exe with `--mcp` on its command line) right after read 0. PASS.
+- Arm 5 (the stdio tests on Ubuntu): `gh pr checks 85` on the handed-off head d97b7b8, all five pass: `validate
+  (ubuntu-latest)` 15m53s, `drift (full)` 5m45s, manifests, changes, GitGuardian. Read from that run's log, not
+  assumed: the Ubuntu job's three stdio steps each ended green, "All describe-batch checks passed (suite route: process
+  (the default))", "All describe-batch checks passed (suite route: spawn)", "All cli-transport checks passed". PASS.
 - Arm 7 (`--no-cache` on the process route, sandbox): a scratch copy of the sandbox manifest, the journey domain
   re-queued with `manifest.mjs mark --domain journey --from-status documented --status stale`, then the banked command
   from the scratch folder. Exit 0; selected 4, documented 4, failed 0, no `aborted`; cliRoute `{requested: process,
@@ -6018,3 +6022,30 @@ worktree root, CLI 1.0.14.
   (5 caveats) and re-run line; matches in rules, journeys, reports, connector jobs and designer templates; every
   Power List source resolved (the refresh walk's 3b had just documented them). Every CLI call sequential, as the
   changed bullet says. PASS (a read-only report produced as before).
+- Walk, email-report (model-invoked; `search --query 'renewal'`, markdown only): step 2 live sweep `reconciled`, six
+  pages; step 3 index 0 parse errors, 0 warnings; 4a measured more than a thousand TTL-stale programs and several
+  hundred tokenless template docs; 4b asked (no budget passed, total above 50) and the owner chose Full; 4c item 2
+  marked the stale programs, item 3 ran AS WRITTEN, one `describe-batch ... jo p describe --id {id} --no-cache --limit
+  <program-budget>` invocation: every selected program documented, 0 failed, 251 s (about 0.23 s each), `ran: process`,
+  `fellBack: false`, ONE process start for the whole run (the longest single process-route run of the round, with the
+  review's `--no-cache` fix on the real knowledge base); items 4 and 5 empty; item 6 marked and re-described the
+  tokenless templates: all documented, 0 failed, 127 s (about 0.24 s each), `ran: process`, no fallback; 4d re-index
+  clean; step 5 report written (2 caveats, the re-run line). PASS (a read-only report produced as before; the changed
+  bullet's sequential calls held). Noticed: item 3's single `--limit <program-budget>` invocation ran 251 s, past the
+  harness's ~2-minute shell timeout that setup sizes against (run in the background here; resumable, nothing lost).
+- Probe, the rollback (the kickoff's): arm 2's command for one small domain with the switch set for that one
+  command, `GS_SUPERADMIN_CLI_ROUTE=spawn node build/route-judge.mjs --manifest <ws>/sandbox/_manifest.json --full
+  --designer-minutes 20 --domains rules-engine-chains`: PASS, exit 0, complete, 0 left failed, 1.52 s per asset (the
+  spawn pace), `processStarts` 0, 0 fell back. The `--full` table carries no `ran` column, so one describe-batch run
+  under the same switch from arm 7's scratch copy was read directly: `{requested: spawn, ran: spawn, fellBack: false,
+  calls: {spawn: 2, process: 0}, processStarts: 0}`, 2 documented. A bad value (`bogus`) is refused before any call:
+  exit 1, "GS_SUPERADMIN_CLI_ROUTE must be "process" or "spawn" — unset it for the default (process)". PASS.
+- Probe, the fallback (never seen live by the builder): a stand-in CLI entry (a scratch .js that exits 1 on `--mcp`
+  and hands every other call to the real 1.0.14 entry unchanged) passed as describe-batch's `--bin`, three journey
+  describes from arm 7's scratch copy on the sandbox: exit 0, 3 documented, 0 failed; cliRoute `{requested: process,
+  ran: spawn, fellBack: true, fallbackWhy: "the long-lived CLI process failed the run's first call (the CLI process
+  did not start: the CLI process exited (1): B-V probe: this CLI entry refuses --mcp)", calls: {spawn: 3, process: 1},
+  processStarts: 1}`, and the stderr line "[describe-batch] every describe in this run was a separate CLI start: ..."
+  carrying the same reason. PASS: the handshake-refused fallback holds on the real CLI. The first-call-comparison
+  fallback (the two routes' first answers differ) was not provoked: no harmless way on a real tenant; the suites hold
+  it.
