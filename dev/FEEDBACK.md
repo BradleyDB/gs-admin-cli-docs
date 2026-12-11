@@ -3838,6 +3838,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-614 — OPEN
+Reported: 2026-12-10 (builder)
+Severity: polish — the rewritten doc is correct (it shows the new run date); the cost is doc churn on every refresh for every scheduled rule, which is what --if-changed exists to avoid
+Source: builder first light of the one-process route, 2026-12-10 (VALIDATION, One-process describe route)
+What: describe-batch --if-changed re-documents a rule whose only change is that it ran: the rule describe carries lastRunDate and nextScheduledRun, and the fingerprint counts them
+Repro: Describe 100 rules of a sandbox twice an hour apart through describe-batch into two scratch copies and compare fingerprints. Measured: 99 of 100 equal; the one that differed differed in two doc lines only, lastRunDate and nextScheduledRun. Not measured: how many rules of a tenant run between two refreshes, and whether other domains carry run clocks (one of 100 objects also differed over the hour; its lines were not read).
+Expected: An owner ruling first: either run clocks are content (the doc shows them, so a rewrite is right, and this is WONTFIX), or they join the fields the fingerprint leaves out, at their exact paths. The second changes a frozen fingerprint definition and re-documents every rule once, so it ships with a CHANGELOG line. Until ruled, nothing is wrong in what is written.
+
 ## F-613 — OPEN
 Reported: 2026-12-09 (tester)
 Severity: polish — each session re-derives up to 19 name fields; a wrong one is refused (F-421) or backfills a wrong label; what ships is correct when the session guesses right

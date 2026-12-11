@@ -53,8 +53,9 @@
 // request: 2.3–2.6 s per spawn over two whole runs on one sandbox (59 spawns
 // in 138 s, 18 in 46 s), so 70–77 s for a full budget — still
 // under the harness's ~2-minute shell timeout; those are the SPAWN route's
-// figures, and through the long-lived process a full budget of 30 calls over
-// Data Designs took 39 s on one sandbox, 2026-12-10; floor 2) counts every
+// figures; through the long-lived process a full budget of 30 calls took 27 s
+// on average and 46 s at most (57 invocations over Data Designs, 1,689 calls
+// at 0.90 s each, one sandbox, 2026-12-10); floor 2) counts every
 // CLI CALL on either route (the flag keeps its spawn-era name), template
 // describes included; the composite doc is REWRITTEN after every call, so
 // an interruption loses at most one call — the per-asset guarantee above,
@@ -179,13 +180,16 @@
 // classifiers below (the re-login sentence, the field-not-found refusal) read
 // the sentence. Both sentences were read on both routes on a sandbox at CLI
 // 1.0.14 (2026-12-10).
-// Pace, measured on one sandbox at CLI 1.0.14 (2026-12-10, 20 assets per run,
-// whole-run wall time, the manifest marks included): 31–33 s by spawn and
-// 8–10 s through the process for rules, email templates and reports. A
-// designer drilldown call costs the server about a second either way, so it
-// gains less: 23 calls for one template took 45 s by spawn and 19 s through
-// the process, 30 calls over Data Designs 76 s and 39 s. A run of one or two
-// calls gains nothing (its first describe is made twice).
+// Pace, measured on one sandbox at CLI 1.0.14 (2026-12-10, a deep ingest of
+// about 6,100 assets through the process in chunks of 100, whole-run wall
+// time, the manifest marks included): 0.26–0.31 s per asset in every
+// single-call domain (rules, email templates, reports, objects, dropdowns,
+// journey programs), 0.71 s per asset in the slowest chunk, about 29 minutes
+// in all. By spawn the same day, the first 100 assets of five of those
+// domains: 1.47–1.59 s per asset. A designer drilldown call costs the server most of
+// a second either way, so it gains less: 0.8 s per call for templates and
+// 0.9 s for Data Designs through the process, against about 2.5 s by spawn.
+// A run of one or two calls gains nothing (its first describe is made twice).
 // The summary's ADDITIVE `cliRoute` field:
 //   { requested, ran, fellBack, fallbackWhy, calls: { spawn, process }, processStarts }
 // `requested` is the switch's value; `ran` the route the run settled on (null

@@ -614,7 +614,7 @@ read the matching section BEFORE documenting `scorecard` (describe by name, not 
 a known CLI auth race; `levelType` measures-tree semantics), `journey-email-templates`,
 `journey` (compact-doc domains the batch script auto-selects doc-modes for — raw
 payloads must never be embedded in KB docs or read into context; each has a first-run
-user notice to relay and its own `--limit` sizing), or `data-designer` (the batch
+user notice to relay), or `data-designer` (the batch
 script's designer doc-mode describes three levels per template — template, per-task
 drilldown, per-field detail — under a per-invocation spawn budget and resumes from
 the doc; `--limit` 1–2, its own first-run notice), or the Data Designs domain (CLI
@@ -625,9 +625,12 @@ command). Applies to `--deep` runs too.**
 **Batch execution — use the sanctioned script.** The describe→doc→mark loop is
 deterministic work; run it through `describe-batch.mjs` rather than improvising an
 orchestrator or hand-chaining every call. It selects the batch (same `next` semantics
-as above), runs the describes **sequentially** (on CLI 1.0.9 and earlier, parallel
-`gs-admin` calls can trip the token-refresh race under "Known CLI issues"; 1.0.10
-has no refresh, but parallel calls are unmeasured there), writes one structured doc per
+as above), runs the describes **sequentially** through ONE long-lived CLI process it
+starts itself, so a describe after the run's first costs no CLI start (never run two
+batches at once: on CLI 1.0.9 and earlier parallel `gs-admin` calls can trip the
+token-refresh race under "Known CLI issues", and on 1.0.14 `gs-admin` processes started
+at the same time lose the stored token — some fail with "No stored token found" while
+it is valid), writes one structured doc per
 asset, and marks each entry as its doc lands, so an interruption never loses more
 than one asset:
 ```
@@ -649,14 +652,28 @@ timeout, and the token's usable life from the Phase 1 pre-flight (a token that
 dies mid-batch ends the run, not the assets: the script reports it as
 `aborted.reason: "auth"`, below, and marks nothing) — and size against the
 **slow end** of the rates you have observed, because a small sample under-predicts
-a large batch (measured on 1.0.9, one tenant: 2.36 s/asset over 25 assets, 2.77
-over 275, 3.09 over 311 — a batch sized from the 25-asset rate overran the token).
-Within the shell timeout, **~10–15 describes** is
-the norm, journey programs included; `journey-email-templates` alone runs ~50;
+a large batch. Measured on one sandbox at CLI 1.0.14 (2026-12-10, a deep ingest of about
+6,100 assets in chunks of 100, journey programs in chunks of 50): 0.26–0.31 s per asset
+in every single-call domain (rules, email templates, reports, objects, dropdowns,
+journey programs), and 0.71 s per asset in the slowest chunk.
+Within the shell timeout, **~100 describes** per invocation is the norm for those
+domains, journey programs and `journey-email-templates` included (about 30 s at that
+pace, about 70 s at the slow end). Prefer fewer, larger invocations: every run makes
+its first describe twice (an ordinary CLI start, then the same call through the
+long-lived process, to check that the two agree), so a run of one or two describes
+gains nothing.
+**Read `cliRoute` in every summary.** `ran: "process"` with `fellBack: false` is the
+pace above. `fellBack: true` means the script could not use its long-lived process and
+started the CLI once per describe instead (`fallbackWhy` and one stderr line say why;
+the docs it writes are the same): tell the user once, and size the remaining
+invocations at **~25**, because that route is slower (measured the same day on the same
+sandbox: 1.47–1.59 s per asset over the first 100 assets of five domains). The same sizing holds in a workspace that sets
+`GS_SUPERADMIN_CLI_ROUTE=spawn` (`requested: "spawn"`), which is the rollback if the
+long-lived process ever misbehaves after a CLI upgrade.
 `data-designer` runs **1–2** templates because each costs 1 + tasks + fields calls
-under the script's own per-invocation spawn budget — sizing rationale in the
+under the script's own per-invocation call budget (`--spawn-budget`) — sizing rationale in the
 domain reference; for a bigger chunk raise that one call's timeout parameter,
-never a global setting) and re-invoke until the summary reports
+never a global setting. Re-invoke until the summary reports
 `moreRemaining: false` — already-documented entries are never re-selected, failed
 ones retry after the untried, and stderr progress plus the summary's
 `domainProgress` keep a long `--deep --all` loop visible (on `--upgrade` runs

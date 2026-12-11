@@ -75,10 +75,6 @@
 //                    difference the two routes must still compare equal over.
 //   FAKE_MCP_DRIFT=1        one more key in the payload on THIS route only: a
 //                    CONTENT difference the first-call comparison must catch.
-//   FAKE_MCP_IGNORE_END=1   do NOT leave when stdin closes or its pipe breaks
-//                    (a server that ignores its caller going away): only a
-//                    kill ends this process then. It ends itself after 30 s,
-//                    so a failing check leaves no process behind for long.
 //
 // Tool errors are the spawn side's own failure, re-wrapped as the CLI wraps a
 // thrown error (`{ "error": true, "message": … }`, isError: true): the message
@@ -287,14 +283,6 @@ if (!process.argv.includes("--mcp")) {
       return argv;
     };
 
-    // FAKE_MCP_IGNORE_END: nothing about its stdin ends this server — not the
-    // end of input, not a broken pipe (how a caller's exit arrives on Windows).
-    // The timer both keeps it alive and bounds its life.
-    if (E.FAKE_MCP_IGNORE_END === "1") {
-      setTimeout(() => process.exit(0), 30_000);
-      process.stdin.on("error", () => {});
-      process.stdout.on("error", () => {});
-    }
     let toolCallsHere = 0; // this server's own tool calls (the route log counts across restarts)
     let buf = "";
     process.stdin.setEncoding("utf8");
@@ -336,7 +324,6 @@ if (!process.argv.includes("--mcp")) {
     });
     // The CLI's server exits when its stdin closes (StdioServerTransport).
     process.stdin.on("end", () => {
-      if (E.FAKE_MCP_IGNORE_END === "1") return;
       routeLog("mcp-end");
       process.exit(0);
     });

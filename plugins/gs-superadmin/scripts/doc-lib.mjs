@@ -2735,6 +2735,12 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
     processStarts++;
     const a = resolveArgv();
     const child = spawn(a[0], [...a.slice(1), "--mcp"], { env: env ?? process.env, windowsHide: true });
+    // An untested belt: the server leaves when its stdin closes, which a
+    // caller's exit or hard kill brings about on its own (held by the suites
+    // against the fake, and seen on the real CLI at 1.0.14: gone within half a
+    // second of a hard kill). This hook is for a server that would ignore that.
+    // No check can tell it from its absence on Windows, and none was run on
+    // Linux, so nothing fails if it is removed.
     const onParentExit = () => { try { child.kill(); } catch { /* already gone */ } };
     /** @type {StdioClient} */
     const c = { child, pending: new Map(), nextId: 1, errTail: "", dead: null, ready: Promise.resolve(), end: () => {} };

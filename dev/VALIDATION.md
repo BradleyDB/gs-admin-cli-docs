@@ -5826,3 +5826,91 @@ Noticed, with an owner:
   as a finding: no defect, the pre-existing rule covers it; recorded so the next CLI adoption's judge run reads it as
   known. Where: doc-lib.mjs line 260. Owner: none needed. Trigger: next CLI adoption judge run. Check: arm 1's
   data-management row.
+
+## One-process describe route — the verdict bar's arms (banked 2026-12-10, builder, branch feat/one-process-describe, PR 85; verdict at the token this branch's handoff mints)
+
+The bar (the owner's ruling for this branch): a full deep ingest completing on the sandbox AND on production with the
+process route, docs and manifest matching a spawn-route run on a sample, and the stdio tests green in CI on Ubuntu.
+Ruled on 2026-12-10 for Data Designs: every other describable domain completes; the Data Designs domain is TIME-BOXED
+(20 minutes) and reports how far it got, because a design is about 54 calls and close to a minute, the server's time on
+either route.
+
+The instrument is `build/route-judge.mjs` (live, read-only, never a gate; every CLI call is describe-batch's own, behind
+its gate). It works on scratch copies of the workspace manifest in the OS temp dir; the knowledge base is read once and
+never written. It prints counts and times only. Run it from the root of the checkout under test (`C:\wt-opd`).
+
+Builder first light, sandbox, CLI 1.0.14, 2026-12-10, the committed tree before this round's doc edits (same code):
+
+| Domain | Assets | Minutes | s per asset | Slowest chunk, s per asset |
+|---|---|---|---|---|
+| rules-engine | 1,308 | 6.7 | 0.31 | 0.71 (the first chunk) |
+| journey-email-templates | 1,242 | 5.8 | 0.28 | 0.35 |
+| report | 1,696 | 7.5 | 0.26 | 0.28 |
+| data-management | 593 | 2.7 | 0.28 | 0.29 |
+| data-management-dropdowns | 148 | 0.7 | 0.26 | 0.28 |
+| journey | 1,086 | 5.3 | 0.29 | 0.32 |
+| rules-engine-chains, connectors-chains, rules-engine-external-actions, scorecard | 31 | 0.4 | 0.6–1.6 | one short run each |
+| data-designer (3 templates, 59 calls) | 3 | 0.8 | 0.79 s per call | — |
+
+Chunks of 100 (journey 50); 0 failures; every invocation read `ran: process`, `fellBack: false`, one process start. Data
+Designs: 0.91 s per call, about 54 calls per design; 36 of 127 documented in 30 minutes (1,957 calls, 0 failures, no
+fallback), then stopped by the builder: the rest is the server's time, not the route's. The same day by spawn,
+the first 100 assets of five domains: 1.47–1.59 s per asset. A hard kill of describe-batch mid-run: the long-lived CLI
+process was gone inside half a second, no lock, one doc more on disk than marks.
+
+1. The two routes on a sample, sandbox. Tenant: sandbox. Login: needed (every call is a real describe). Minutes: 7
+   (measured twice 2026-12-10: 12 domains, 20 entries each, both routes). Start when: `gs-admin whoami` names the
+   sandbox with at least 12 minutes left.
+     node build/route-judge.mjs --manifest <consumer workspace>/sandbox/_manifest.json --sample 20
+   Pass bar: exit 0 and the last line `route-judge: PASS`; every row reads `ran process` with no `FELL BACK`, and its
+   marks column reads n/n (status, depth, doc path and fingerprint equal on both routes). The doc-text column is
+   reported, not judged: report docs differ in `duration` and journey docs in `nextRowId` on every describe; any OTHER
+   key named there with the fingerprints still equal is a finding. A row that fails on one or two fingerprints is most
+   often a scheduled rule that ran between the two runs: re-run it with `--domains <that domain>`; failing twice is a
+   reopen. Builder run as banked: PASS, 12 of 12 domains, spawn 30–31 s against 7.4–8.9 s per 20 entries.
+2. A full deep ingest on the process route, sandbox. Tenant: sandbox. Login: needed. Minutes: 52 (30 for the
+   single-call domains and the templates, measured; 20 for the Data Designs box; the scratch copy and gates the rest).
+   Start when: a login made in the last 3 minutes (the run needs nearly the whole token).
+     node build/route-judge.mjs --manifest <consumer workspace>/sandbox/_manifest.json --full --designer-minutes 20
+   Pass bar: exit 0; every single-call domain's row ends `complete` with documented equal to entries (a row ending
+   `complete (the entries left are failed ones the tenant refuses)` passes when its failed count is assets gone from
+   the tenant: say how many); `Fell back` reads 0 in every row; the Data Designs row ends `stopped at
+   --designer-minutes 20` with documented above 0. A last line saying the token died is not a pass: log in and run the
+   remaining domains with `--domains`. Quote the table.
+3. Both of the above on production. Tenant: production (read-only: describes only, into scratch copies). Login:
+   needed, a production login. Minutes: 7 for the sample, then 25 for the ingest (priced from the sandbox pace over
+   production's about 4,950 describable entries; its knowledge base holds no Data Designs domain today, so no box is
+   spent; if that domain is indexed before the round, add the 20-minute box and a second login). Start when: `gs-admin
+   whoami` names production with at least 40 minutes left; do the sample first.
+     node build/route-judge.mjs --manifest <consumer workspace>/prod/_manifest.json --sample 20
+     node build/route-judge.mjs --manifest <consumer workspace>/prod/_manifest.json --full --designer-minutes 20
+   Pass bars: arms 1 and 2's. Log back in to the sandbox afterwards, and say so.
+4. A hard kill leaves no CLI process. Tenant: sandbox. Login: needed. Minutes: 1. Start when: any sandbox token.
+     node build/route-judge.mjs --manifest <consumer workspace>/sandbox/_manifest.json --kill-check --domains journey-email-templates
+   Pass bar: `route-judge: PASS`: `killedMidRun` true, `serverSeen` true, `serverAliveFiveSecondsAfter` false, 0 manifest
+   locks left, and at most one doc on disk beyond the documented marks. Builder run as banked: PASS (6 docs at the kill,
+   7 on disk, 7 marks).
+5. The stdio tests on Ubuntu. Tenant: none. Login: not needed. Minutes: 1.
+     gh pr checks 85
+   Pass bar: `validate (ubuntu-latest)` and `drift (full)` pass on the handed-off head (they ran the describe-batch
+   suite on both routes and the transport suite).
+6. A dashboard refresh that re-documents, on the default route. Tenant: production (the sandbox knowledge base holds no
+   dashboard). Login: needed; batch it with arm 3's login. Minutes: priced by the refresh's own plan (`change
+   --dry-run` quotes it). Start when: a kept dashboard whose plan shows at least one program behind or undocumented.
+     node .gs-superadmin/plugin/scripts/dashboard.mjs refresh <dash> --kb prod
+   Pass bar: the refresh completes, its summary's re-documentation block counts at least one program documented and
+   carries no `aborted`. Blind: the refresh's summary does not carry describe-batch's `cliRoute`, so which route its
+   child ran is not visible there; the suite holds that the switch reaches the child. NOT run by the builder: no
+   sandbox dashboard exists, and a production pull is the tester's with the owner present.
+
+### Walks owed (every SKILL.md this round changed)
+
+- `setup` (slash only: the owner types `/gs-superadmin:setup --deep rules-engine` or any one domain with pending
+  entries): the batch-execution paragraph's new sizing. Bar: the session sizes `--limit` at about 100, reads `cliRoute`
+  from the summary, and says nothing about 10–15.
+- `refresh` (slash only: the owner types `/gs-superadmin:refresh`): step 3b's cost and budget, the text that answers bus
+  F-612. Bar: the session prices 3b from `unreadable` before describing, runs it in invocations of 100 under the
+  1,000-rule budget, reaches step 4, and the report line names what was documented and what was carried over. On the
+  sandbox workspace the queue was 828 at the last look, so one refresh should clear it in about 5 minutes.
+- `deps-report` and `email-report` (model-invocable): the one changed bullet each (sequential calls, the measured
+  reason). Bar: invoked once each; a read-only report is produced as before.

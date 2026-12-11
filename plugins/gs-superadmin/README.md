@@ -637,6 +637,16 @@ the decision record, including for the retired entries.
 > by a workspace permission rule setup merges instead, and node-path or shell-alias
 > spellings are out of scope. Your judgment at the approval prompt is the real gate.
 >
+> **The plugin's own scripts are outside the guard, by design.** The guard reads shell
+> commands. A CLI call a script makes from node is not one, so the guard never sees it:
+> not when the script starts the CLI once per call, and not when `describe-batch.mjs`
+> speaks to one long-lived `gs-admin --mcp` process over stdio, which is its default
+> (the environment variable `GS_SUPERADMIN_CLI_ROUTE=spawn` puts it back to one CLI
+> start per describe). The control there is the script's own gate: it runs only a
+> command its fail-closed read-only check against the catalog admitted, on either
+> route, and a command the catalog marks mutating is never sent to that process. A
+> `gs-admin --mcp` typed on a shell line is a shell command and the guard asks.
+>
 > **The parsing boundary, in full.** The guard finds `gs-admin` by reading the command
 > text, so the boundary is a parsing boundary, and you should be able to see it rather
 > than infer it. A mutating command the catalog lists draws the prompt wherever its words

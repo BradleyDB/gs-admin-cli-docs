@@ -116,6 +116,13 @@ Mutating actions are guarded on both surfaces, and both **prompt** rather than b
 - **MCP**: mutating tool names (see `.gs-superadmin/ask-rules.json`) are listed under
   `permissions.ask` in `.claude/settings.json`. MCP-lane mutations are **not** journaled —
   prefer the CLI for writes when change history matters.
+- **The plugin's scripts have a private route that is neither lane**: `describe-batch.mjs`
+  runs its describes through one long-lived `gs-admin --mcp` process it starts itself and
+  speaks to over stdio. It is not this workspace's MCP lane (no MCP server is connected
+  by it, and no tool appears in the session), it carries only commands the script's
+  read-only gate admitted, and it never carries a write. `GS_SUPERADMIN_CLI_ROUTE=spawn`
+  (the shell, or the `env` block of `.claude/settings.json`) puts the script back to one
+  CLI start per describe.
 
 The explicit-override path is the approval prompt itself: state the intended write, run the
 command, and let the user approve or reject it there.
@@ -418,9 +425,11 @@ commands and output are still in this session.
   succeeds is this bug class, not a logged-out state. Prefer a sequential variant of the
   command or `gs-admin login` to mint a fresh token; do not conclude auth is broken or
   loop on re-login. On 1.0.11 and later the one known trigger (`sc measures --id`) is
-  fixed, so the same symptom there has no known cause: still prefer the sequential variant
-  or a fresh login, still never loop on re-login, and capture it with
-  `/gs-superadmin:report-bug`.
+  fixed, and one cause is measured (CLI 1.0.14, 2026-12-09): several `gs-admin` processes
+  started at the same time, where some lose the stored token while it is valid. So run
+  the calls one after another, never in parallel; a fresh login is not the fix for that
+  cause. If the symptom shows on calls that ran one at a time, it has no known cause:
+  still never loop on re-login, and capture it with `/gs-superadmin:report-bug`.
 
 ---
 

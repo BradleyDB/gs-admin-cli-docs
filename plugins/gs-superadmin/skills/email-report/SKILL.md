@@ -28,7 +28,9 @@ from the tenant KB plus a fresh live status sweep:
   non-mutating (`whoami`, `jo p list`, `jo p describe`, `jo email template`). Gap-fill
   writes only KB markdown + manifest entries in the workspace — never tenant state.
 - **Sequential `gs-admin` calls only** — on CLI 1.0.9 and earlier parallel calls trip its
-  token-refresh race; 1.0.10 has no refresh, but parallel calls are unmeasured there.
+  token-refresh race; on 1.0.14 (measured 2026-12-09) `gs-admin` processes started at the
+  same time lose the stored token: some fail with "No stored token found" while the token
+  is valid.
 - **Single-quote every name/filter value** — Gainsight names contain `|` and spaces.
 - **Bulk JSON never enters model context.** List/describe payloads and the index live
   under `.gs-superadmin/tmp/`; you read only script stdout summaries and finished reports.
