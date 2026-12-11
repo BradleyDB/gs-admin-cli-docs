@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // ─────────────────────────────────────────────────────────────────────────────
-// fake-gs-admin.mjs — the suites' stand-in `gs-admin`, speaking BOTH ways (T-2)
+// fake-gs-admin.mjs — the suites' stand-in `gs-admin`, speaking BOTH ways
 //
 // One fixture answers a spawned command (`node fake-gs-admin.mjs --json re r
 // describe --id r-1`) and, started with `--mcp`, tool calls over stdio
@@ -278,7 +278,11 @@ if (!process.argv.includes("--mcp")) {
         // stops typing its arguments cannot pass.
         const want = f.type === "integer" ? "number" : f.type === "boolean" ? "boolean" : "string";
         if (typeof v !== want) harnessFault(`tool ${name} argument "${k}" arrived as ${typeof v}; the catalog types it ${f.type}`, 96);
-        if (f.type === "boolean") { if (v) argv.push(f.flag); } else argv.push(f.flag, String(v));
+        // A default-true boolean spelled `--no-<name>` is on the command line
+        // when its argument is FALSE (the CLI's flag layer, oclif allowNo: read
+        // in oclif-flags.js at 1.0.14); every other boolean when it is true.
+        const negated = f.type === "boolean" && f.default === true && /^--no-/.test(String(f.flag));
+        if (f.type === "boolean") { if (negated ? v === false : v) argv.push(f.flag); } else argv.push(f.flag, String(v));
       }
       return argv;
     };

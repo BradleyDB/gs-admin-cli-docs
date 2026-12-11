@@ -18,8 +18,11 @@
 //     doc_path and FINGERPRINT (describe-batch's own, which leaves out the
 //     fields that change on every describe of an unchanged asset), the same
 //     doc file names, and the process run on the process route with no
-//     fallback. A designer-mode domain documents ONE entry per route under the
-//     script's own call budget.
+//     fallback, with at least one mark compared. A designer-mode domain
+//     documents ONE entry per route, under a call budget large enough for the
+//     entry to finish (an unfinished entry is not marked, and only a mark is
+//     compared). A domain whose recorded command the process cannot carry at
+//     all reads "n/a", never FAIL.
 //     The doc TEXT is compared too, and reported, never judged: two describes
 //     of one unchanged asset already differ there (a report's duration and key
 //     order, a program's nextRowId), so the row counts the docs equal as
@@ -35,7 +38,10 @@
 //     default, the long-lived process): every entry of every describable
 //     domain set back to pending, then describe-batch re-invoked in chunks of
 //     --chunk until it reports nothing more, as the setup skill's loop does.
-//     Prints the pace per domain and what every summary's cliRoute said.
+//     Prints the pace per domain and what every summary's cliRoute said. A
+//     domain that leaves an entry FAILED fails its row: an asset gone from the
+//     tenant fails on either route, so run that domain again with
+//     GS_SUPERADMIN_CLI_ROUTE=spawn and compare the counts.
 //     Designer-mode domains (priced per call, minutes per entry) run for
 //     --designer-minutes each and report how far they got; 0 means no limit.
 //   --kill-check — starts one run, kills describe-batch hard while the
@@ -60,9 +66,9 @@
 //       2 usage/setup.
 // ─────────────────────────────────────────────────────────────────────────────
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { ROOT, readJsonFile } from "./lib.mjs";
 
 const argv = process.argv.slice(2);
@@ -100,6 +106,9 @@ const binArgs = opt("--bin") ? ["--bin", resolve(String(opt("--bin")))] : [];
 const SCRIPTS = join(ROOT, "plugins", "gs-superadmin", "scripts");
 const DESCRIBE_BATCH = join(SCRIPTS, "describe-batch.mjs");
 const ROUTE_ENV = "GS_SUPERADMIN_CLI_ROUTE";
+// describe-batch's call budget for the ONE designer entry a sample documents
+// per route: enough for the entry to finish (a design measured about 54 calls).
+const SAMPLE_DESIGNER_BUDGET = 200;
 const MANIFEST = join("ws", "_manifest.json");
 
 /** @type {any} */
@@ -116,11 +125,33 @@ for (const [domain, rec] of Object.entries(indexed)) {
 }
 if (domains.length === 0) usage("no domain to measure — check --domains and that the manifest records describe commands with inventory");
 
+// The catalog describe-batch plans its tool calls from is the WORKSPACE's
+// (`.gs-superadmin/catalog.json` above the manifest), the plugin's bundled one
+// only when a workspace has none. The scratch copies get the same file, so the
+// judge measures the catalog the workspace's own runs use.
+/** @returns {?string} */
+function workspaceCatalog() {
+  let dir = dirname(manifestPath);
+  for (;;) {
+    const p = join(dir, ".gs-superadmin", "catalog.json");
+    if (existsSync(p)) return p;
+    const up = dirname(dir);
+    if (up === dir) return null;
+    dir = up;
+  }
+}
+const WS_CATALOG = workspaceCatalog();
+console.log(`route-judge: tool calls are planned from ${WS_CATALOG ? "the workspace's catalog (.gs-superadmin/catalog.json)" : "the plugin's bundled catalog (the manifest has no workspace catalog above it)"}`);
+
 const root = mkdtempSync(join(tmpdir(), "route-judge-"));
 /** A scratch workspace holding the manifest with `only`'s entries pending. @param {string} name @param {string[]} only */
 function scratch(name, only) {
   const dir = join(root, name);
   mkdirSync(join(dir, "ws"), { recursive: true });
+  if (WS_CATALOG) {
+    mkdirSync(join(dir, ".gs-superadmin"));
+    copyFileSync(WS_CATALOG, join(dir, ".gs-superadmin", "catalog.json"));
+  }
   /** @type {any} */
   const copy = JSON.parse(JSON.stringify(manifest));
   let reset = 0;
@@ -136,15 +167,15 @@ function scratch(name, only) {
   return { dir, reset };
 }
 
-/** @param {string} dir @param {string} domain @param {number} limit @param {?string} route */
-const batchArgs = (dir, domain, limit, route) => ({
-  args: [DESCRIBE_BATCH, "--manifest", MANIFEST, "--domain", domain, "--out-dir", join("ws", domain), "--limit", String(limit), ...binArgs],
+/** @param {string} dir @param {string} domain @param {number} limit @param {?string} route @param {string[]} [extra] */
+const batchArgs = (dir, domain, limit, route, extra = []) => ({
+  args: [DESCRIBE_BATCH, "--manifest", MANIFEST, "--domain", domain, "--out-dir", join("ws", domain), "--limit", String(limit), ...extra, ...binArgs],
   options: { cwd: dir, env: route ? { ...process.env, [ROUTE_ENV]: route } : process.env },
 });
 
-/** One describe-batch run. @param {string} dir @param {string} domain @param {number} limit @param {?string} route */
-function batch(dir, domain, limit, route) {
-  const { args, options } = batchArgs(dir, domain, limit, route);
+/** One describe-batch run. @param {string} dir @param {string} domain @param {number} limit @param {?string} route @param {string[]} [extra] */
+function batch(dir, domain, limit, route, extra = []) {
+  const { args, options } = batchArgs(dir, domain, limit, route, extra);
   const t0 = Date.now();
   const res = spawnSync(process.execPath, args, { ...options, encoding: "utf8", maxBuffer: 1 << 28, timeout: 30 * 60000 });
   /** @type {any} */
@@ -205,10 +236,10 @@ let pass = true;
 let measured = 0;
 /** @type {any[]} */
 const rows = [];
-/** @param {any} row @param {boolean} ok */
-const record = (row, ok) => {
+/** @param {any} row @param {boolean} ok @param {string} [label] */
+const record = (row, ok, label) => {
   if (!ok) pass = false;
-  rows.push({ ...row, verdict: ok ? "pass" : "FAIL" });
+  rows.push({ ...row, verdict: label ?? (ok ? "pass" : "FAIL") });
   console.log(JSON.stringify(rows.at(-1)));
 };
 
@@ -221,11 +252,21 @@ function runSample() {
     if (!gate.s || gate.s.ok !== true) { record({ domain, skipped: `describe-batch refused the recorded command (${gate.why})` }, false); continue; }
     const designer = gate.s.docMode === "designer";
     const limit = designer ? 1 : sampleN;
-    const bySpawn = batch(a.dir, domain, limit, "spawn");
-    const byProcess = bySpawn.s ? batch(b.dir, domain, limit, "process") : null;
+    // One designer entry must COMPLETE on both routes to be marked, and only a
+    // mark is compared: the default call budget cuts an entry off mid-way.
+    const extra = designer ? ["--spawn-budget", String(SAMPLE_DESIGNER_BUDGET)] : [];
+    const bySpawn = batch(a.dir, domain, limit, "spawn", extra);
+    const byProcess = bySpawn.s ? batch(b.dir, domain, limit, "process", extra) : null;
     if (!bySpawn.s || !byProcess?.s) { record({ domain, error: `a run printed no summary (${(bySpawn.s ? byProcess : bySpawn)?.why})` }, false); continue; }
-    measured++;
     const sp = bySpawn.s, pr = byProcess.s;
+    // A recorded command the process cannot carry (a one-off --base-url, an
+    // array-typed flag) is a CLI start per call on BOTH runs, by plan: there
+    // is no second route to compare, and that is not a failure.
+    if (pr.selected > 0 && !pr.aborted && pr.cliRoute?.ran === null && (pr.cliRoute?.calls?.process ?? 0) === 0 && (pr.cliRoute?.calls?.spawn ?? 0) > 0) {
+      record({ domain, skipped: "not applicable: the process route cannot carry this domain's recorded command, so every call is a CLI start on either setting" }, true, "n/a");
+      continue;
+    }
+    measured++;
     const docsA = docsOf(a.dir, domain), docsB = docsOf(b.dir, domain);
     let equal = 0, equalReordered = 0, differ = 0, unpaired = 0;
     /** @type {Set<string>} */
@@ -253,7 +294,7 @@ function runSample() {
     const calls = (/** @type {any} */ s) => (s.cliRoute?.calls?.spawn ?? 0) + (s.cliRoute?.calls?.process ?? 0);
     const ok =
       sp.selected > 0 && sp.selected === pr.selected && sp.documented === pr.documented && sp.failed === pr.failed &&
-      !sp.aborted && !pr.aborted && unpaired === 0 && marksDiffer === 0 && docsA.size > 0 &&
+      !sp.aborted && !pr.aborted && unpaired === 0 && marksDiffer === 0 && marksA.size > 0 && docsA.size > 0 &&
       rp.ran === "process" && !rp.fellBack && sp.cliRoute?.ran === "spawn";
     record({
       domain, docMode: gate.s.docMode,
@@ -284,7 +325,7 @@ function runFull() {
     const designer = gate.s.docMode === "designer";
     const total = gate.s.domainProgress?.total ?? null;
     const t0 = Date.now();
-    const d = { invocations: 0, documented: 0, failed: 0, calls: 0, ms: 0, slowestMs: 0, slowestPerAssetMs: 0, processStarts: 0, fellBack: 0, notOnRequested: 0 };
+    const d = { invocations: 0, documented: 0, calls: 0, ms: 0, slowestMs: 0, slowestPerAssetMs: 0, processStarts: 0, fellBack: 0, notOnRequested: 0 };
     /** @type {string} */
     let ended = "complete";
     for (;;) {
@@ -292,7 +333,7 @@ function runFull() {
       const r = batch(ws.dir, domain, designer ? 2 : chunk, null);
       if (!r.s) { ended = `a run printed no summary (${r.why})`; break; }
       const s = r.s, c = routeOf(s);
-      d.invocations++; d.ms += r.ms; d.documented += s.documented ?? 0; d.failed = s.failed ?? 0;
+      d.invocations++; d.ms += r.ms; d.documented += s.documented ?? 0;
       d.calls += (c.calls?.spawn ?? 0) + (c.calls?.process ?? 0) - (c.ran === "process" ? 1 : 0);
       d.processStarts += c.processStarts ?? 0;
       d.slowestMs = Math.max(d.slowestMs, r.ms);
@@ -301,14 +342,19 @@ function runFull() {
       if (c.ran !== null && c.ran !== c.requested) d.notOnRequested++;
       if (s.aborted?.reason === "auth") { ended = "the token died"; tokenDied = true; break; }
       if (s.aborted) { ended = `aborted: ${s.aborted.reason}`; break; }
-      if (s.selected > 0 && s.documented === 0 && !cutOff(s)) { ended = "complete (the entries left are failed ones the tenant refuses)"; break; }
+      if (s.selected > 0 && s.documented === 0 && !cutOff(s)) { ended = "complete (only failed entries are left)"; break; }
       if (!s.moreRemaining || s.selected === 0) break;
     }
     measured++;
     const timeBoxed = ended.startsWith("stopped at --designer-minutes");
-    const ok = (ended.startsWith("complete") || timeBoxed) && d.fellBack === 0 && d.notOnRequested === 0 && d.documented > 0;
+    // The entries the run left FAILED, read from the scratch manifest (a
+    // summary counts one invocation). Any left fails the row: an asset gone
+    // from the tenant fails on either route, a route fault only on one, and
+    // the reader tells them apart by running that domain again by spawn.
+    const failedLeft = [...marksOf(ws.dir, domain).values()].filter((e) => e.status === "failed").length;
+    const ok = (ended.startsWith("complete") || timeBoxed) && d.fellBack === 0 && d.notOnRequested === 0 && d.documented > 0 && failedLeft === 0;
     record({
-      domain, docMode: gate.s.docMode, entries: total, documented: d.documented, failedAtEnd: d.failed, ended,
+      domain, docMode: gate.s.docMode, entries: total, documented: d.documented, failedAtEnd: failedLeft, ended,
       invocations: d.invocations, minutes: +(d.ms / 60000).toFixed(1), calls: d.calls,
       secondsPerAsset: d.documented ? +(d.ms / 1000 / d.documented).toFixed(2) : null,
       secondsPerCall: d.calls ? +(d.ms / 1000 / d.calls).toFixed(2) : null,
@@ -316,11 +362,11 @@ function runFull() {
       processStarts: d.processStarts, runsThatFellBack: d.fellBack,
     }, ok);
   }
-  console.log("\n| Domain | Documented / entries | Minutes | Invocations | s per asset (slowest chunk) | s per call | Fell back | Ended | Verdict |");
+  console.log("\n| Domain | Documented / entries (left failed) | Minutes | Invocations | s per asset (slowest chunk) | s per call | Fell back | Ended | Verdict |");
   console.log("|---|---|---|---|---|---|---|---|---|");
   for (const r of rows) {
     if (r.skipped) { console.log(`| ${r.domain} | — | — | — | — | — | — | ${r.skipped} | ${r.verdict} |`); continue; }
-    console.log(`| ${r.domain} | ${r.documented} / ${r.entries} | ${r.minutes} | ${r.invocations} | ${r.secondsPerAsset} (${r.slowestChunkSecondsPerAsset}) | ${r.secondsPerCall} | ${r.runsThatFellBack} | ${r.ended} | ${r.verdict} |`);
+    console.log(`| ${r.domain} | ${r.documented} / ${r.entries} (${r.failedAtEnd}) | ${r.minutes} | ${r.invocations} | ${r.secondsPerAsset} (${r.slowestChunkSecondsPerAsset}) | ${r.secondsPerCall} | ${r.runsThatFellBack} | ${r.ended} | ${r.verdict} |`);
   }
   if (tokenDied) console.log("route-judge: the token died; the domains after the last row were not run");
 }

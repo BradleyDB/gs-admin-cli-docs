@@ -71,7 +71,7 @@ the plain-text body, ~30× smaller; HTML dropped) instead of a raw-JSON doc — 
 selection, sequential-describe, mark, and retry loop is unchanged, so run this
 domain through `describe-batch.mjs` like any other, at the generic chunk size (setup
 Phase 5's batch-execution paragraph: ~100 per invocation; measured on one sandbox at
-CLI 1.0.14, 2026-12-10: 0.28 s per template over 1,242 templates). For
+CLI 1.0.14, 2026-12-10: 0.28 s per template over more than a thousand templates). For
 one-off payloads captured outside the batch (e.g. recovering list-invisible
 templates from UI-exported ids), the standalone path remains: save the describe
 output to a file, run
@@ -120,8 +120,9 @@ would skip the re-render, leaving the old-format doc in place. Applies to
 
 Chunk sizing for this domain: the generic size applies (setup Phase 5's
 batch-execution paragraph). Each describe still FETCHES ~287 KB, and through the
-batch script's long-lived process that took 0.29–0.32 s per program (measured on one
-sandbox at CLI 1.0.14, 2026-12-10: 1,086 programs in chunks of 50).
+batch script's long-lived process that took 0.25–0.32 s per program (measured on one
+sandbox at CLI 1.0.14, 2026-12-10, over about a thousand programs in chunks of 50 and
+of 100).
 
 **Power List rules ride this domain (F-487).** A program's `QUERY_BUILDER`
 source carries a `ruleId`: the hidden rule (ruleType
@@ -229,8 +230,8 @@ A design costs 2 + tasks + show-fields calls. Measured with one CLI start per ca
 (2026-11-28): 2.4–2.9 s per call overall (80 calls in 194 s; 40 calls in 114 s), the
 dependency check itself 3–5 s when not eligible and 9–13 s when it runs. Through the
 long-lived process (2026-12-10, the same sandbox): 0.9 s per call overall, and a design
-there averaged about 54 calls, so close to a minute each (31 designs, 1,689 calls, 25
-minutes). A domain of a hundred designs is therefore more than one token's hour on its
+there averaged about 54 calls, so close to a minute each (measured over some thirty
+designs). A domain of a hundred designs is therefore more than one token's hour on its
 own: run it after the other domains, expect to log in again, and let the loop resume. The stored answer is not refreshed by `--if-changed` while the
 design itself is unchanged — a report built on a design last week is not in its doc
 until the design is re-documented. A run that re-enters a design whose doc is already

@@ -266,12 +266,15 @@ or re-documented programs reference. Nothing here touches the tenant until step 
 
 **What this step costs, and its budget (F-612).** The cost is step 3b-1's `unreadable`
 count, never assumed small: a tenant that leans on Power Lists can owe many hundreds on
-its first run (one sandbox queued 828). Price it from that count before 3b-3: about
-0.3 s per rule through the batch script's long-lived process (measured on that sandbox,
-CLI 1.0.14, 2026-12-10: 1,308 rules in under 7 minutes), and about 1.6 s per rule (100 rules in 159 s) when
-a batch summary reads `cliRoute.fellBack: true`. **This step documents at most 1,000
-rules per refresh** (ten invocations of 100, about 5 minutes at the measured pace) —
-200 when the first invocation fell back — and never more than the token's usable life
+its first run (one sandbox queued more than eight hundred). Price it from that count
+before 3b-3: about 0.3 s per rule through the batch script's long-lived process
+(measured on that sandbox, CLI 1.0.14, 2026-12-10, over more than a thousand rules in
+chunks of 100), and about 1.6 s per rule (100 rules in 159 s) when the script starts the
+CLI once per describe: a batch summary's `cliRoute.ran` reads `"spawn"`, because the run
+fell back (`fellBack: true`) or the workspace asked for it (`requested: "spawn"`).
+**This step documents at most 1,000 rules per refresh** (ten invocations of 100, about
+5 minutes at the measured pace) — 200 when the first invocation's `cliRoute.ran` reads
+`"spawn"` — and never more than the token's usable life
 allows with time left for step 4 (check it the way step 1 does). What the budget leaves
 is **carried over**: those rules stay queued in the manifest, the next refresh's 3b-1
 counts them under `queued` and this step continues from there. Step 4 is always
@@ -310,7 +313,7 @@ node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest
    batch to the rules this step owns (missing, queued and redoc together), so a refresh
    without `--document` stays detect-only for every other pending or stale rule; the
    domain's recorded `re r describe --id {id}` is the default command; `--limit` 100
-   per invocation (25 after a fallback: setup Phase 5's sizing); re-invoke until
+   per invocation (25 when `cliRoute.ran` reads `"spawn"`: setup Phase 5's sizing); re-invoke until
    `moreRemaining` is false (under `--keys-file` that means "named keys still untried")
    or this step's budget above is spent, whichever comes first; the stop rule and the `aborted` handling are setup
    Phase 5's. When the rules domain carries NO recorded describe command (a legacy

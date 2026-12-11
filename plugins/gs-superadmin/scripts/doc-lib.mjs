@@ -2525,8 +2525,9 @@ export const CLI_ROUTE_ENV = "GS_SUPERADMIN_CLI_ROUTE";
 /** @typedef {"process"|"spawn"} CliRoute */
 /** @type {ReadonlyArray<CliRoute>} */
 export const CLI_ROUTES = Object.freeze(["process", "spawn"]);
-// The protocol version sent in `initialize` (the CLI's SDK accepts it at
-// 1.0.14; the plan's dependency list names it for the CLI-watch audit).
+// The protocol version sent in `initialize`: the one the CLI's SDK was read
+// and seen to accept at 1.0.14. A CLI release that refuses it shows as a
+// failed handshake, so a whole run falls back to spawn and says so.
 export const CLI_STDIO_PROTOCOL = "2025-06-18";
 /**
  * @param {{env?: NodeJS.ProcessEnv, fail: FailFn}} args
@@ -2640,7 +2641,13 @@ export function makeCliCallPlanner(catalog) {
       if (Object.hasOwn(args, f.name)) return viaSpawn(`${f.flag} is given twice`);
       if (f.type === "boolean") {
         if (inline !== undefined) return viaSpawn(`${f.flag} is a boolean given a value`);
-        args[f.name] = true;
+        // A default-true boolean is spelled `--no-<name>` on the CLI, and that
+        // spelling is its NEGATION (oclif `allowNo`, read in the package's
+        // oclif-flags.js at 1.0.14): the tool takes <name>: false. Every other
+        // boolean on the line is true. (`jo p describe --no-cache` is the one
+        // a skill passes: sent as true it would read the local cache.)
+        const negation = f.default === true && /^--no-/.test(String(f.flag));
+        args[f.name] = !negation;
         i++;
         continue;
       }

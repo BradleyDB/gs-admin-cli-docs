@@ -9,9 +9,9 @@ history when this file was introduced.
 
 - **Documenting a tenant is about five times faster.** `describe-batch.mjs` now runs
   its read-only describes through one long-lived CLI process instead of starting the
-  CLI once per asset. Measured on one sandbox at CLI 1.0.14: a deep ingest of about
-  6,100 rules, email templates, reports, objects, dropdowns and journey programs took
-  29 minutes (0.26–0.31 s per asset), inside one login, where one CLI start per asset
+  CLI once per asset. Measured on one sandbox at CLI 1.0.14: a deep ingest of several
+  thousand rules, email templates, reports, objects, dropdowns and journey programs took
+  about half an hour (0.25–0.31 s per asset), inside one login, where one CLI start per asset
   measured 1.47–1.59 s on the same sandbox the same day. The setup and refresh skills size their batches for it: about
   100 assets per invocation where they said 10–15. Data Designer templates and Data
   Designs gain less (0.8–0.9 s per call against about 2.5 s), because most of a

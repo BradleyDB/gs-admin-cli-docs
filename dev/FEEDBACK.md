@@ -3838,6 +3838,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-615 — OPEN
+Reported: 2026-12-10 (builder)
+Severity: polish — not reachable at the pinned CLI as far as measured: the server reports an expired token as a tool error and was not seen printing the re-login sentence while still answering; if it did, the run would stop and ask for a login that is not needed, and nothing wrong would be written
+Source: code review of the one-process branch, 2026-12-10 (cold finder, line scan; plausible, not reproduced)
+What: On the process route a failed call from a process that DIED carries the process's whole stderr tail, so a re-login sentence it printed earlier could make a later unrelated crash read as a dead token (abort reason auth)
+Repro: Read doc-lib.mjs processCall: a dead process's failed result takes stderr from the client's errTail, the last 2,000 characters since the process started; describe-batch's isAuthDeath reads that field. Against the fake: a server that writes the re-login sentence to stderr on an answered call and exits on a later one (the fake does not write stderr for answered tool calls today).
+Expected: The classifiers see only what the process wrote for the failing call, or a dead process's stderr is not classified as an auth death at all. A per-call reset alone is racy (a warning written with one answer can arrive after the next call began), so decide the model first. Proposed: DEFERRED past the release this branch ships in, reopened by the next change to the transport's process handling, unless a CLI release starts printing that sentence as a warning in server mode.
+
 ## F-614 — OPEN
 Reported: 2026-12-10 (builder)
 Severity: polish — the rewritten doc is correct (it shows the new run date); the cost is doc churn on every refresh for every scheduled rule, which is what --if-changed exists to avoid

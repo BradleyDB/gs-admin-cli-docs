@@ -652,8 +652,8 @@ timeout, and the token's usable life from the Phase 1 pre-flight (a token that
 dies mid-batch ends the run, not the assets: the script reports it as
 `aborted.reason: "auth"`, below, and marks nothing) — and size against the
 **slow end** of the rates you have observed, because a small sample under-predicts
-a large batch. Measured on one sandbox at CLI 1.0.14 (2026-12-10, a deep ingest of about
-6,100 assets in chunks of 100, journey programs in chunks of 50): 0.26–0.31 s per asset
+a large batch. Measured on one sandbox at CLI 1.0.14 (2026-12-10, a deep ingest of
+several thousand assets in chunks of 100, about half an hour in all): 0.25–0.31 s per asset
 in every single-call domain (rules, email templates, reports, objects, dropdowns,
 journey programs), and 0.71 s per asset in the slowest chunk.
 Within the shell timeout, **~100 describes** per invocation is the norm for those
@@ -669,7 +669,13 @@ the docs it writes are the same): tell the user once, and size the remaining
 invocations at **~25**, because that route is slower (measured the same day on the same
 sandbox: 1.47–1.59 s per asset over the first 100 assets of five domains). The same sizing holds in a workspace that sets
 `GS_SUPERADMIN_CLI_ROUTE=spawn` (`requested: "spawn"`), which is the rollback if the
-long-lived process ever misbehaves after a CLI upgrade.
+long-lived process ever misbehaves after a CLI upgrade, and on a run whose summary
+reads `ran: null` after making calls: its describe command is one the long-lived
+process cannot carry (a one-off `--base-url`, a list-valued flag), so every call was a
+CLI start by plan. A fallback is only known once a
+summary prints, and 100 describes at the slower pace outrun the shell timeout: if an
+invocation is cut off with no summary, nothing is lost (each asset was marked as its doc
+landed) — re-invoke at ~25 and read `cliRoute` there.
 `data-designer` runs **1–2** templates because each costs 1 + tasks + fields calls
 under the script's own per-invocation call budget (`--spawn-budget`) — sizing rationale in the
 domain reference; for a bigger chunk raise that one call's timeout parameter,

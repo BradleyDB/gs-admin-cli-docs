@@ -175,7 +175,7 @@ writeFileSync(
   })
 );
 
-// The stand-in CLI is a fixture file (T-2): one payload function answers a
+// The stand-in CLI is a fixture file: one payload function answers a
 // spawned command and `--mcp` tool calls alike, so this suite's checks can run
 // on either route. Its run controls (FAKE_SPAWN_LOG, FAKE_FAIL_PATTERN,
 // FAKE_AUTH_AFTER, FAKE_WARN_AUTH, FAKE_DD*, FAKE_RULE_VERSION, FAKE_KEY_ORDER)

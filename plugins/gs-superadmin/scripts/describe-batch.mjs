@@ -54,8 +54,8 @@
 // in 138 s, 18 in 46 s), so 70–77 s for a full budget — still
 // under the harness's ~2-minute shell timeout; those are the SPAWN route's
 // figures; through the long-lived process a full budget of 30 calls took 27 s
-// on average and 46 s at most (57 invocations over Data Designs, 1,689 calls
-// at 0.90 s each, one sandbox, 2026-12-10); floor 2) counts every
+// on average and 46 s at most (several dozen invocations over Data Designs
+// at 0.9 s a call, one sandbox, 2026-12-10); floor 2) counts every
 // CLI CALL on either route (the flag keeps its spawn-era name), template
 // describes included; the composite doc is REWRITTEN after every call, so
 // an interruption loses at most one call — the per-asset guarantee above,
@@ -181,8 +181,8 @@
 // the sentence. Both sentences were read on both routes on a sandbox at CLI
 // 1.0.14 (2026-12-10).
 // Pace, measured on one sandbox at CLI 1.0.14 (2026-12-10, a deep ingest of
-// about 6,100 assets through the process in chunks of 100, whole-run wall
-// time, the manifest marks included): 0.26–0.31 s per asset in every
+// several thousand assets through the process in chunks of 100, whole-run
+// wall time, the manifest marks included): 0.25–0.31 s per asset in every
 // single-call domain (rules, email templates, reports, objects, dropdowns,
 // journey programs), 0.71 s per asset in the slowest chunk, about 29 minutes
 // in all. By spawn the same day, the first 100 assets of five of those

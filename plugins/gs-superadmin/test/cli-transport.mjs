@@ -63,6 +63,14 @@ const describeFlags = [
   { name: "ruleName", flag: "--name", char: "n", type: "string" },
   { name: "depth", flag: "--depth", char: null, type: "integer" },
   { name: "verbose", flag: "--verbose", char: null, type: "boolean" },
+  // The two shapes a default-true boolean takes in the pinned catalog: spelled
+  // `--no-<name>` (journey programs describe: name "cache", flag "--no-cache"),
+  // where the flag on the line means FALSE, and spelled as its own name
+  // (connectors px: name "descending", flag "--desc"), where it means true.
+  { name: "cache", flag: "--no-cache", char: null, type: "boolean", default: true },
+  { name: "descending", flag: "--desc", char: null, type: "boolean", default: true },
+  // A default-FALSE boolean whose own name starts with "no": present means true.
+  { name: "noWrap", flag: "--no-wrap", char: null, type: "boolean", default: false },
   { name: "mode", flag: "--mode", char: null, type: "string", enum: ["full", "brief"] },
   { name: "areas", flag: "--areas", char: null, type: "array", csv: true },
   { flag: "--unnamed", type: "string" },
@@ -132,6 +140,12 @@ gate(["--json", "re", "chains", "describe", "--id", "{id}"]);
   check(
     "route: arguments are named and typed from the catalog (integer a number, boolean true, --flag=value, a short flag, --json anywhere)",
     p.kind === "process" && JSON.stringify(p.args) === '{"ruleId":"r-1","depth":3,"verbose":true,"ruleName":"Risk|Rule"}',
+    p
+  );
+  p = plan([...DESCRIBE, "--id", "r-1", "--no-cache", "--desc", "--no-wrap"]);
+  check(
+    "route: a default-true boolean spelled --no-<name> is sent as false (the CLI reads that spelling as the negation); one spelled as its own name, and a default-false one named no…, as true",
+    p.kind === "process" && JSON.stringify(p.args) === '{"ruleId":"r-1","cache":false,"descending":true,"noWrap":true}',
     p
   );
   p = plan([...DESCRIBE, "--name", "list"]);
@@ -214,7 +228,7 @@ const dataOf = (r) => { try { return JSON.parse(r.stdout).data; } catch { return
   const a = await call("r-1");
   const afterFirst = { spawn: count("spawn"), start: count("mcp-start"), mcp: count("mcp-call") };
   const b = await call("r-2");
-  const c = await call("r-3", 20_000, ["--depth", "2", "--verbose"]);
+  const c = await call("r-3", 20_000, ["--depth", "2", "--verbose", "--no-cache"]);
   const rep = t.report();
   check(
     "process: the run's first call is one spawn plus the same call through the process, and the caller gets the spawn's answer",
@@ -229,12 +243,12 @@ const dataOf = (r) => { try { return JSON.parse(r.stdout).data; } catch { return
   const sent = lines().filter((l) => l.startsWith("mcp-call\t")).map((l) => l.split("\t").slice(1));
   check(
     "process: the tool and its typed arguments are what the catalog names for the argv",
-    sent[2]?.[0] === "rules_engine_describe_rule" && sent[2]?.[1] === '{"ruleId":"r-3","depth":2,"verbose":true}',
+    sent[2]?.[0] === "rules_engine_describe_rule" && sent[2]?.[1] === '{"ruleId":"r-3","depth":2,"verbose":true,"cache":false}',
     sent
   );
   check(
     "process: a process-route payload is the payload a spawn of the same command returns",
-    dataOf(b)?.ruleId === "r-2" && dataOf(b)?.argsSeen === "--json re r describe --id r-2" && dataOf(c)?.argsSeen === "--json re r describe --id r-3 --depth 2 --verbose",
+    dataOf(b)?.ruleId === "r-2" && dataOf(b)?.argsSeen === "--json re r describe --id r-2" && dataOf(c)?.argsSeen === "--json re r describe --id r-3 --depth 2 --verbose --no-cache",
     { b: dataOf(b), c: dataOf(c) }
   );
   check("process: the report names the route, the calls per route and one start", rep.requested === "process" && rep.route === "process" && rep.fellBack === false && rep.fallbackWhy === null && rep.calls.spawn === 1 && rep.calls.process === 3 && rep.processStarts === 1, rep);
@@ -463,7 +477,7 @@ for (const route of CLI_ROUTES) {
   let msg = null;
   try { r("mcp"); } catch (e) { msg = e instanceof Refused ? e.message : null; }
   check("switch: any other value is refused by name, never read as a default", msg !== null && /GS_SUPERADMIN_CLI_ROUTE must be "process" or "spawn"/.test(msg), msg);
-  check("handshake: the protocol version sent is the one the plan's dependency list names", CLI_STDIO_PROTOCOL === "2025-06-18");
+  check("handshake: the protocol version sent is the one read to work at the pinned CLI (a change here is deliberate)", CLI_STDIO_PROTOCOL === "2025-06-18");
 }
 
 rmSync(ROOT, { recursive: true, force: true });
