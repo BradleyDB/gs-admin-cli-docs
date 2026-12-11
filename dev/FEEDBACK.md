@@ -3840,6 +3840,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-618 — OPEN
+Reported: 2026-12-11 (builder)
+Severity: polish — a build-lane instrument, never a gate; the route is in each describe-batch summary, so the cost is a second read
+Source: tester Noticed line hb-20261210-01 (VALIDATION, tester round @ hb-20261210-01, second sitting) item 4
+What: route-judge --full prints no column for the route each row ran, so a rollback or fallback run reads the same as a process run in its table
+Repro: GS_SUPERADMIN_CLI_ROUTE=spawn node build/route-judge.mjs --manifest <a workspace manifest> --full --domains <one small domain>: the table shows pace and Fell back, not ran
+Expected: The --full table prints cliRoute.ran per row
+
 ## F-617 — OPEN
 Reported: 2026-12-11 (builder)
 Severity: polish — the run is resumable and nothing wrong is written; a foreground run is killed mid-way and the session has to notice and re-invoke
