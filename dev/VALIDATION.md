@@ -6057,3 +6057,116 @@ worktree root, CLI 1.0.14.
   carrying the same reason. PASS: the handshake-refused fallback holds on the real CLI. The first-call-comparison
   fallback (the two routes' first answers differ) was not provoked: no harmless way on a real tenant; the suites hold
   it.
+
+#### Second sitting (2026-12-11, session "B-V resumed"; the machine shut down mid-round after the block above)
+
+Provenance: the three checkpoint commits above (c3ce725, c5de5fa, 39e86aa) pushed first, no `[skip ci]`
+(d97b7b8..39e86aa); the canary still reads hb-20261210-01, matching the Under test line; the worktree clean and level
+with origin. Production was already the active tenant at the start with a token made just before the session; the
+owner ruled it the round's one production login ("Use this token"). The production manifest indexes no Data Designs
+domain (its designer domain is the templates), so no 20-minute box and no second login (R11's condition not met).
+
+- Arm 3a (the two routes on a sample, production): as banked, from the worktree root, whoami production 3280 s at the
+  start. `route-judge: PASS`, exit 0, 6.3 minutes wall time. 12 of 12 domains pass; marks and fingerprints n/n in every
+  row; every process row `ran process`, `fellBack: false`, one process start. Spawn 26.9–31.0 s against 7.2–10.5 s per
+  20 entries in the single-call domains (about 3.5 times faster); the designer template 33.5 s against 13.5 s (18 calls
+  each); the small domains 6.0–10.3 s against 3.8–5.6 s. Doc text: the only keys named are `nextRowId` (journey, every
+  doc) and `duration` (report, every doc); data-management and connectors-chains have docs equal as a set of lines (line
+  order), no key named; every other domain's docs equal as written. No other key named, so nothing for the "any OTHER
+  key" clause. Two rules-engine entries failed on BOTH routes alike (their marks compared equal, 20/20): the same
+  entries refused on either route, not a route difference. PASS.
+- Arm 3b (the full ingest on the process route, production), first run: as banked, whoami production 2883 s at the
+  start, 1528 s at the end. `route-judge: FAIL`, exit 1, 22.6 minutes wall time. `Fell back` 0 in every row; every run
+  `ran process`. Complete with 0 left failed: chains, objects (2.7 min at 0.27 s per asset), reports (7.4 min at
+  0.25), scorecards, connector chains, designer templates (0.72 s per call), external actions, dropdowns (0.6 min at
+  0.25). FAILED on entries left failed only (a single entry or a pair in each): journey (2.4 min at 0.25), email
+  templates (3.4 min at 0.25, 0.56 the slowest chunk), surveys (0.6 min at 0.28). FAILED with
+  `aborted: consecutive-failures` (describe-batch's limit, 5 in a row): rules (4.4 min at 0.35 s per asset, 0.38 the
+  slowest chunk; documented plus left failed equals entries, so every entry was attempted; about one rule in six
+  left failed). Context: the production knowledge base has not been refreshed since the capability shipped (its rules
+  were last verified in September and October 2026), and arm 3a's sample had 2 of 20 rules fail on both routes alike.
+  Settle (the bank's rule, re-priced): re-running the four domains whole by spawn is about an hour, past the login, so
+  the same question is asked of the entries left failed only: the four domains again on the process route with
+  `--keep`, then describe-batch by spawn (`GS_SUPERADMIN_CLI_ROUTE=spawn`) over the failed keys from that scratch copy.
+- Arm 3b, the settle: the four domains again on the process route with `--keep` (whoami 1467 s at the start, 830 at the
+  end, 10.6 minutes): the SAME result, the same number left failed in each domain (rules again about one in six,
+  `aborted: consecutive-failures`), the same paces (rules 0.35 s per asset, the others 0.24–0.27), `Fell back`
+  0. The kept scratch manifest's error texts: every failed rule `HTTP 500` from the server (most as the process route's
+  `CLI error: HTTP 500`, those that were a run's first call, which is a spawn, as `exit 1: Error: HTTP 500`); the
+  program "Advanced Outreach not found"; the templates "Email Template Not Found"; the survey "not found: HTTP 500".
+  The describe-batch spawn re-run planned above was NOT used: its 5-in-a-row abort would stop it on the first five
+  failed rules. Instead, plain spawn calls of each domain's recorded describe command, one at a time, from the kept
+  copy's failed set: ten of the failed rules (every 14th, spread across the set) and every other failed entry. Every
+  one failed the same way by spawn: 10 of 10 rules `Error: HTTP 500`, exit 1; the program, the templates and the
+  survey "not found", exit 1. So the entries left failed fail alike on both routes: tenant state, not the route. Whether the 500 rules
+  are gone from the tenant was NOT established: a live rules list would answer it, and production runs describes only
+  (the session's list attempt was refused by the harness; not retried). The journey-family entries say "not found" in
+  words: gone. PASS for the route under the bar's own settle rule (the same failures by spawn), with two limits said:
+  the spawn re-check covered ten of the failed rules, not the whole domain (re-priced: about an hour, past the login);
+  and the 500 rules' existence is not established (Noticed). Corroboration after the sandbox login (below): a rule id
+  that does not exist answers `re rules describe` with the same `Error: HTTP 500`, so the production 500s read as
+  deleted rules, not a server fault on rules that exist.
+- Arm 6 (a production dashboard refresh that re-documents): NOT run; CARRIED to the program's cleanup round by the
+  owner's ruling (2026-12-11, asked after arm 3: "Carry to cleanup"). Why it did not fit: about 11 minutes were left
+  on the round's one production login after arm 3, and the kept dashboards' refreshes are priced at 40 and 65 minutes
+  for a full re-pull (`change --dry-run`, a local read of the last plan; nothing saved), their last selective
+  refreshes planned at 37 and 43 minutes; and a refresh shows whether programs are behind only once it starts (there
+  is no read-only plan, so the bank's Start-when cannot be read beforehand). Owed: arm 6 as banked, on the cleanup
+  round's production login, batched with the banked setup walk there.
+- Back to the sandbox: `gs-admin config --base-url <the sandbox>`, its token expired, the owner logged in; whoami names
+  the sandbox, 3592 s. One read-only probe there: `gs-admin --json re rules describe --id
+  00000000-0000-0000-0000-000000000000` answers `Error: HTTP 500`, exit 1 (the corroboration cited under arm 3b).
+- CI: `gh pr checks 85` on the pushed head 39e86aa, all five pass (`drift (full)` 6m22s, `validate (ubuntu-latest)`
+  12m19s, manifests, changes, GitGuardian); on d97b7b8 as arm 5 recorded.
+
+Verdict of the round @ hb-20261210-01 (both sittings): arms 1, 2, 3 (sample and ingest, with arm 3b's two limits
+said), 4, 5 and 7 PASS; the walks of refresh, deps-report and email-report PASS; the rollback and fallback probes PASS;
+the setup walk BANKED for the cleanup round and arm 6 CARRIED to it, both by the owner's rulings. R4's bar (sandbox and
+production ingests on the process route, marks and fingerprints equal to spawn on a sample, the stdio tests green on
+Ubuntu) is met. Walk check: pass.
+
+Noticed, with an owner (both sittings; each in the five-field shape):
+
+1. The guard's reason text did not render in the mobile app's approval card. What and why: on the Claude mobile app
+   driving the desktop session, the card showed only the tool description and the raw command, not the guard's reason
+   (the mutating command's name, "read-only by default", the tenant and its production flag); a reader approving from
+   the phone sees no tenant, which is how the first sitting's accidental Allow happened. The plugin cannot change the
+   app's card; it can say so where users read about the guard. Where: VALIDATION, tester round @ hb-20261210-01, guard
+   wiring; the operating model's "Read-only by default" passage. Owner: the next builder round (the landing), as an
+   F-NNN polish doc line, or the owner's WONTFIX. Trigger: the landing round's kickoff (dev-loop Step 2, Noticed items).
+   Check: the bus carries an F-number for it, or a WONTFIX ruling is recorded.
+2. VALIDATION's setup-walk recipe cannot reach a batch on a knowledge base with no metadata stubs. What and why: the
+   bank says `--deep <domain>` "or any one domain with pending entries", but `next --upgrade` selects stubs only,
+   never `pending`, so on the sandbox (no stubs) the walk ends before the changed paragraph; re-running it as written
+   spends a login for nothing. Where: VALIDATION, "Walks owed", the setup bullet. Owner: the cleanup round (it carries
+   the banked setup walk): reword the recipe before running it. Trigger: the cleanup round's kickoff. Check: the
+   recipe names a stubbed domain or a plain setup run with pending single-call entries.
+3. email-report step 4c item 3 runs one describe-batch invocation for the whole program budget. What and why: the
+   first sitting's run took 251 s in one invocation, past the harness's two-minute shell timeout that setup sizes
+   against (it was run in the background; resumable, nothing lost); a session that runs it in the foreground has it
+   killed mid-run. Where: `skills/email-report/SKILL.md` step 4c item 3. Owner: the next builder round, F-NNN polish
+   (chunk at about 100, as setup does). Trigger: the landing round's kickoff. Check: item 3's line carries a chunk
+   size or a background instruction.
+4. route-judge's `--full` table has no `ran` column. What and why: the rollback probe had to read a separate
+   describe-batch summary to see `ran: spawn`; the instrument's own table cannot show which route a full run took.
+   Where: `build/route-judge.mjs`, the `--full` table. Owner: the next builder round, F-NNN polish. Trigger: the
+   next change to route-judge, or the landing round. Check: the `--full` table prints the route each row ran.
+5. refresh step 3b's carry-over and its 200 budget were not exercised. What and why: the sandbox queue was under the
+   1,000-rule budget and no run fell back, so the carry-over text and the spawn-first budget are read, not walked.
+   Where: `skills/refresh/SKILL.md` § 3b; VALIDATION, the refresh walk. Owner: the cleanup round, as a banked arm if a
+   knowledge base with a queue past the budget exists; otherwise the suites hold it, said there. Trigger: the cleanup
+   round's kickoff. Check: an arm is banked, or the cleanup round records why none can be.
+6. The production knowledge base holds rules the tenant no longer describes. What and why: a deep ingest there left
+   about one rule in six failed with `HTTP 500` on both routes, and a nonexistent id answers the same way on the
+   sandbox, so they read as deleted rules the knowledge base still lists (it has not been refreshed since October); every
+   describe-batch run over them trips the 5-in-a-row abort, which the setup skill reads as a dead describe command.
+   Where: VALIDATION arm 3b; `describe-batch.mjs` `CONSECUTIVE_FAILURE_LIMIT`. Owner: the cleanup round's production
+   login (a `/gs-superadmin:refresh` there marks the deleted ones from the live list); the abort's reading of deleted
+   assets as a dead command goes to the owner as a ruling (polish finding or WONTFIX), since it is not this branch's.
+   Trigger: the cleanup round. Check: after that refresh, a production ingest of rules leaves none failed with
+   `HTTP 500`, or the owner's ruling is recorded.
+7. Arm 3b's settle rule is not runnable on production as banked. What and why: re-running a failing domain whole by
+   spawn is about an hour there (past a login), and a describe-batch spawn re-run over the failed keys alone stops
+   after five on the 5-in-a-row abort; this round used plain spawn calls on a spread of the failed set instead. Where:
+   VALIDATION arm 2's pass bar (which arm 3 inherits). Owner: the cleanup round, which prunes Phase B's arms: reword
+   the settle rule if the arm stays. Trigger: the cleanup round. Check: the settle rule names a runnable spawn check.
