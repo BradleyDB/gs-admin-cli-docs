@@ -5953,6 +5953,14 @@ worktree root, CLI 1.0.14.
   (ubuntu-latest)` 15m53s, `drift (full)` 5m45s, manifests, changes, GitGuardian. Read from that run's log, not
   assumed: the Ubuntu job's three stdio steps each ended green, "All describe-batch checks passed (suite route: process
   (the default))", "All describe-batch checks passed (suite route: spawn)", "All cli-transport checks passed". PASS.
+- Arm 2 (the full deep ingest on the process route, sandbox): as banked, started seconds after a fresh login (whoami
+  3586 s). `route-judge: PASS`, exit 0, 49 minutes wall time. Every single-call domain's row `complete`, documented
+  equal to entries, 0 left failed, `Fell back` 0: journey 4.5 min at 0.25 s per asset, email templates 5.5 at 0.27,
+  rules 6.4 at 0.29 (0.57 the slowest chunk), objects 2.6 at 0.26, dropdowns 0.6 at 0.26, reports 7.4 at 0.26, the
+  four small domains 0.1–0.2 min each (0.54–1.42 s per asset); about 28 minutes for all of them. Designer templates
+  complete at 0.7 s per call. Data Designs "stopped at --designer-minutes 20", documented above 0, 0.84 s per call,
+  0 fell back. PASS. The token did not die (the kickoff's token-death probe had no live case; held by B3's one
+  sighting and the suites).
 - Arm 7 (`--no-cache` on the process route, sandbox): a scratch copy of the sandbox manifest, the journey domain
   re-queued with `manifest.mjs mark --domain journey --from-status documented --status stale`, then the banked command
   from the scratch folder. Exit 0; selected 4, documented 4, failed 0, no `aborted`; cliRoute `{requested: process,
