@@ -3840,6 +3840,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-616 — OPEN
+Reported: 2026-12-11 (builder)
+Severity: polish — the guard asks as designed and the desktop card shows the reason; the gap is the app's card, and the cost is an approval given from a phone without seeing the tenant
+Source: tester Noticed line hb-20261210-01 (VALIDATION, tester round @ hb-20261210-01, second sitting) item 1
+What: The guard's reason text (the mutating command, read-only by default, the tenant and its production flag) is not shown in the mobile app's approval card, and nothing the user reads about the guard says so
+Repro: Drive a desktop session from the Claude mobile app, run a mutating gs-admin command in a workspace, read the approval card on the phone: it shows the tool description and the raw command only
+Expected: The operating model's Read-only by default passage and the plugin README's guard account say that a remote approval card may not show the reason, and to read the command and the active tenant before approving; or an owner WONTFIX
+
 ## F-615 — OPEN
 Reported: 2026-12-10 (builder)
 Severity: polish — not reachable at the pinned CLI as far as measured: the server reports an expired token as a tool error and was not seen printing the re-login sentence while still answering; if it did, the run would stop and ask for a login that is not needed, and nothing wrong would be written
