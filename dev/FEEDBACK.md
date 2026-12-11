@@ -3840,6 +3840,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-617 — OPEN
+Reported: 2026-12-11 (builder)
+Severity: polish — the run is resumable and nothing wrong is written; a foreground run is killed mid-way and the session has to notice and re-invoke
+Source: tester Noticed line hb-20261210-01 (VALIDATION, tester round @ hb-20261210-01, second sitting) item 3
+What: email-report step 4c item 3 runs one describe-batch invocation for the whole program budget, which can run past the two-minute shell timeout
+Repro: Walk /gs-superadmin:email-report to step 4c item 3 on a knowledge base with a few hundred programs to gap-fill and time the one invocation. Measured: 251 s
+Expected: Item 3 sizes its invocations as setup's batch execution does (about 100 describes each, read cliRoute, smaller after a fallback), or says to run it in the background
+
 ## F-616 — OPEN
 Reported: 2026-12-11 (builder)
 Severity: polish — the guard asks as designed and the desktop card shows the reason; the gap is the app's card, and the cost is an approval given from a phone without seeing the tenant
