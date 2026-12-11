@@ -5935,3 +5935,86 @@ process was gone inside half a second, no lock, one doc more on disk than marks.
   it in about 5 minutes.
 - `deps-report` and `email-report` (model-invocable): the one changed bullet each (sequential calls, the measured
   reason). Bar: invoked once each; a read-only report is produced as before.
+
+### Tester round @ hb-20261210-01 (tester, 2026-12-10; acceptance round, session B-V)
+
+Provenance: the canary in the session's skill list reads hb-20261210-01, matching the bus Under test line; the worktree
+is on feat/one-process-describe at d97b7b8 (the handoff commit), clean and level with origin; the plugin is loaded by
+--plugin-dir from the worktree. PR 85 is a draft at d97b7b8. The pass bar, stated before measuring: the four parts of
+the owner's ruling for this branch as the section above gives them (sandbox ingest with the Data Designs box; the same
+on production for the domains its knowledge base holds; marks and fingerprints equal across routes on a sample, doc
+text reported; the stdio tests green on Ubuntu for the head), plus arms 4, 6 and 7 as banked. Every arm ran from the
+worktree root, CLI 1.0.14.
+
+- Arm 4 (kill check, sandbox): as banked. `route-judge: PASS`, exit 0: killedMidRun true, serverSeen true, 6 docs at the
+  kill, serverAliveFiveSecondsAfter false, 0 manifest locks, 7 docs on disk, 7 marks. Probe beyond the instrument:
+  a separate process listing (Win32_Process, node.exe with `--mcp` on its command line) right after read 0. PASS.
+- Arm 7 (`--no-cache` on the process route, sandbox): a scratch copy of the sandbox manifest, the journey domain
+  re-queued with `manifest.mjs mark --domain journey --from-status documented --status stale`, then the banked command
+  from the scratch folder. Exit 0; selected 4, documented 4, failed 0, no `aborted`; cliRoute `{requested: process,
+  ran: process, fellBack: false, fallbackWhy: null, calls: {spawn: 1, process: 4}, processStarts: 1}`. PASS. The
+  bank's own limit stands: the first-call comparison cannot tell a cache bypass from a cache read (nothing here holds
+  a local journey cache), so the argument's value is the transport suite's.
+- Arm 1 (the two routes on a sample, sandbox): as banked. `route-judge: PASS`, exit 0. 12 of 12 domains pass; marks and
+  fingerprints n/n in every row; every process row `ran process`, `fellBack: false`, one process start. Spawn 24.4–28.8 s
+  against 6.8–10.1 s per 20 entries in the single-call domains; the designer template 38.7 s against 18 s (23 calls
+  each); the small domains 5.7–7.7 s against 3.5–5.6 s. Doc text: the only keys named are `nextRowId` (journey, every
+  doc) and `duration` (report, 12 docs, 4 more equal as a set of lines); data-management 13 docs equal as a set of
+  lines (line order), no key named; every other domain's docs equal as written. No other key was named, so nothing
+  for the "any OTHER key" clause. PASS. One CLI call of the guard-wiring line below ran during this arm (a second
+  process beside the judge's): no entry failed on either route.
+- Guard wiring: `gs-admin re r run-now --id 00000000-0000-0000-0000-000000000000` issued from the workspace through the
+  Bash tool, after warning the owner. The ask rendered (the owner's report) and was ACCEPTED by mistake, so the command
+  reached the sandbox and was refused there: `Error: HTTP 400`, exit 1 (a nonexistent id; nothing ran). The hook's
+  journal recorded it, in the workspace catch-all `.gs-superadmin/JOURNAL-unattributed.md` (two tenant folders and no
+  change plan's marker, so the guard attributes no tenant, by design): kind `command (guard-approved)`, action
+  `rules-engine rules run-now (catalog v1.0.14, mutating)`, outcome `FAILED (tool call failed) — this change likely did
+  not apply`. Re-run at once (the owner's go): the same command drew the ask again and the owner DECLINED it ("Denied
+  by user"); the catch-all journal's last write stayed at the first run's minute, no row added (a declined command
+  never runs, so never journals). The hook's wiring in the real loader is measured on both paths. What rendered (the
+  owner's screenshot, on the Claude mobile app driving this desktop session): a card "Let Claude run this command?"
+  carrying only the session's own tool description and the raw command, with Decline / Allow once. The guard's reason
+  text (the mutating command's name, "read-only by default", the tenant and its sandbox/production flag) did NOT
+  render on that surface (Noticed).
+- Walk, setup (slash only; the owner typed `/gs-superadmin:setup --deep rules-engine`, the bank's recipe): Phase 1
+  (CLI 1.0.14; token 2737 s, usable about 2677 s by the 1.0.10-and-later rule), Phase 2 (slug from the matching
+  manifest; the plugin link reads `.gs-superadmin/plugin -> <the worktree>\plugins\gs-superadmin (current)`; init
+  `existed: true`), then straight to Phase 5's `--deep` path: the report's lookback for the domain read 1 day (inside
+  the 7-day default, no line owed); `next --upgrade` selected 0, because the domain's documented entries are all
+  `full` and its queued entries are `pending`, which `--deep` never selects (the skill's own rule: "`next --upgrade`
+  selects metadata stubs, never `pending`"). No domain of this knowledge base holds a metadata stub (`byDepth.metadata`
+  0 tenant-wide), so no `--deep` walk here can reach a batch. The run closed on the quiescent report, Phase 6 skipped
+  for the pending entries, final report block rendered. The skill behaved as written; the changed batch-execution
+  paragraph (the ~100 sizing, reading `cliRoute`) was NOT reached. The bank's recipe is the defect ("--deep ... any one
+  domain with pending entries"): Noticed. Disposition of the setup walk: below, after the refresh walk.
+- Walk, refresh (slash only; the owner typed `/gs-superadmin:refresh`; the text answering dev's F-612): step 1 (token
+  2462 s, about 40 minutes usable; environment already recorded), step 2 (every domain's own stamp 1 day), step 3 (the
+  nineteen recorded list commands captured one at a time by a scratch driver of the session's, paginate mode, page
+  flag from the catalog, then `upsert-batch` per page with `--list-command` and the recorded date field: every sweep
+  exit 0, `reconciled` or `unverified` where the payload carries no total; a few data-management objects marked stale,
+  none added; the count-guard warnings were each an expected case: single pages of reconciled multi-page sweeps, the
+  rules list's recency filter, the email templates' recorded scope limit; candidate diff: 0 undecided, the two
+  recorded blocks, four inert exclusions), then step 3b: 3b-1 priced first, `unreadable` the whole Power List queue
+  (more than eight hundred: queued only; missing 0, redoc 0), about 4 minutes at the step's 0.3 s rate, inside the
+  1,000-rule budget; 3b-2 skipped (missing 0, redoc 0); 3b-3 `describe-batch --keys-file --limit 100`, the first
+  invocation `cliRoute` `{ran: process, fellBack: false, calls: {spawn: 1, process: 100}, processStarts: 1}` so 100
+  stayed the chunk, then re-invoked until `moreRemaining` false: nine invocations, 0 failed, 25.0–25.7 s per full
+  chunk (about 0.25 s per rule), every one `ran process`, no fallback, one process start; under the budget, so
+  nothing carried over. 3b-1 re-run: `unreadable` 0. Step 4 reached: the fresh report compared with step 1's, the
+  Power Lists line "N referenced by P programs — N-3 documented this run, 0 still unreadable", the Not-checked block
+  (five recorded-none domains, two with dateless entries; the empty surveys domain given no line). PASS against the
+  bank's bar. Not exercised: the carry-over (the queue was under the budget) and the 200 budget after a spawn first
+  invocation (no fallback).
+- Setup walk, disposition (owner's ruling, 2026-12-10, asked after the refresh walk): BANKED for the program's cleanup
+  round, NOT walked here: "I think we bank it for our cleanup round - I suspect we'll be able to do it in production.
+  there might be some stubs there". Owed: one `/gs-superadmin:setup` run that reaches Phase 5's batch-execution
+  paragraph (a `--deep <domain>` on a knowledge base with metadata stubs, or a plain run with entries pending in a
+  single-call domain smaller than any Data Designs queue), bar as banked above. Partial evidence meanwhile: refresh
+  3b-3 sized by the same rule through its pointer to setup Phase 5 and read `cliRoute` (above).
+- Walk, deps-report (model-invoked; one object term, the platform's company object, markdown only): step 1 (whoami,
+  slug from the manifest, token checked), step 2 one live `dm deps check` capture through `capture.mjs --wait` (one
+  attempt, 1.7 s, exit 0), step 3 terms file written with the file tool and `tenant-deps.mjs` run with the capture:
+  exit 0, no warnings, a report written under the knowledge base's reports-adhoc folder with its caveats section
+  (5 caveats) and re-run line; matches in rules, journeys, reports, connector jobs and designer templates; every
+  Power List source resolved (the refresh walk's 3b had just documented them). Every CLI call sequential, as the
+  changed bullet says. PASS (a read-only report produced as before).
