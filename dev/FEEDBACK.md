@@ -3855,6 +3855,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-619 — OPEN
+Reported: 2026-12-12 (builder)
+Severity: polish — nothing wrong is written; the cost is a slower refresh nobody can explain, and a VALIDATION arm that cannot see the route
+Source: session B3 of the one-process-describe program, after its handoff commit (2026-12-10); logged by session G
+What: dashboard.mjs refresh keeps only the counts from its describe-batch child, so a refresh whose re-documentation fell back to one CLI start per describe reads the same as one that did not, only slower
+Repro: Run dashboard.mjs refresh on a dashboard with programs behind, once with GS_SUPERADMIN_CLI_ROUTE=spawn and once without; compare the refresh summary's re-documentation block: both show the same counts and neither names the route
+Expected: The refresh summary's re-documentation block carries cliRoute (asked, ran) and the fallback's reason when there was one, and VALIDATION arm 6 reads the route from it instead of calling it blind
+
 ## F-618 — OPEN
 Reported: 2026-12-11 (builder)
 Severity: polish — a build-lane instrument, never a gate; the route is in each describe-batch summary, so the cost is a second read
@@ -3934,7 +3942,7 @@ Fix: 2026-12-09 (builder, fix/f-611-fingerprint) — the class: any field that d
 Sibling sweep: git grep 'canonicalFingerprint(' over plugins/ and build/: 8 hits, 1 production caller (describe-batch.mjs, the documented-mark fingerprint, which also keys the designer composite's templateFingerprint), the definition, a historical CHANGELOG line and the tests. Readers of a recorded fingerprint, git grep -E 'entry\.fingerprint|kb\.templateFingerprint' over scripts/: 4 (describe-batch's if-changed gate and designer resume, doc-lib's composite reader) — all compare the same function's output, none re-derives it. Wording, git grep -i 'modified/updated|only modified' over plugins/, the READMEs, reference/, AGENTS.md and CLAUDE.md: 4 hits; MAINTAINERS' describe-batch row, the describe-batch header and skip comment, and tenant-deps' designer note now name the per-call fields; the CHANGELOG line is history. User-facing wording, git grep -i 'if-changed|fingerprint' over the skills and READMEs: 17 hits read; the refresh skill's --document paragraph gained the one-time re-document note, the rest stay true. node build/sweep-twins.mjs: no pair touches the fingerprint.
 Verified: 2026-12-09 (tester, fix/f-611-fingerprint @ hb-20261209-01) — re-verification round. Arm 1, build/fingerprint-judge.mjs --per-domain 5 --runs 3 on the sandbox: exit 0, every sampled domain n/n, n/n across 12 domains (journey-surveys has no inventory, not measured; one extra raw path, data-management objectStatsDto.lastUpdatedTime, is held by the old VOLATILE_KEY). Arm 2, on the workspace through the junction to this checkout, 10 journey-email-templates keys run twice with --if-changed: run 1 documented 10, run 2 skippedUnchanged 10 documented 0, 10 of 10 doc mtimes and fingerprints unchanged. Walk of refresh/SKILL.md (owner typed /gs-superadmin:refresh --document --budget 10): 4 stale data-management objects documented 4 skippedUnchanged 0, the new paragraph's case reached and its sentence relayed; the same 4 re-run skipped 4; step 3b not run (828 queued Power Lists, Noticed). Guard wiring: re r run-now on a zero id drew the plugin ask naming the sandbox, declined, no journal row. Detail: VALIDATION, F-611 tester round @ hb-20261209-01
 
-## F-610 — DEFERRED (past 0.62.0)
+## F-610 — OPEN
 Reported: 2026-12-07 (tester)
 Severity: normal — a command that changes Gainsight can run with no prompt, on lines that hide or split the command itself; none is likely, and all are silent on 0.61.0 too
 Source: F-609's second verdict round, arm 2's generated lines (VALIDATION, tester round @ hb-20261207-02); private until 0.62.0 is released, as F-609
@@ -3942,8 +3950,9 @@ What: the guard's plain-text net is silent when the command's words are not in a
 Repro: send the hook v=save; GS=gs-admin; x="$($GS jo p $v)" — x="$(gs-admin --fields a,b jo p $(echo save))" — x="$(gs-admin --base-url "$(cat u)" jo p >f save)" — and, not in quotes at all, PowerShell: $v='save'; gs-admin --base-url (Get-Content u) jo p $v. Each is silent; each runs, measured with a stand-in CLI
 Expected: the flag-value cause is one fault with one fix (read a flag's whole value, or ask when it cannot be read). The name-in-a-variable cause has no end of spellings: list it in the README's parsing boundary, which calls itself complete and does not name it
 Defer: 2026-12-07 (tester, on the round's kickoff rule: a mechanism born this release gets two rounds) - past 0.62.0. Why not now: not a catalog command spelled out in a row, nor a round 1 sample. Reopen: the next change to the plain-text net.
+Reopened: 2026-12-12 (builder) — Reopened for the 0.63.1 round (session G; owner ruling R12 of the one-process-describe plan, 2026-12-12: fixed before the next cut, not deferred again). Two treatments as the Expected line says: the flag-value cause is fixed in the net, the name-in-a-variable cause is held by the README's parsing boundary.
 
-## F-608 — DEFERRED (past 0.62.0)
+## F-608 — OPEN
 Reported: 2026-12-07 (builder)
 Severity: polish — no shipped skill line passes two keys; a caller who does is told it worked
 Source: tester Noticed line hb-20261206-01 item 2 (PR #81's verdict comment)
@@ -3951,3 +3960,4 @@ What: manifest.mjs mark with --key given more than once marks one entry, drops t
 Repro: in a scratch workspace with two documented entries A and B: manifest.mjs mark --manifest <m> --key A --key B --status stale; read both entries' status and the exit code
 Expected: a repeated --key is refused with a non-zero exit, or every key is marked; check the other verbs that take --key (remove) for the same fault
 Defer: 2026-12-07 (auto, release ceremony) - past 0.62.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
+Reopened: 2026-12-12 (builder) — Reopened for the 0.63.1 round (session G; its one automatic deferral is used, so the next release stops on it).
