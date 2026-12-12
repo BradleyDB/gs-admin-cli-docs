@@ -3890,7 +3890,7 @@ Repro: Walk /gs-superadmin:email-report to step 4c item 3 on a knowledge base wi
 Expected: Item 3 sizes its invocations as setup's batch execution does (about 100 describes each, read cliRoute, smaller after a fallback), or says to run it in the background
 Fix: 2026-12-12 (builder) — email-report step 4c states one chunk rule for every describe-batch line of items 3 to 6: 100 describes an invocation, or what is left of that item budget; the line is run again until the item budget is spent or the summary says there is no more; cliRoute is read in each summary and 25 replaces 100 after a fallback or on the spawn route; a cut-off invocation is run again at 25. The fences of items 3, 5 and 6 carry the chunk placeholder (the review found 5 and 6 still carrying the whole budget). Sizing canon: setup Phase 5, Batch execution; this is a paraphrase with a pointer. Pick-up: /reload-plugins.
 
-## F-616 — FIXED
+## F-616 — VERIFIED
 Reported: 2026-12-11 (builder)
 Severity: polish — the guard asks as designed and the desktop card shows the reason; the gap is the app's card, and the cost is an approval given from a phone without seeing the tenant
 Source: tester Noticed line hb-20261210-01 (VALIDATION, tester round @ hb-20261210-01, second sitting) item 1
@@ -3898,6 +3898,7 @@ What: The guard's reason text (the mutating command, read-only by default, the t
 Repro: Drive a desktop session from the Claude mobile app, run a mutating gs-admin command in a workspace, read the approval card on the phone: it shows the tool description and the raw command only
 Expected: The operating model's Read-only by default passage and the plugin README's guard account say that a remote approval card may not show the reason, and to read the command and the active tenant before approving; or an owner WONTFIX
 Fix: 2026-12-12 (builder) — One sentence in the operating model Read-only by default passage (before a write, say which command will run and which tenant is active, because an approval card shown somewhere other than the desktop session may show the command without the guard reason) and one in the plugin README guard account (read the command and check the active tenant before approving there). The card itself is the app; nothing in the plugin can put the reason on it. Pick-up: the operating model is a template: a workspace takes the new text at its next /gs-superadmin:setup or scaffold refresh.
+Verified: 2026-12-12 (tester, fix/f-610-guard-and-polish @ hb-20261212-01) — Read, not run. plugins/gs-superadmin/README.md 591-594 (How the plugin protects your tenant): An approval card shown somewhere other than the desktop session (the mobile app driving it, for one) may show the command without this reason, so read the command and check the active tenant before approving there. templates/operating-model.md 127-131 under Read-only by default: the same card sentence, without the guard reason, so before a write say which command will run and which tenant is active, and the user reads both before approving. @ hb-20261212-01
 
 ## F-615 — DEFERRED (past 0.63.0)
 Reported: 2026-12-10 (builder)
