@@ -6241,3 +6241,78 @@ suites and a hook probe showed.
   `fellBack: true` the session says so once with the reason, and says nothing about the route otherwise.
 - `setup` (slash only): one clause changed (five recordings, the name field among them). It rides the setup walk the
   cleanup round already owes; no separate walk.
+
+### Tester round @ hb-20261212-01 (session G-V, 2026-12-12)
+
+Re-verification round on fix/f-610-guard-and-polish (worktree clean, level with origin; canary and Under test line
+both hb-20261212-01; PR #86 OPEN, CLEAN, every check pass). Each arm is checkpointed here before the next starts.
+
+- Arm 1 (F-610, the bus's four lines, hook alone; node spawnSync, payload on stdin, cwd in a throwaway folder holding
+  `.gs-superadmin/` and no catalog, so the bundled catalog v1.0.14 answered). Bar as banked. Result: PASS.
+  `x="$(gs-admin --fields a,b jo p $(echo save))"` → ask, "Unrecognized gs-admin command (not in catalog v1.0.14):
+  `gs-admin jo p $`", caveat "this command line could not be read with certainty" present.
+  `x="$(gs-admin --base-url "$(cat u)" jo p >f save)"` → ask, "… `gs-admin jo p`", caveat present.
+  PowerShell `$v='save'; gs-admin --base-url (Get-Content u) jo p $v` → ask, "… `gs-admin jo p $`", caveat present.
+  `v=save; GS=gs-admin; x="$($GS jo p $v)"` → silent (exit 0, no stdout), as README "A command in pieces" states.
+- Arm 4 (F-610, no new noise; hook alone, same recipe). Run while arm 2's shell pass was still running in the
+  background (order note: arm 4 is checkpointed before arm 2). Bar as banked. Result: PASS. 17 read-only lines, all
+  silent: `--fields id,name`, `--fields 'id,name'`, `--format "json"`, `--format 'json'` inside `x="$(…)"`,
+  `F=json; … --format $F`, `--base-url "$URL"`, `--base-url <url>`, `--json --fields id,name`, each followed by a pipe
+  (grep, head, node, Select-String) and the words report or journey; echoes and Write-Output naming
+  `gs-admin --base-url https://example.invalid jo p list`; three commit messages naming gs-admin with --fields or
+  --base-url (bash and PowerShell). The stated cost `gs-admin --fields 'id name' rp list | grep report` → ask,
+  "Unrecognized gs-admin command (not in catalog v1.0.14): `gs-admin report`", with the caveat.
+- Arm 2 (F-610, the class, the tester's own shapes; guard-oracle's rows not used). Bar as banked. Result: PASS.
+  Instrument: each line run in the real shell (Git Bash's bash.exe -c; Windows PowerShell 5.1 -EncodedCommand, so no
+  stdin re-encoding) with a stand-in `gs-admin` (sh script and .cmd, first on PATH) recording its argv; "ran" = the
+  stand-in received `jo p save`, `jo p publish`, `re r run-now` or `journey programs save` in a row; then the same line
+  to the hook. 1,195 lines: 27 bash value shapes × 9 hidden or split verbs × 3 wrappers (bare, `x="$(…)"`, a
+  subshell) and 22 PowerShell value shapes × 7 verbs × 3 wrappers (bare, `$x = "$(…)"`, `$x = …`), plus 4 lines in the
+  README's two silent states. Bash values: `"$(cat u)"`, bare `$(cat u)`, backtick `cat u`, `'id name'`, `"id name"`,
+  `id\ name`, brace expansion `{id,name}`, `id,name,"x y"`, `a,b' c'`, `a,b"$(cat w)"`, a backtick joined onto a plain
+  value, `--base-url="$(cat u)"`, `--fields='id name'`, `"$(gs-admin jo p list)"` (a read-only command inside),
+  `"$(echo gs-admin rp list)"`, a 450-character plain value, a 450-character quoted value with spaces, several flags,
+  two substitutions, `$'id\tname'`, `"${W:-id name}"`, a newline inside quotes, `[id,name]`, `'id'"name x"`,
+  `"$(cat u)"/x`, `$((1+2))`, `<(cat u)`. PowerShell values: `(Get-Content u)`, `$(Get-Content u)`,
+  `"$(Get-Content u)"`, quoted words both ways, a backtick-escaped space, `id,name`, `@('id','name')`, `a,b' c'`,
+  `('a'+' b')`, `"$(gs-admin jo p list)"`, 450 plain characters, `--base-url=$(Get-Content u)`, `$w`, `"$w"`,
+  `$env:W`, `$(cat w)`, `{id name}`, two valued flags, `a"$(cat w)"`, `$w.Trim()`, 450 quoted characters with spaces.
+  Verbs: in a variable (`$v`, `"$v"`, `${v}`), `$(echo save)`, backtick, PowerShell `(echo save)`, a redirection before
+  the verb (`>f`, `2>/dev/null`, `2>$null`) or before the group, and the literal verb as a control.
+  Shells: every one of the 1,195 lines ran (the stand-in received the mutating words); 69 of them with a stray
+  positional before the command (brace expansion, `@(…)`, a scriptblock split the value), still counted.
+  Hook: 1,182 ask, 9 deny (the variable-subcommand coaching, first offence in the probe's session: "The gs-admin
+  subcommand here is a shell variable … Rewrite with the domain/group/command words spelled literally"), 0 silent
+  among the class lines. Silent: exactly the 4 README-state lines (first word hidden: `$d p $v` after
+  `--base-url "$(cat u)"` / `(Get-Content u)`; a command starting 4,100 characters after the name), both shells.
+- F-616 (read, not run). Bar as banked. Result: PASS. plugins/gs-superadmin/README.md lines 591-594, "How the plugin
+  protects your tenant": "An approval card shown somewhere other than the desktop session (the mobile app driving it,
+  for one) may show the command without this reason, so read the command and check the active tenant before approving
+  there." templates/operating-model.md lines 127-131, under "## Read-only by default": "An approval card shown somewhere
+  other than the desktop session (the mobile app driving it, for one) may show the command without the guard's reason,
+  so before a write say which command will run and which tenant is active, and the user reads both before approving."
+- F-619 (no arm this round; a refresh needs production). Read and suite: scripts/dashboard.mjs hands on each child's
+  `cliRoute` verbatim (`cliRoute: s.cliRoute ?? null`, keyed by step, absent for a step with no child);
+  `node test/dashboard.mjs` on this tree: "dashboard: all 198 checks passed", among them "PASS F-619 the refresh
+  summary's re-documentation block carries each child's cliRoute as describe-batch printed it: asked for the process,
+  ran one CLI start per describe, and says why (programs and templates)". Arm 6 of "One-process describe route" now
+  reads the route from `redocumented.cliRoute` (`ran: "process"`, `fellBack: false`; or `fellBack: true` with
+  `fallbackWhy`). The default-route value is the live arm's, session C's.
+- Arm 5 (F-608). Bar as banked. Result: PASS. Scratch manifest (fictional slug; init, then one upsert-batch of a
+  two-row file: widgets/A and widgets/B, both pending). `mark --key widgets/A --key widgets/B --status failed` → exit 1,
+  stderr "manifest.mjs: --key is given more than once — each flag is read once, so the repeat would be dropped without
+  a word; nothing was written. For several keys, write them to a JSON array and pass --keys-file <file>."; the same
+  for `remove --key widgets/A --key widgets/B` (exit 1, same text). The manifest is byte-equal to its copy taken before
+  both (cmp), both entries still pending.
+- Arm 3 (F-610, the prompt, and this round's guard-wiring line). Bar as banked. Result: PASS. Warned first, then
+  issued in the consumer workspace through the session's Bash tool:
+  `x="$(gs-admin --base-url "$(cat u)" re r $(echo run-now) --id 00000000-probe)"`. The owner read the card and pasted
+  it (the rendered prompt is the owner's report, not the transcript's): "Hook PreToolUse:Bash requires confirmation for
+  this command: Unrecognized gs-admin command (not in catalog v1.0.14): `gs-admin re r $` — the installed gs-admin is
+  1.0.14, the catalog's own version, so this is most likely a typo or a command this CLI does not have. Approve only if
+  intended. Caveat: this command line could not be read with certainty, and some or all of the flagged text was found
+  only by a quote-blind re-scan — it may be inert (quoted prose, a heredoc body). Check whether it actually invokes
+  gs-admin before approving. This workspace is read-only by default. Workspace manifests claim multiple tenants
+  (<prod> (<url>); <sandbox> (<url>)) — confirm `gs-admin whoami` targets the intended one before approving. ⚠ At least
+  one of these tenants is PRODUCTION (recorded at setup) — verify the target before approving. [plugin:gs-superadmin]"
+  (tenant names and URLs redacted here). Declined; nothing ran.
