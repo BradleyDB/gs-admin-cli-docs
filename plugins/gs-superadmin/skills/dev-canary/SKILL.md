@@ -1,6 +1,6 @@
 ---
 name: dev-canary
-description: DEV CANARY — under test feat/one-process-describe · hb-20261210-01 · 2026-12-10. Visible only when this plugin is loaded from a dev working tree; removed before merge to main. If invoked, report this token and stop.
+description: DEV CANARY — under test fix/f-610-guard-and-polish · hb-20261212-01 · 2026-12-12. Visible only when this plugin is loaded from a dev working tree; removed before merge to main. If invoked, report this token and stop.
 ---
 
 Load-provenance marker for the /dev-loop workflow. The token above is
