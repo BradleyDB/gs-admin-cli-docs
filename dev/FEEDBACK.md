@@ -3873,7 +3873,7 @@ Expected: The refresh summary's re-documentation block carries cliRoute (asked, 
 Fix: 2026-12-12 (builder) — dashboard.mjs refresh hands on each describe-batch child cliRoute, as the child printed it, in the summary re-documentation block: redocumented.cliRoute.programs and .templates (a step that ran no child has no key). The email-engagement skill says once, after the report block, when either fell back, with the reason. test/dashboard.mjs holds it on the one case a user could not tell from the counts: the suite stand-in CLI has no stdio server, so both children ask for the process, fall back and say why. VALIDATION arm 6 (One-process describe route) reads the route from the summary where it said Blind. Pick-up: /reload-plugins for the skill; scripts through the workspace link.
 Verified: 2026-12-12 (tester, fix/f-610-guard-and-polish @ hb-20261212-01) — Verified from the suite and the reworded arm, no live arm (a refresh needs production). scripts/dashboard.mjs hands each describe-batch child cliRoute on verbatim under redocumented.cliRoute.programs and .templates; node test/dashboard.mjs on this tree: all 198 checks passed, among them PASS F-619 (asked for the process, ran one CLI start per describe, and says why, programs and templates). VALIDATION One-process describe route arm 6 now reads the route from redocumented.cliRoute (ran process, fellBack false; or fellBack true with fallbackWhy). The default-route value stays session C live arm. @ hb-20261212-01
 
-## F-618 — FIXED
+## F-618 — VERIFIED
 Reported: 2026-12-11 (builder)
 Severity: polish — a build-lane instrument, never a gate; the route is in each describe-batch summary, so the cost is a second read
 Source: tester Noticed line hb-20261210-01 (VALIDATION, tester round @ hb-20261210-01, second sitting) item 4
@@ -3881,6 +3881,7 @@ What: route-judge --full prints no column for the route each row ran, so a rollb
 Repro: GS_SUPERADMIN_CLI_ROUTE=spawn node build/route-judge.mjs --manifest <a workspace manifest> --full --domains <one small domain>: the table shows pace and Fell back, not ran
 Expected: The --full table prints cliRoute.ran per row
 Fix: 2026-12-12 (builder) — route-judge --full prints a Ran column: every cliRoute.ran the domain summaries reported, in first-seen order (none for a run that made no call), and the row JSON carries it as ran. Not run live by the builder (no tenant this round): banked as arm 7 of this round in VALIDATION. Pick-up: none (a build-lane instrument).
+Verified: 2026-12-12 (tester, fix/f-610-guard-and-polish @ hb-20261212-01) — Arm 7 on the sandbox from the worktree: route-judge --full --domains scorecard with GS_SUPERADMIN_CLI_ROUTE=spawn, then without it. Both tables carry a Ran column; the first row reads spawn (0 process starts, row JSON ran spawn), the second reads process (1 process start, row JSON ran process); Fell back 0, complete, pass on both. @ hb-20261212-01
 
 ## F-617 — FIXED
 Reported: 2026-12-11 (builder)
