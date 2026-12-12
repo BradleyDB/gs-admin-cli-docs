@@ -144,7 +144,11 @@ its domain was indexed without one). Derive the field once from one list row, as
 Phase 4 does, and pass it: this upsert records it, its summary's `nameField` confirms,
 and later refreshes read it back. A field no row carries is refused with the first row's
 keys (nothing is written), so a wrong guess costs one re-run. For a domain whose rows
-carry no name at all, omit `--name-field`.
+carry no name at all, omit `--name-field`. The same refusal on a RECORDED `nameField`
+means the list's rows changed shape since it was recorded (a CLI upgrade renamed the
+key): this is the one case where the name field is derived again from a row; pass the
+new field and the upsert records it. A domain whose list was empty when it was indexed
+has no recording until a list with rows passes one.
 
 **Legacy manifests** (indexed before the date field was recorded): a `domains_indexed`
 stamp with no `dateField` key — or a bare-timestamp stamp — predates the recording.

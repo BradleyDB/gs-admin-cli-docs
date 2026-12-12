@@ -1996,7 +1996,11 @@ check("fingerprint: malformed value rejected (exit 1)", r.code === 1 && /40-char
     ["upsert-batch", ["--manifest", MR, "--partial", "--partial", "--file", rows, "--domain", "d", "--id-field", "id"], "--partial"],
   ].map(([v, args, flag]) => { const res = run(v, args); return { v, flag, ok: res.code === 1 && res.stderr.includes(`${flag} is given more than once`), res }; });
   check("F-608 the class: a repeat of any flag on any verb is refused and writes nothing", others.every((o) => o.ok) && readFileSync(MR, "utf8") === snap, others.filter((o) => !o.ok));
+  const last = run("upsert-batch", ["--manifest", MR, "--file", rows, "--domain", "d", "--id-field", "id", "--partial", "--partial"]);
+  check("F-608 a repeat standing last is refused too (the review's line: a flag that takes no value has no other refusal)", last.code === 1 && last.stderr.includes("--partial is given more than once") && readFileSync(MR, "utf8") === snap, last);
   x = run("mark", ["--manifest", MR, "--key", "d/a", "--status", "failed", "--error", "--boom"]);
+  const freeText = run("mark", ["--key", "d/b", "--status", "failed", "--error", "--status", "--manifest", MR]);
+  check("F-608 the value of --error is free text and never a repeat: a message that reads --status is recorded (describe-batch hands a CLI's message here)", freeText.code === 0 && JSON.parse(readFileSync(MR, "utf8")).inventory["d/b"].error === "--status", freeText);
   const sameValue = run("upsert-batch", ["--manifest", MR, "--file", rows, "--id-field", "id", "--name-field", "id", "--domain", "d"]);
   check("F-608 one VALUE given to two flags is no repeat (the sweep's surviving mutant: every token counted, not flags alone)", sameValue.code === 0 && sameValue.json?.nameField === "id", sameValue);
   check("F-608 a value that only looks like a flag is no repeat: the mark goes through",x.code === 0 && JSON.parse(readFileSync(MR, "utf8")).inventory["d/a"].status === "failed", x);
@@ -2021,6 +2025,12 @@ check("fingerprint: malformed value rejected (exit 1)", r.code === 1 && /40-char
   check("F-613 report hands the recording back, which is where refresh reads it", x.code === 0 && x.json?.domains_indexed?.named?.nameField === "title", x.json?.domains_indexed);
   x = run("upsert-batch", ["--manifest", MN, "--file", rows, "--domain", "named", "--id-field", "id", "--name-field", "label"]);
   check("F-613 passing the flag again on a full upsert changes the recording", x.code === 0 && stampOf("named").nameField === "label", { x, stamp: stampOf("named") });
+  const none = join(ROOT, "namefield-empty.json");
+  writeFileSync(none, "[]");
+  x = run("upsert-batch", ["--manifest", MN, "--file", none, "--domain", "empty", "--id-field", "id", "--name-field", "guess", "--allow-empty"]);
+  check("F-613 an empty list records no name field: no row carried the one passed, so nothing vouches for it (the review's line)", x.code === 0 && !("nameField" in stampOf("empty")) && x.json?.nameField === null, { x, stamp: stampOf("empty") });
+  x = run("upsert-batch", ["--manifest", MN, "--file", none, "--domain", "named", "--id-field", "id", "--name-field", "guess", "--allow-empty"]);
+  check("F-613 …and on a domain that has a recording, an empty list keeps it", x.code === 0 && stampOf("named").nameField === "label", { x, stamp: stampOf("named") });
   x = run("upsert-batch", ["--manifest", MN, "--file", rows, "--domain", "named", "--id-field", "id", "--name-field", "nope"]);
   check("F-613 a field no row carries is refused (F-421) and the recording stays", x.code === 1 && stampOf("named").nameField === "label", { x, stamp: stampOf("named") });
 }

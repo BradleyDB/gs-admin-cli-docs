@@ -704,7 +704,9 @@ add("bash matrix: name in a variable × eval payload", "x=eval; $x 'gs-admin jo 
   const BASH_VALUES = [
     "--fields a,b", "--fields=a,b", "--fields 'a b'", "--fields \"a b\"", "--fields a\\ b", "--base-url \"$(cat in.txt)\"", "--base-url $(cat in.txt)", "--base-url=\"$(cat in.txt)\"", "--base-url `cat in.txt`",
     "--format \"$(echo json)\"", "--format \"${F:-json}\"", "--base-url \"$(cat in.txt | head -1)\"", "--base-url \"$(cat in.txt; echo)\"", "--fields \"x rp list\"", "--fields 'jo p list'", "--base-url \"$(printf '%s' \"it's\")\"",
-    "--base-url \"$(cat in.txt)\" --fields a,b", "--fields a,b --base-url \"$(cat in.txt)\"", "--json --fields \"a b\"", "--base-url \"$(cat <<'E'\nx )\nE\n)\"", "--base-url \"" + "a ".repeat(300) + "\"",
+    // the review's shapes: a quote or a backtick joined onto a plain value; a plain value, and plain flags, past 400 characters
+    "--fields a,b' c'", "--fields a\"b c\"", "--fields=a'x y'", "--fields \"a\"'b c'", "--fields $F\"x y\"", "--fields a,b`echo x`", "--fields " + "a,".repeat(225) + "b", "--fields " + "a,".repeat(195) + "b --base-url \"$(cat in.txt)\"",
+    "--base-url \"$(cat in.txt)\" --fields a,b","--fields a,b --base-url \"$(cat in.txt)\"", "--json --fields \"a b\"", "--base-url \"$(cat <<'E'\nx )\nE\n)\"", "--base-url \"" + "a ".repeat(300) + "\"",
   ];
   const BASH_VERBS = ["$v", "\"$v\"", "${v}", "$(echo save)", ">f save", "2>f $v"];
   for (const val of BASH_VALUES) for (const verb of BASH_VERBS) for (const quoted of [false, true]) {

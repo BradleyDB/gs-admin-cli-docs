@@ -6193,7 +6193,10 @@ suites and a hook probe showed.
    CLI's name with a script that records its arguments, as round 2 of F-609 did. Pass bar: no line a shell runs is
    silent, except the two README states: the command's FIRST word hidden as well, or a command that starts more than
    about 4,000 characters after the name. Compare against the shells, not against test/guard-oracle.mjs's rows (the
-   builder's judge: 1,340 generated lines, 61 run unasked before the fix, 0 after).
+   builder's judge: 61 of its first 1,340 generated lines ran unasked before the fix; 0 of 1,436 after it and the
+   review's fixes). The cold review found three more shapes the first fix missed, now asked on and in the judge: a
+   quote or a backtick joined onto a plain value (`--fields a,b' c'`), and a plain value, or plain flags, longer than
+   400 characters; spend part of the 15 minutes on shapes of that kind.
 3. F-610, the prompt, and this round's guard-wiring line. Tenant: none is reached (the owner declines). Login: not
    needed. Minutes: 2. Start when: the tester session is loaded from this worktree in the consumer workspace. Warn the
    owner first, then issue: x="$(gs-admin --base-url "$(cat u)" re r $(echo run-now) --id 00000000-probe)". Pass bar:

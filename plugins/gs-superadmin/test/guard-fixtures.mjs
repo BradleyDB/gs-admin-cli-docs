@@ -438,6 +438,10 @@ check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.r
     ["x=\"$(gs-admin --fields a,b jo p $(echo save))\""], ["x=\"$(gs-admin --base-url \"$(cat u)\" jo p >f save)\""], ["$v='save'; gs-admin --base-url (Get-Content u) jo p $v", "PowerShell"],
     ["x=\"$(gs-admin --fields=a,b jo p $v)\""], ["x=\"$(gs-admin --fields a\\ b jo p $v)\""], ["x=\"$(gs-admin --fields 'jo p list' jo p $v)\""], // a read spelled out INSIDE the value hides nothing after it
     ["x=\"$(gs-admin --base-url '" + "a ".repeat(300) + "' jo p $v)\""], // a value longer than the first reading's 400 characters
+    // the review's lines: a quote or a backtick joined onto a plain value carries the word on; a plain value, or plain flags, past 400 characters
+    ["x=\"$(gs-admin --fields a,b' c' jo p $v)\""], ["x=\"$(gs-admin --fields a'b c' jo p $v)\""], ["x=\"$(gs-admin --fields $F'x y' jo p $v)\""], ["x=\"$(gs-admin --fields 'a''b c' jo p $v)\""], ["x=\"$(gs-admin --fields a,b`echo x` jo p $v)\""],
+    ["x=\"$(gs-admin --fields " + "a,".repeat(225) + "b jo p $v)\""], ["x=\"$(gs-admin --fields " + "a,".repeat(195) + "b --base-url \"$(cat u)\" jo p $v)\""],
+    ["x=\"$(gs-admin --fields x,jo p $v)\""], // the first reading, kept to the letter, asked on this one: it still does
     ["x=\"$(gs-admin --fields 'id name' rp list | grep report)\""], ["gs-admin --fields 'id name' rp list | grep report"], // the stated cost: a command word later on the line, after a value of several words
   ]) {
     x = run(line, tool);
@@ -445,7 +449,7 @@ check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.r
   }
   for (const [line, tool] of [
     ["x=\"$(gs-admin --fields id,name rp list | grep report)\""], ["x=\"$(gs-admin --format \"json\" rp list | grep report)\""], ["x=\"$(gs-admin --format $F jo p list | grep journey)\""], ["x=\"$(gs-admin --format \"${F}\" jo p list | grep journey)\""],
-    ["x=\"$(gs-admin --base-url \"$(cat u)\" jo p list --id 1)\""], ["x=\"$(gs-admin --fields 'id name' rp list)\""], ["x=\"$(gs-admin --base-url \"$(cat conf/re/url)\" jo p list)\""], // a command word inside a path begins no command ["$x = \"$(gs-admin --base-url (Get-Content u) jo p list)\"", "PowerShell"],
+    ["x=\"$(gs-admin --base-url \"$(cat u)\" jo p list --id 1)\""], ["x=\"$(gs-admin --fields 'id name' rp list)\""], ["x=\"$(gs-admin --base-url \"$(cat conf/re/url)\" jo p list)\""], // …the last: a command word inside a path begins no command ["$x = \"$(gs-admin --base-url (Get-Content u) jo p list)\"", "PowerShell"],
     ["echo \"gs-admin --base-url <url> switches tenants; see the journey module\""], ["git commit -m \"fix: gs-admin --base-url value handling in the journey reader\""],
     ["v=save; GS=gs-admin; x=\"$($GS jo p $v)\""], // the name itself in a variable: the plugin README's "A command in pieces"
   ]) {

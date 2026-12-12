@@ -42,7 +42,8 @@
 //                 with the wrong name field is repaired by one re-run with
 //                 the right one, then `stub` to re-title its stub docs.
 //                 A full upsert that passes --name-field records it in the
-//                 stamp as nameField, and one that omits the flag keeps the
+//                 stamp as nameField once some row carried it (an empty list
+//                 records nothing), and one that omits the flag keeps the
 //                 recording (F-613): a refresh reads it back from `report`
 //                 and passes it again. Recording only — an upsert without
 //                 the flag writes no names, as before. The summary's
@@ -518,18 +519,22 @@ const fail = helpers.fail;
 // first occurrence, so `mark --key A --key B` marked A, dropped B without a
 // word and exited 0, and `remove` did the same. Every flag here means one
 // thing once, so a repeat is a caller's mistake whichever flag it is; the
-// refusal comes before anything is loaded or written. Two limits, both on the
-// loud side: a repeat standing LAST is left to opt()'s own refusal (a flag as
-// the last token has lost its value, F-171), and a VALUE spelled exactly like
-// a flag already given reads as a repeat (no table here says which flags take
-// a value; the refusal names the token, and nothing is written).
+// refusal comes before anything is loaded or written. The value of a
+// free-text flag is never counted: describe-batch hands a CLI's own message to
+// `mark --error`, and a message that happened to read `--manifest` must not
+// stop the run that is recording it. One limit, on the loud side: any other
+// VALUE spelled exactly like a flag already given reads as a repeat (the
+// refusal names the token, and nothing is written). A repeat standing last
+// has also lost its value if it takes one (F-171), and the message says so.
 {
+  const FREE_TEXT_FLAGS = new Set(["--error", "--reason"]);
   const seen = new Set();
   for (const [i, t] of argv.entries()) {
-    if (i === 0 || !t.startsWith("--")) continue;
-    if (seen.has(t) && i < argv.length - 1) {
+    if (i === 0 || !t.startsWith("--") || FREE_TEXT_FLAGS.has(argv[i - 1])) continue;
+    if (seen.has(t)) {
       fail(
         `${t} is given more than once — each flag is read once, so the repeat would be dropped without a word; nothing was written.` +
+          (i === argv.length - 1 ? ` The repeat stands last with nothing after it: ${t} requires a value if it takes one.` : "") +
           (t === "--key" ? " For several keys, write them to a JSON array and pass --keys-file <file>." : "")
       );
     }
@@ -1483,9 +1488,13 @@ if (verb === "init") {
   // before the recording says nothing about the field, and null would read as
   // "this domain has no name"). Recording only: an upsert that omits the flag
   // still writes no names, as before — the caller passes what it read back.
+  // A field is recorded only when some row carried it: on an empty list the
+  // F-421 refusal above has nothing to check, and a guess recorded there would
+  // be read back and refused on every later refresh.
   const recordedNameField =
     recorded && typeof recorded === "object" && typeof recorded.nameField === "string" ? recorded.nameField : undefined;
-  if ((nameField ?? recordedNameField) !== undefined) stamp.nameField = nameField ?? recordedNameField;
+  const nameFieldToRecord = nameField !== undefined && namePresent > 0 ? nameField : recordedNameField;
+  if (nameFieldToRecord !== undefined) stamp.nameField = nameFieldToRecord;
   // Partial upserts leave the stamp untouched (F-313): a targeted subset is
   // not list-coverage evidence — `at` must keep saying when the domain was
   // last actually LISTED, and recordings only change on full re-lists (the
