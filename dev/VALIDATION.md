@@ -6330,3 +6330,16 @@ both hb-20261212-01; PR #86 OPEN, CLEAN, every check pass). Each arm is checkpoi
   0 process starts, Fell back 0, complete, pass, about 2.1 s per asset; row JSON `"ran":["spawn"]`. Second run: Ran
   `process`, 1 process start, Fell back 0, complete, pass, about 1.7 s per asset; row JSON `"ran":["process"]`. Both
   "route-judge: PASS".
+- Walk, email-report (F-617; sandbox, reads only; invoked by the tester as `/gs-superadmin:email-report audit-active
+  --budget 150`). Bar as banked. Result: PASS, with one stated departure. Steps 1-3 as written: the paginated sweep
+  reconciled (6 page files), the index read 0 gaps of every kind. Step 4a at the workspace's 14-day TTL: total 0 (every
+  program verified within 14 days), so item 3 was unreachable as banked. Owner's rule (2026-12-12): production only if a
+  good measurement cannot be had otherwise; the tester judged a shorter TTL a good measurement (the TTL picks which
+  programs 4a lists; 4c runs unchanged) and re-ran 4a with TTL 1 day: stalePrograms 1086, total 1086. 4b: --budget 150,
+  program budget 150, template budget 0. 4c item 1 empty; item 2 `mark … --keys-file … er-gap-stale.json --status stale
+  --limit 150` marked 150. Item 3, by the chunk rule, two invocations of the line as written: `--limit 100` → exit 0,
+  26 s, documented 100, failed 0, moreRemaining true, cliRoute `{"requested":"process","ran":"process","fellBack":false}`;
+  then `--limit 50` (what was left of the 150) → exit 0, 14 s, documented 50, failed 0, moreRemaining false, the same
+  cliRoute. No line carried a --limit above 100; cliRoute was read in each summary (process, no fallback, so the chunk
+  stayed 100); neither invocation came near the shell timeout. Items 4-6 had nothing to do; the walk stopped at its bar
+  (step 5's mode not run). Side effect: 150 sandbox program docs re-documented (their content refreshed, verified today).
