@@ -5,7 +5,7 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
-## Unreleased
+## 0.63.0 — 2026-12-11
 
 - **Documenting a tenant is about five times faster.** `describe-batch.mjs` now runs
   its read-only describes through one long-lived CLI process instead of starting the
