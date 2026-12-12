@@ -6316,3 +6316,17 @@ both hb-20261212-01; PR #86 OPEN, CLEAN, every check pass). Each arm is checkpoi
   (<prod> (<url>); <sandbox> (<url>)) — confirm `gs-admin whoami` targets the intended one before approving. ⚠ At least
   one of these tenants is PRODUCTION (recorded at setup) — verify the target before approving. [plugin:gs-superadmin]"
   (tenant names and URLs redacted here). Declined; nothing ran.
+- Arm 6 (F-613, sandbox; `gs-admin whoami`: the sandbox, token valid; reads only). Bar as banked. Result: PASS.
+  A scratch copy of the sandbox manifest; the `scorecard` domain (4 entries), its list captured with capture.mjs
+  (`gs-admin --json sc list`, 4 rows; every row carries `name` as a non-empty string, the field passed). Before: the
+  domain's stamp had no `nameField` key. Upsert 1, as refresh step 3 writes it (no --date-field, --name-field name,
+  --list-command): exit 0, summary `nameField: "name"`, `dateFieldSource: "recorded"`, 4 unchanged; `report`'s
+  domains_indexed.scorecard then carries `"nameField":"name"` beside idField and dateField. Upsert 2, the same line
+  without --name-field: exit 0, summary `nameField: "name"`; `report` still carries `"nameField":"name"`.
+- Arm 7 (F-618, sandbox, from C:\wt-g). Bar as banked. Result: PASS. `GS_SUPERADMIN_CLI_ROUTE=spawn node
+  build/route-judge.mjs --manifest <workspace>/sandbox/_manifest.json --full --domains scorecard`, then the same line
+  without the variable. Both tables carry the header "| Domain | Documented / entries (left failed) | Minutes |
+  Invocations | s per asset (slowest chunk) | s per call | Ran | Fell back | Ended | Verdict |". First run: Ran `spawn`,
+  0 process starts, Fell back 0, complete, pass, about 2.1 s per asset; row JSON `"ran":["spawn"]`. Second run: Ran
+  `process`, 1 process start, Fell back 0, complete, pass, about 1.7 s per asset; row JSON `"ran":["process"]`. Both
+  "route-judge: PASS".
