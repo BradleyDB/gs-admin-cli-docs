@@ -6343,3 +6343,17 @@ both hb-20261212-01; PR #86 OPEN, CLEAN, every check pass). Each arm is checkpoi
   cliRoute. No line carried a --limit above 100; cliRoute was read in each summary (process, no fallback, so the chunk
   stayed 100); neither invocation came near the shell timeout. Items 4-6 had nothing to do; the walk stopped at its bar
   (step 5's mode not run). Side effect: 150 sandbox program docs re-documented (their content refreshed, verified today).
+- Walk, refresh (F-613's skill text; the owner typed `/gs-superadmin:refresh` on the sandbox after a fresh login; reads
+  only, detect-only, no --document). Bar as banked. Result: PASS. Step 1 report: environment recorded; no stamp of the
+  19 domains carried a `nameField` key (the sandbox had not been refreshed since 0.63.1), so every domain took the
+  no-key path; lookback 2 days each. Step 3: 19 sweeps exit 0 (13 reconciled, 6 unverified: no payload total);
+  `idField` and the date recording read back from the report, never from a row; each missing name field derived once
+  from the captured rows and checked against the names the manifest already stored (every match total but
+  data-management's `label`, 589 of 593). 34 upserts (one per page file, no --date-field, --name-field, --list-command):
+  all exit 0, dateFieldSource `recorded` or `recorded-none`, each summary's `nameField` the field passed. The fresh
+  report after step 3: 17 of 19 stamps carry `nameField`; the two without are the two empty lists, rules-engine
+  (recency-filtered `--filter-modified-date last_2_days`, 0 rows; `--name-field ruleName` passed, summary `nameField:
+  null`) and journey-surveys (empty; flag omitted): "an empty list records nothing", as F-613's Fix note and step 3
+  say. Changed 4 (data-management), new 0, unchanged 5,639; 3b: unreadable 0, nothing to describe; the Not-checked
+  block read from the fresh report (7 lines). Noticed: the rules-engine stamp stays without `nameField` on any refresh
+  whose 2-day window holds no edited rule (see the round's Noticed line).
