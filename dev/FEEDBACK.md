@@ -3855,37 +3855,49 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-619 — OPEN
+## F-620 — OPEN
+Reported: 2026-12-12 (builder)
+Severity: polish — no shipped skill line repeats a flag; a caller who does is told it worked, as F-608 was for manifest.mjs
+Source: F-608 fix, session G (2026-12-12): the class remainder outside manifest.mjs
+What: The shared option reader takes a flag first occurrence and drops a repeat in silence, in every plugin script that reads its flags through makeCliHelpers
+Repro: Read doc-lib.mjs makeCliHelpers opt: argv.indexOf(name). Then run any script that uses it with one valued flag given twice, for example describe-batch.mjs with --limit 1 --limit 5 and --limit 0 semantics in mind: the first value is used and nothing says so
+Expected: One home for the rule: the refusal moves into makeCliHelpers (with the free-text exemption manifest.mjs has), manifest.mjs drops its own copy, and every script inherits it; or an owner WONTFIX. Not built in session G because doc-lib.mjs was session E file that round
+
+## F-619 — FIXED
 Reported: 2026-12-12 (builder)
 Severity: polish — nothing wrong is written; the cost is a slower refresh nobody can explain, and a VALIDATION arm that cannot see the route
 Source: session B3 of the one-process-describe program, after its handoff commit (2026-12-10); logged by session G
 What: dashboard.mjs refresh keeps only the counts from its describe-batch child, so a refresh whose re-documentation fell back to one CLI start per describe reads the same as one that did not, only slower
 Repro: Run dashboard.mjs refresh on a dashboard with programs behind, once with GS_SUPERADMIN_CLI_ROUTE=spawn and once without; compare the refresh summary's re-documentation block: both show the same counts and neither names the route
 Expected: The refresh summary's re-documentation block carries cliRoute (asked, ran) and the fallback's reason when there was one, and VALIDATION arm 6 reads the route from it instead of calling it blind
+Fix: 2026-12-12 (builder) — dashboard.mjs refresh hands on each describe-batch child cliRoute, as the child printed it, in the summary re-documentation block: redocumented.cliRoute.programs and .templates (a step that ran no child has no key). The email-engagement skill says once, after the report block, when either fell back, with the reason. test/dashboard.mjs holds it on the one case a user could not tell from the counts: the suite stand-in CLI has no stdio server, so both children ask for the process, fall back and say why. VALIDATION arm 6 (One-process describe route) reads the route from the summary where it said Blind. Pick-up: /reload-plugins for the skill; scripts through the workspace link.
 
-## F-618 — OPEN
+## F-618 — FIXED
 Reported: 2026-12-11 (builder)
 Severity: polish — a build-lane instrument, never a gate; the route is in each describe-batch summary, so the cost is a second read
 Source: tester Noticed line hb-20261210-01 (VALIDATION, tester round @ hb-20261210-01, second sitting) item 4
 What: route-judge --full prints no column for the route each row ran, so a rollback or fallback run reads the same as a process run in its table
 Repro: GS_SUPERADMIN_CLI_ROUTE=spawn node build/route-judge.mjs --manifest <a workspace manifest> --full --domains <one small domain>: the table shows pace and Fell back, not ran
 Expected: The --full table prints cliRoute.ran per row
+Fix: 2026-12-12 (builder) — route-judge --full prints a Ran column: every cliRoute.ran the domain summaries reported, in first-seen order (none for a run that made no call), and the row JSON carries it as ran. Not run live by the builder (no tenant this round): banked as arm 7 of this round in VALIDATION. Pick-up: none (a build-lane instrument).
 
-## F-617 — OPEN
+## F-617 — FIXED
 Reported: 2026-12-11 (builder)
 Severity: polish — the run is resumable and nothing wrong is written; a foreground run is killed mid-way and the session has to notice and re-invoke
 Source: tester Noticed line hb-20261210-01 (VALIDATION, tester round @ hb-20261210-01, second sitting) item 3
 What: email-report step 4c item 3 runs one describe-batch invocation for the whole program budget, which can run past the two-minute shell timeout
 Repro: Walk /gs-superadmin:email-report to step 4c item 3 on a knowledge base with a few hundred programs to gap-fill and time the one invocation. Measured: 251 s
 Expected: Item 3 sizes its invocations as setup's batch execution does (about 100 describes each, read cliRoute, smaller after a fallback), or says to run it in the background
+Fix: 2026-12-12 (builder) — email-report step 4c states one chunk rule for every describe-batch line of items 3 to 6: 100 describes an invocation, or what is left of that item budget; the line is run again until the item budget is spent or the summary says there is no more; cliRoute is read in each summary and 25 replaces 100 after a fallback or on the spawn route; a cut-off invocation is run again at 25. The fences of items 3, 5 and 6 carry the chunk placeholder (the review found 5 and 6 still carrying the whole budget). Sizing canon: setup Phase 5, Batch execution; this is a paraphrase with a pointer. Pick-up: /reload-plugins.
 
-## F-616 — OPEN
+## F-616 — FIXED
 Reported: 2026-12-11 (builder)
 Severity: polish — the guard asks as designed and the desktop card shows the reason; the gap is the app's card, and the cost is an approval given from a phone without seeing the tenant
 Source: tester Noticed line hb-20261210-01 (VALIDATION, tester round @ hb-20261210-01, second sitting) item 1
 What: The guard's reason text (the mutating command, read-only by default, the tenant and its production flag) is not shown in the mobile app's approval card, and nothing the user reads about the guard says so
 Repro: Drive a desktop session from the Claude mobile app, run a mutating gs-admin command in a workspace, read the approval card on the phone: it shows the tool description and the raw command only
 Expected: The operating model's Read-only by default passage and the plugin README's guard account say that a remote approval card may not show the reason, and to read the command and the active tenant before approving; or an owner WONTFIX
+Fix: 2026-12-12 (builder) — One sentence in the operating model Read-only by default passage (before a write, say which command will run and which tenant is active, because an approval card shown somewhere other than the desktop session may show the command without the guard reason) and one in the plugin README guard account (read the command and check the active tenant before approving there). The card itself is the app; nothing in the plugin can put the reason on it. Pick-up: the operating model is a template: a workspace takes the new text at its next /gs-superadmin:setup or scaffold refresh.
 
 ## F-615 — DEFERRED (past 0.63.0)
 Reported: 2026-12-10 (builder)
@@ -3905,13 +3917,14 @@ Repro: Describe 100 rules of a sandbox twice an hour apart through describe-batc
 Expected: An owner ruling first: either run clocks are content (the doc shows them, so a rewrite is right, and this is WONTFIX), or they join the fields the fingerprint leaves out, at their exact paths. The second changes a frozen fingerprint definition and re-documents every rule once, so it ships with a CHANGELOG line. Until ruled, nothing is wrong in what is written.
 Defer: 2026-12-11 (builder) - past 0.63.0. Why not now: Owner ruling 2026-12-11 (Bradley), two requirements. (1) A rule whose only difference is its run dates is NOT changed: it is not reported as changed and does not count toward the changed list. (2) A run date is never presented as more current than it is: the dates stay in the doc because they are pertinent, a refresh still brings them up to date, and between refreshes they read as a snapshot with the date they were read, so a session asked when a rule last ran quotes that date or reads it live. Why not now: this touches the fingerprint, the change report, the doc layout and the operating model's wording, more than two excluded paths, and the branch has just passed its verdict; it gets its own build and tester round. Reopen: the round that builds the fix: after the cleanup round's production refresh has measured how many rules a refresh rewrites only because they ran.
 
-## F-613 — OPEN
+## F-613 — FIXED
 Reported: 2026-12-09 (tester)
 Severity: polish — each session re-derives up to 19 name fields; a wrong one is refused (F-421) or backfills a wrong label; what ships is correct when the session guesses right
 Source: tester Noticed line hb-20261209-01 item 2 (VALIDATION, F-611 tester round)
 What: refresh step 3's upserts take --name-field, but domains_indexed records no name field and the step does not say where to read it, so each refresh session re-derives every domain's name field
 Repro: node -e over <slug>/_manifest.json: no domains_indexed entry carries a nameField key; refresh/SKILL.md step 3 reads idField and dateField back but names no source for --name-field
 Expected: upsert-batch records nameField beside idField and dateField and step 3 reads it back, or step 3 names where to read it
+Fix: 2026-12-12 (builder) — A full upsert-batch that passes --name-field records it in the domain stamp as nameField, beside idField and dateField, once some row carried the field (an empty list records nothing: nothing vouches for a guess there, the code review finding); a full upsert that omits the flag keeps the recording; a partial upsert never changes it; the summary carries nameField. Recording only: an upsert without the flag still writes no names. refresh step 3 reads nameField back from report and passes it; a stamp with no key (written before this, or from an empty list) derives the field once from a row; a refusal of a RECORDED field means the list rows changed shape, the one case where it is derived again. setup Phase 4 says five recordings. T-2 typedef and contract-conformance carry the key (absent, never null). Pick-up: /reload-plugins.
 
 ## F-612 — FIXED
 Reported: 2026-12-09 (tester)
@@ -3942,7 +3955,7 @@ Fix: 2026-12-09 (builder, fix/f-611-fingerprint) — the class: any field that d
 Sibling sweep: git grep 'canonicalFingerprint(' over plugins/ and build/: 8 hits, 1 production caller (describe-batch.mjs, the documented-mark fingerprint, which also keys the designer composite's templateFingerprint), the definition, a historical CHANGELOG line and the tests. Readers of a recorded fingerprint, git grep -E 'entry\.fingerprint|kb\.templateFingerprint' over scripts/: 4 (describe-batch's if-changed gate and designer resume, doc-lib's composite reader) — all compare the same function's output, none re-derives it. Wording, git grep -i 'modified/updated|only modified' over plugins/, the READMEs, reference/, AGENTS.md and CLAUDE.md: 4 hits; MAINTAINERS' describe-batch row, the describe-batch header and skip comment, and tenant-deps' designer note now name the per-call fields; the CHANGELOG line is history. User-facing wording, git grep -i 'if-changed|fingerprint' over the skills and READMEs: 17 hits read; the refresh skill's --document paragraph gained the one-time re-document note, the rest stay true. node build/sweep-twins.mjs: no pair touches the fingerprint.
 Verified: 2026-12-09 (tester, fix/f-611-fingerprint @ hb-20261209-01) — re-verification round. Arm 1, build/fingerprint-judge.mjs --per-domain 5 --runs 3 on the sandbox: exit 0, every sampled domain n/n, n/n across 12 domains (journey-surveys has no inventory, not measured; one extra raw path, data-management objectStatsDto.lastUpdatedTime, is held by the old VOLATILE_KEY). Arm 2, on the workspace through the junction to this checkout, 10 journey-email-templates keys run twice with --if-changed: run 1 documented 10, run 2 skippedUnchanged 10 documented 0, 10 of 10 doc mtimes and fingerprints unchanged. Walk of refresh/SKILL.md (owner typed /gs-superadmin:refresh --document --budget 10): 4 stale data-management objects documented 4 skippedUnchanged 0, the new paragraph's case reached and its sentence relayed; the same 4 re-run skipped 4; step 3b not run (828 queued Power Lists, Noticed). Guard wiring: re r run-now on a zero id drew the plugin ask naming the sandbox, declined, no journal row. Detail: VALIDATION, F-611 tester round @ hb-20261209-01
 
-## F-610 — OPEN
+## F-610 — FIXED
 Reported: 2026-12-07 (tester)
 Severity: normal — a command that changes Gainsight can run with no prompt, on lines that hide or split the command itself; none is likely, and all are silent on 0.61.0 too
 Source: F-609's second verdict round, arm 2's generated lines (VALIDATION, tester round @ hb-20261207-02); private until 0.62.0 is released, as F-609
@@ -3951,8 +3964,19 @@ Repro: send the hook v=save; GS=gs-admin; x="$($GS jo p $v)" — x="$(gs-admin -
 Expected: the flag-value cause is one fault with one fix (read a flag's whole value, or ask when it cannot be read). The name-in-a-variable cause has no end of spellings: list it in the README's parsing boundary, which calls itself complete and does not name it
 Defer: 2026-12-07 (tester, on the round's kickoff rule: a mechanism born this release gets two rounds) - past 0.62.0. Why not now: not a catalog command spelled out in a row, nor a round 1 sample. Reopen: the next change to the plain-text net.
 Reopened: 2026-12-12 (builder) — Reopened for the 0.63.1 round (session G; owner ruling R12 of the one-process-describe plan, 2026-12-12: fixed before the next cut, not deferred again). Two treatments as the Expected line says: the flag-value cause is fixed in the net, the name-in-a-variable cause is held by the README's parsing boundary.
+Fix: 2026-12-12 (builder) — The class: the plain-text net tried to step over a global flag value and took part of a value of more than one word for the command, so what followed was never read as a command. Fix (owner ruling 2026-12-12, session G kickoff: no parser for the value; Bradley chose it over reading the whole value, which adds a second way to disagree with the shell): the net no longer looks for where such a value ends. Two readings run and either may ask. The first is the reading as it stood, kept to the letter (tenet 3: only adds). The second steps over a PLAIN value whole (one run of plain characters, a simple variable or a placeholder, bare or in one pair of quotes, followed by whitespace, an operator or the end; nothing can stand inside it and nothing is joined onto it) and reads the command after it over 4,000 characters; past a value that is NOT plain it reads every word that begins a command as a command standing there, and one that is no read-only command spelled out asks. Cost, stated in the README and held by fixtures: a prompt on a read-only line with a value of several words and a bare command word later on the line. The other cause in the report (the name itself in a variable, with the verb) has no end of spellings: it stays in the README parsing boundary under A command in pieces, reworded, and guard-oracle now holds that line as a documented residual so the README cannot claim a gap that closed. Sibling case the tester did not list, run against the fix: a read-only command spelled out INSIDE the value before a mutating one after it (asks), and a value longer than the first reading window (asks). Code review (requested medium, ran high; four cold finders on opus, Read and Grep only; 8 findings, all fixed): three were holes in the first version of this fix, found by reading and now in the judge: a quote or a backtick joined onto a plain value, a plain value or plain flags past 400 characters, and the first reading having been replaced where it was meant to be kept. Pick-up: restart the session (hooks).
+Judge: test/guard-oracle.mjs, the shell-as-oracle differential, which the fixers list does not feed: it generates the flag-value block (every way that block knows to spell a value of more than one word, times six hidden or split verbs, bare and inside quotes, in bash and in PowerShell), runs each line through the real shell with a stand-in CLI that records its arguments, and fails on any line the shell runs and the guard passes in silence. Before the fix 61 of its 1,340 lines ran unasked; after the fix and the review, 0 of 1,436. The tester arm 2 (VALIDATION, F-610 and the polish batch) is the second judge, by another hand.
+Judge's limit (builder, same day): the shells decide what runs, but the value SHAPES the block generates are the builder's own list, and the cold review found three it lacked (now added). So the block proves no listed shape runs unasked, not that the list is whole; arm 2 is where another hand writes the shapes.
+Mutation proof of the shipped shape (sweep source: the decision points of the net's two readings, read from the code; predictions written to a file before each run, node build/mutate.mjs over test/guard-fixtures.mjs; this is the second sweep, on the code as the review left it, and the first sweep of 9 mutants on the pre-review code also matched its predictions 9 of 9):
+    H1 the past-the-flag candidate pass removed: KILLED pred:KILL · H2 the first (legacy) reading removed: KILLED pred:KILL · H3 no value ever plain: KILLED pred:KILL
+    H4 a quote or backtick accepted after a plain value: KILLED pred:KILL · H5 the second reading's own words not judged: KILLED pred:KILL · H6 the 4,000-character text cut to 400: KILLED pred:KILL
+    H7 the first candidate decides, read or not: KILLED pred:KILL · H8 a candidate anywhere in a word, not at its start: KILLED pred:KILL · H9 the legacy reading skips no value: KILLED pred:KILL
+    H10 the domain shortcut before notARead removed: SURVIVED pred:SURVIVE (equivalent: notARead tests the first word again)
+    H11 a glued value that is not plain also skips the next token: SURVIVED pred:SURVIVE (no fixture holds it: the candidate pass asks either way)
+    H12 the LAST value that is not plain arms the pass, not the first: SURVIVED pred:SURVIVE (no fixture carries two such values with a command between them)
+  Not swept: test/guard-oracle.mjs as a suite (five minutes a run); its proof that it can fail is the 61 red rows on the unfixed hook.
 
-## F-608 — OPEN
+## F-608 — FIXED
 Reported: 2026-12-07 (builder)
 Severity: polish — no shipped skill line passes two keys; a caller who does is told it worked
 Source: tester Noticed line hb-20261206-01 item 2 (PR #81's verdict comment)
@@ -3961,3 +3985,4 @@ Repro: in a scratch workspace with two documented entries A and B: manifest.mjs 
 Expected: a repeated --key is refused with a non-zero exit, or every key is marked; check the other verbs that take --key (remove) for the same fault
 Defer: 2026-12-07 (auto, release ceremony) - past 0.62.0. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Reopened: 2026-12-12 (builder) — Reopened for the 0.63.1 round (session G; its one automatic deferral is used, so the next release stops on it).
+Fix: 2026-12-12 (builder) — manifest.mjs refuses any flag given twice, on every verb, before anything is loaded or written (exit 1, the flag named; for --key the message points at --keys-file). The class is wider than mark and remove: the shared option reader takes a flag first occurrence, so every flag on every verb dropped a repeat in silence; the refusal is one check at the top of the script. The value of a free-text flag (--error, --reason) is never counted, since describe-batch hands a CLI message there. Choice recorded as delegated (kickoff: refuse or mark every key): refuse, because every flag here means one thing once and --keys-file already is the way to pass several keys. Limit, stated in the code: any other VALUE spelled exactly like a flag already given reads as a repeat. Mutation sweep of test/manifest-ops.mjs, predictions written first: 11 mutant runs over four prediction files (six on the first code, the one that survived run twice more, three on the review fixes); one MISMATCH on the first run (a mutant that counts every token survived: no arm passed one value to two flags), then a second on the arm added for it (the repeated value stood last, where the check then did not look); the arm was reordered and the mutant died. Not fixed here, logged as F-620: the same reader serves the other scripts, and its home (doc-lib.mjs) is session E file this round. Pick-up: none (scripts run through the workspace link).
