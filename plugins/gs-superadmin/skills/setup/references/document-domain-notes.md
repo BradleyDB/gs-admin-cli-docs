@@ -69,9 +69,9 @@ the domain recorded from `jo email templates` (the naming rule's
 passing `--doc-mode template`) and writes one compact doc per template (metadata +
 the plain-text body, ~30× smaller; HTML dropped) instead of a raw-JSON doc — the
 selection, sequential-describe, mark, and retry loop is unchanged, so run this
-domain through `describe-batch.mjs` like any other. Template describes are fast and
-the docs are small: size `--limit` at **~50** per invocation for this domain
-(observed safe on CLI 1.0.4), not the generic ~10–15 raw-JSON guidance. For
+domain through `describe-batch.mjs` like any other, at the generic chunk size (setup
+Phase 5's batch-execution paragraph: ~100 per invocation; measured on one sandbox at
+CLI 1.0.14, 2026-12-10: 0.28 s per template over more than a thousand templates). For
 one-off payloads captured outside the batch (e.g. recovering list-invisible
 templates from UI-exported ids), the standalone path remains: save the describe
 output to a file, run
@@ -118,9 +118,11 @@ such a conversion run: the content fingerprint sees unchanged tenant content and
 would skip the re-render, leaving the old-format doc in place. Applies to
 `--deep` runs too.
 
-Chunk sizing for this domain: the generic **~10–15** per invocation applies —
-the written doc is compact, but each describe still FETCHES ~287 KB, so
-template-scale chunks (~50) blow the shell timeout.
+Chunk sizing for this domain: the generic size applies (setup Phase 5's
+batch-execution paragraph). Each describe still FETCHES ~287 KB, and through the
+batch script's long-lived process that took 0.25–0.32 s per program (measured on one
+sandbox at CLI 1.0.14, 2026-12-10, over about a thousand programs in chunks of 50 and
+of 100).
 
 **Power List rules ride this domain (F-487).** A program's `QUERY_BUILDER`
 source carries a `ruleId`: the hidden rule (ruleType
@@ -154,11 +156,18 @@ later every `--task-id` and `--field` call makes one more request (the task is f
 on its own), and the calls run slower: measured on one sandbox, a task call took
 1.4–3.4 s on 1.0.14 against 1.3–1.8 s on 1.0.12 the same day, and whole templates on
 1.0.14 ran at about 2.5 s per call (18 calls in 46 s; 59 calls in 138 s) — so price the
-same template at ≈ 30 s there.
+same template at ≈ 30 s there. All of those figures are for one CLI start per call,
+which is what a run that fell back does (`cliRoute.fellBack: true` in the summary).
+Through the batch script's long-lived process, the default, the same three templates of
+that sandbox took 0.8 s per call on 1.0.14 (2026-12-10: 59 calls in 47 s), so the
+12-call template is ≈ 10 s. A drilldown costs the server most of a second on either
+route, so designer domains gain less than the single-call ones.
 
 **Budget and resume — the setup loop one level down.** The cost is bounded per
-INVOCATION, not per template: `--spawn-budget N` (default 30 calls ≈ 75 s) counts
-every call the run makes, and the composite doc is rewritten after each one. When
+INVOCATION, not per template: `--spawn-budget N` (default 30 calls: about 27 s at
+the measured pace, 46 s in the slowest of 57 measured invocations, and about 75 s after
+a fallback to one CLI start per call) counts
+every call the run makes on either route (the flag keeps its older name), and the composite doc is rewritten after each one. When
 the budget runs out mid-template the doc on disk says INCOMPLETE, the entry keeps
 its status (except an entry the run re-described at status documented, which is
 marked stale so the ordinary loop resumes it), and the summary reports `budgetExhausted: true` with `moreRemaining:
@@ -217,9 +226,13 @@ below), resume, permanent-gap and `--if-changed` rules, the same composite doc �
   that sandbox 13 of 20 designs were not eligible. A check that fails is retried on the
   next run and keeps the entry failed meanwhile, like a failed task.
 
-A design costs 2 + tasks + show-fields calls. Measured: 2.4–2.9 s per call overall (80
-calls in 194 s; 40 calls in 114 s), the dependency check itself 3–5 s when not eligible
-and 9–13 s when it runs. The stored answer is not refreshed by `--if-changed` while the
+A design costs 2 + tasks + show-fields calls. Measured with one CLI start per call
+(2026-11-28): 2.4–2.9 s per call overall (80 calls in 194 s; 40 calls in 114 s), the
+dependency check itself 3–5 s when not eligible and 9–13 s when it runs. Through the
+long-lived process (2026-12-10, the same sandbox): 0.9 s per call overall, and a design
+there averaged about 54 calls, so close to a minute each (measured over some thirty
+designs). A domain of a hundred designs is therefore more than one token's hour on its
+own: run it after the other domains, expect to log in again, and let the loop resume. The stored answer is not refreshed by `--if-changed` while the
 design itself is unchanged — a report built on a design last week is not in its doc
 until the design is re-documented. A run that re-enters a design whose doc is already
 complete asks the check again and reuses the drilldowns (one design describe and one
@@ -243,7 +256,7 @@ entries are `documented` summary docs, the ordinary loop never selects a documen
 entry, and nothing upgrades them until they are re-queued. A re-ask pass is all
 describe-and-check pairs, and a check that runs takes 9–13 s: pass `--spawn-budget 10`
 on such a pass so one invocation stays inside the shell's two-minute limit (the default
-of 30 is priced for drilldowns at about 2.5 s a call). deps-report prints the date beside every answer. **The first time a run
+of 30 is priced for drilldowns, which take about a second each). deps-report prints the date beside every answer. **The first time a run
 documents Data Designs, tell the user**: "Design docs store the design describe, its
 task and field drilldowns, and Gainsight's dependency check for the design as of the
 run; the check does not run for a design that is not materialized, and for those the

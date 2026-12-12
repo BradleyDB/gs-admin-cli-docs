@@ -97,4 +97,5 @@ never a `for`/`foreach` loop (a chain shows every literal command for approval; 
 construct hides them and always prompts) — decide skips at
 composition time by checking which output files exist, never with shell-level `test -f`
 guards inside the chain (they break the allow-rule prefix match and force prompts), and
-keep the describes sequential.
+keep the describes sequential (`gs-admin` processes started at the same time lose the
+stored token on CLI 1.0.14: some fail with "No stored token found" while it is valid).

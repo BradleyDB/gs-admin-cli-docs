@@ -250,7 +250,9 @@ provenance, not links — the reasoning you need is in the comment beside them:
   `GP-Bn` (the going-public plan); `DS-nn`, `A-n`, `X-n`, `R-n`, `G-n`, `D-n`, `C-n`,
   `S-n`, `En`, and the `Wn` / `Bn` / `P1` / `C1` wave-and-session labels (the GP-B5
   architecture program); `ER-nn` (the email-report program); `ENG-n`, `SPK-n`, `HLT-n`, `DSH-n`, `TPL-n`,
-  `PUB-n`, `ACC-n`, `NAT-n` and the rulings `Rnn` (the JO-dashboards program); `PV`, `CP-n`, `SA-n` (earlier
+  `PUB-n`, `ACC-n`, `NAT-n` and the rulings `Rnn` (the JO-dashboards program); `C-1` … `C-4` where a
+  comment says "of the one-process-describe program" (its four frozen contracts: the CLI transport's
+  result, the batch summary, the route switch, the fingerprint definition); `PV`, `CP-n`, `SA-n` (earlier
   programs); and `Mn` mutant labels inside test suites. Every decision they produced is
   recorded where it is enforced — `AGENTS.md`'s design tenets, architecture principles
   (`A-1..A-11`) and considered-and-rejected table, or the check or fixture that carries it.

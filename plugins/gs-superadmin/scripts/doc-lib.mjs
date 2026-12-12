@@ -224,7 +224,7 @@ import {
   accessSync,
   constants as fsConstants,
 } from "node:fs";
-import { execSync } from "node:child_process";
+import { execSync, spawn, spawnSync } from "node:child_process";
 import { join, resolve, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -2333,7 +2333,20 @@ export function assertPlainGsAdminCommand({ tokens, fail, printable, commandNoun
 }
 
 const GATE_WRITE_METHODS = new Set(["PUT", "DELETE", "PATCH"]);
-export function assertReadOnlyCommand({ matched, rest, hooksDir, fail, printable, isRead, shapeNoun, runsNoun }) {
+// The catalog entries this gate has ADMITTED in this process (AGENTS.md tenet
+// 8). The CLI transport below runs a command on either route only when its
+// catalog entry is in this set, so "passed the read-only gate" is a fact the
+// transport reads, never a promise its caller makes. Keyed by the entry
+// OBJECT: the caller gates and the transport resolves over the same loaded
+// catalog, so no path string can be forged into it. An entry is added only
+// when the gate ran to its end with no refusal — a `fail` that returns
+// (a collecting caller) admits nothing.
+/** @type {WeakSet<object>} */
+const GATE_ADMITTED = new WeakSet();
+export function assertReadOnlyCommand({ matched, rest, hooksDir, fail: failRaw, printable, isRead, shapeNoun, runsNoun }) {
+  let refused = false;
+  /** @type {(msg: string) => *} */
+  const fail = (msg) => { refused = true; return failRaw(msg); };
   const name = () => printable(matched?.path ?? rest.join(" "), 60);
   if (!matched) {
     fail(
@@ -2394,6 +2407,7 @@ export function assertReadOnlyCommand({ matched, rest, hooksDir, fail, printable
         `despite its non-mutating catalog flag. Refusing; run it directly, where the guard can arbitrate.`
     );
   }
+  if (!refused && matched && typeof matched === "object") GATE_ADMITTED.add(matched);
 }
 
 // Resolve how to run the CLI — returns an argv prefix array (no shell — the
@@ -2452,6 +2466,443 @@ export function resolveCliArgv({ binOpt, fail }) {
   // to the checker, so `fail(...)` alone is not seen as never-returning
   // (DS-46 strict list); fail exits before any value could be returned.
   return fail("could not resolve the gs-admin JS entry via `npm root -g` — pass --bin <path-to-gs-admin.js>");
+}
+
+// ── The CLI transport: one home for "run this read-only command" ─────────────
+// Two routes behind one interface (the seam engagement.mjs's EngagementTransport
+// showed: WHICH calls to make stays with the caller, HOW a call runs lives
+// here):
+//   spawn    one CLI process per call — the spawnSync every spawn-capable
+//            script has always made, unchanged;
+//   process  ONE long-lived `gs-admin --mcp` child per run, started on first
+//            use and spoken to over stdio (newline-delimited JSON-RPC). The
+//            argv is turned into a tool call from the catalog: the command's
+//            `mcpTool`, each flag's `name` and `type`. No CLI start per call.
+//
+// What holds on BOTH routes:
+//   - Reads only (AGENTS.md tenet 8). A command runs only when its catalog
+//     entry passed assertReadOnlyCommand in this process (GATE_ADMITTED
+//     above). Anything else is refused here — never spawned, never sent. The
+//     guard sees shell commands only, so on the process route this check is
+//     the whole control.
+//   - No shell, ever; values travel as argv or as JSON arguments (tenet 4).
+//   - One call at a time. Parallel CLI processes lose the stored token
+//     (measured 2026-12-09), so the first call's spawn finishes BEFORE the
+//     long-lived process is started, never beside it.
+//
+// The route is decided per COMMAND, from the catalog (tenet 6 — no command
+// list): the process route needs a tool for the command, every flag present
+// mapped to a named argument of a type that travels unchanged (string,
+// integer, a bare boolean), `--json`, and no other global flag (`--base-url`,
+// `--fields`, `--format` have no per-call equivalent). Otherwise that command
+// spawns. Array- and object-typed flags spawn too: the CLI splits and parses
+// them in its own flag layer (oclif-flags.js), and a second copy of those
+// rules here would be a guess.
+//
+// The route is decided per RUN by the first call that can use the process
+// route: it is made as an ordinary spawn (which also keeps the CLI's
+// outdated-version block in force — in --mcp mode that check only warns),
+// then made again through the process, and the two answers are compared after
+// dropping per-call fields (canonicalFingerprint, the same definition
+// --if-changed uses). Equal: the process serves the rest of the run. Unequal,
+// or the process will not start or fails that call: the whole run spawns and
+// report() says why. The caller always receives the SPAWN's answer for that
+// call. A first call whose spawn fails decides nothing; the next call tries
+// again. After the decision the route never changes: a timeout kills the
+// process and the next call starts a fresh one; a process that exits fails
+// the call in flight the same way. Both come back as ordinary failed results.
+//
+// The child is ended on every exit path: close() ends its stdin (the CLI's
+// server exits on that) and kills it after a grace period; the child and its
+// pipes are unref'd, so a caller that forgets close() still exits, and a
+// process "exit" hook kills whatever is left.
+//
+// The switch (frozen contract C-3 of the one-process-describe program): the
+// environment variable below, `process` (default) or `spawn`. A user rolls
+// back without a plugin release and without editing a skill: set it in the
+// shell, or in the workspace's `.claude/settings.json` `env` block.
+export const CLI_ROUTE_ENV = "GS_SUPERADMIN_CLI_ROUTE";
+/** @typedef {"process"|"spawn"} CliRoute */
+/** @type {ReadonlyArray<CliRoute>} */
+export const CLI_ROUTES = Object.freeze(["process", "spawn"]);
+// The protocol version sent in `initialize`: the one the CLI's SDK was read
+// and seen to accept at 1.0.14. A CLI release that refuses it shows as a
+// failed handshake, so a whole run falls back to spawn and says so.
+export const CLI_STDIO_PROTOCOL = "2025-06-18";
+/**
+ * @param {{env?: NodeJS.ProcessEnv, fail: FailFn}} args
+ * @returns {CliRoute}
+ */
+export function resolveCliRoute({ env = process.env, fail }) {
+  const raw = String(env[CLI_ROUTE_ENV] ?? "").trim().toLowerCase();
+  if (raw === "") return "process";
+  if (raw === "process" || raw === "spawn") return raw;
+  return fail(`${CLI_ROUTE_ENV} must be "process" or "spawn" — unset it for the default (process)`);
+}
+
+/**
+ * What a transport call returns (frozen contract C-1): the first four fields
+ * are exactly what a spawn has always returned to its caller, so every
+ * classifier reads them unchanged. `route` is the route that produced the
+ * answer (null: refused, nothing ran).
+ * @typedef {{ok: boolean, why: ?string, stdout: string, stderr: string, route: ?CliRoute, ms: number, timedOut: boolean}} CliTransportResult
+ * @typedef {{kind: "refused", why: string}
+ *   | {kind: "spawn", why: string, path: string}
+ *   | {kind: "process", tool: string, args: Record<string, string|number|boolean>, path: string}} CliCallPlan
+ * @typedef {{requested: CliRoute, route: ?CliRoute, fellBack: boolean, fallbackWhy: ?string, calls: {spawn: number, process: number}, processStarts: number}} CliTransportReport
+ *   route: what the run decided (null until a first call decides); calls: per
+ *   route, the first call counting once on each; processStarts: `--mcp`
+ *   children started, restarts included
+ * @typedef {object} CliTransport
+ * @property {string} name
+ * @property {number} concurrency  always 1
+ * @property {(req: {argv: string[], timeoutMs: number}) => Promise<CliTransportResult>} run
+ *   argv: the command's tokens after the program word (`--json re r describe --id x`)
+ * @property {() => CliTransportReport} report
+ * @property {() => Promise<void>} close  idempotent; a closed transport refuses
+ */
+
+/**
+ * The per-command route decision, as a pure function of the catalog and the
+ * argv (exported for its direct tests). Never echoes an argv token into a
+ * message: values there are tenant asset names.
+ * @param {*} catalog  the loaded catalog the caller's gate resolved against
+ * @returns {(argv: string[]) => CliCallPlan}
+ */
+export function makeCliCallPlanner(catalog) {
+  const resolver = makeCommandResolver(catalog);
+  /** @type {Map<string, boolean>} global flag → takes a value */
+  const globals = new Map();
+  for (const gf of catalog?.globalFlags ?? []) {
+    if (typeof gf?.flag === "string") globals.set(gf.flag.split(/[\s=<[]/)[0], /[<[]/.test(gf.flag));
+  }
+  /** @param {string[]} words */
+  const exact = (words) => {
+    const spellings = [words];
+    if (resolver.aliasToNs.has(words[0])) spellings.push([resolver.aliasToNs.get(words[0]), ...words.slice(1)]);
+    if (resolver.nsToAlias.has(words[0])) spellings.push([resolver.nsToAlias.get(words[0]), ...words.slice(1)]);
+    for (const cand of spellings) {
+      const cmd = resolver.known.get(cand.join(" "));
+      if (cmd) return cmd;
+    }
+    return null;
+  };
+  return (argv) => {
+    /** @type {string[]} */
+    const seenGlobals = [];
+    let i = 0;
+    const takeGlobal = () => {
+      const t = argv[i];
+      const name = t.startsWith("--") ? t.split("=")[0] : t;
+      const valued = globals.get(name);
+      if (valued === undefined) return false;
+      seenGlobals.push(name);
+      i += valued && !t.includes("=") ? 2 : 1;
+      return true;
+    };
+    // The grammar first: <path words> then flags, global flags anywhere.
+    /** @type {string[]} */
+    const words = [];
+    while (i < argv.length) {
+      if (takeGlobal()) continue;
+      if (argv[i].startsWith("-")) break;
+      words.push(argv[i++]);
+    }
+    const strict = words.length ? exact(words) : null;
+    // A line the grammar cannot place is resolved the way the caller's gate
+    // resolved it (longest known prefix), and can only spawn.
+    const cmd = strict ?? resolver.resolveTokens(argv).cmd;
+    if (!cmd || !GATE_ADMITTED.has(cmd)) {
+      return {
+        kind: "refused",
+        why:
+          `refused: ${cmd ? `"${String(cmd.path)}"` : "a command the catalog does not know"} has not passed the read-only gate ` +
+          `in this run — the CLI transport runs gated reads only (a write goes through a shell command, where the guard asks)`,
+      };
+    }
+    const path = String(cmd.path);
+    /** @param {string} why @returns {CliCallPlan} */
+    const viaSpawn = (why) => ({ kind: "spawn", why, path });
+    if (!strict) return viaSpawn("the command line is not <path> then flags");
+    if (typeof cmd.mcpTool !== "string" || !cmd.mcpTool || cmd.mcpHidden) return viaSpawn("the catalog names no tool for this command");
+    const flags = Array.isArray(cmd.flags) ? cmd.flags : [];
+    /** @type {Record<string, string|number|boolean>} */
+    const args = Object.create(null);
+    while (i < argv.length) {
+      if (takeGlobal()) continue;
+      const t = argv[i];
+      if (!t.startsWith("-")) return viaSpawn("a value with no flag before it");
+      const eq = t.startsWith("--") ? t.indexOf("=") : -1;
+      const spelled = eq > 0 ? t.slice(0, eq) : t;
+      const inline = eq > 0 ? t.slice(eq + 1) : undefined;
+      const f = flags.find((x) => x && (x.flag === spelled || (typeof x.char === "string" && x.char !== "" && `-${x.char}` === spelled)));
+      if (!f) return viaSpawn("a flag the catalog does not list for this command");
+      if (typeof f.name !== "string" || !f.name) return viaSpawn(`the catalog names no argument for ${f.flag}`);
+      if (Object.hasOwn(args, f.name)) return viaSpawn(`${f.flag} is given twice`);
+      if (f.type === "boolean") {
+        if (inline !== undefined) return viaSpawn(`${f.flag} is a boolean given a value`);
+        // A default-true boolean is spelled `--no-<name>` on the CLI, and that
+        // spelling is its NEGATION (oclif `allowNo`, read in the package's
+        // oclif-flags.js at 1.0.14): the tool takes <name>: false. Every other
+        // boolean on the line is true. (`jo p describe --no-cache` is the one
+        // a skill passes: sent as true it would read the local cache.)
+        const negation = f.default === true && /^--no-/.test(String(f.flag));
+        args[f.name] = !negation;
+        i++;
+        continue;
+      }
+      const value = inline ?? argv[i + 1];
+      if (value === undefined) return viaSpawn(`${f.flag} has no value`);
+      if (inline === undefined && value.startsWith("-")) return viaSpawn(`the value after ${f.flag} starts with a dash`);
+      if (f.type === "string" || f.type === "any") {
+        if (Array.isArray(f.enum) && !f.enum.includes(value)) return viaSpawn(`the value of ${f.flag} is not one of its choices`);
+        args[f.name] = value;
+      } else if (f.type === "integer") {
+        if (!/^\d{1,15}$/.test(value)) return viaSpawn(`the value of ${f.flag} is not a plain integer`);
+        args[f.name] = Number(value);
+      } else {
+        return viaSpawn(`${f.flag} is ${String(f.type)}-typed, which the CLI parses in its own flag layer`);
+      }
+      i += inline === undefined ? 2 : 1;
+    }
+    const otherGlobal = seenGlobals.find((g) => g !== "--json");
+    if (otherGlobal) return viaSpawn(`global flag ${otherGlobal} has no per-call equivalent`);
+    if (!seenGlobals.includes("--json")) return viaSpawn("no --json: the process route answers in JSON only");
+    return { kind: "process", tool: cmd.mcpTool, args, path };
+  };
+}
+
+/**
+ * Why the first call's two answers do not count as equal, or null when they
+ * do. JSON on both sides is compared by canonicalFingerprint (formatting,
+ * key order and per-call fields do not count); anything else by its text.
+ * @param {CliTransportResult} viaSpawn  a successful spawn
+ * @param {CliTransportResult} viaProcess
+ * @returns {?string}
+ */
+function firstCallDifference(viaSpawn, viaProcess) {
+  if (!viaProcess.ok) return `the long-lived CLI process failed the run's first call (${viaProcess.why})`;
+  /** @param {string} text @returns {{value: unknown} | null} */
+  const parse = (text) => {
+    try { return { value: JSON.parse(stripBom(text)) }; } catch { return null; }
+  };
+  const a = parse(viaSpawn.stdout);
+  const b = parse(viaProcess.stdout);
+  const same = a && b ? canonicalFingerprint(a.value) === canonicalFingerprint(b.value) : !a && !b && viaSpawn.stdout.trim() === viaProcess.stdout.trim();
+  return same ? null : "the long-lived CLI process answered the run's first call differently from a spawned CLI (compared after dropping per-call fields)";
+}
+
+/**
+ * @param {{cliArgv: string[] | (() => string[]), catalog: *, route?: CliRoute, env?: NodeJS.ProcessEnv, startTimeoutMs?: number, closeGraceMs?: number}} args
+ *   cliArgv: resolveCliArgv's prefix, or a thunk for it (resolution stays lazy,
+ *   F-192: nothing resolves until the first call); catalog: the SAME loaded
+ *   object the caller's gate resolved against; route: resolveCliRoute's answer
+ * @returns {CliTransport}
+ */
+export function makeCliTransport({ cliArgv, catalog, route = "process", env, startTimeoutMs = 30_000, closeGraceMs = 2_000 }) {
+  const plan = makeCliCallPlanner(catalog);
+  const resolveArgv = typeof cliArgv === "function" ? cliArgv : () => cliArgv;
+  /** @type {?CliRoute} */
+  let decided = route === "spawn" ? "spawn" : null;
+  let fellBack = false;
+  /** @type {?string} */
+  let fallbackWhy = null;
+  const calls = { spawn: 0, process: 0 };
+  let processStarts = 0;
+  let closed = false;
+
+  /**
+   * @typedef {object} StdioClient
+   * @property {import("node:child_process").ChildProcessWithoutNullStreams} child
+   * @property {Map<number, (msg: *) => void>} pending
+   * @property {number} nextId
+   * @property {string} errTail  the last of the child's stderr
+   * @property {?string} dead    why it is gone; null while it runs
+   * @property {Promise<void>} ready  the handshake
+   * @property {(why: string) => void} end  kill it and fail whatever is in flight
+   */
+  /** @type {?StdioClient} */
+  let client = null;
+
+  /**
+   * @param {StdioClient} c @param {string} method @param {*} params @param {number} timeoutMs
+   * @returns {Promise<*>} the JSON-RPC answer, or { timedOut: true }, or { dead: why }
+   */
+  const rpc = (c, method, params, timeoutMs) => new Promise((settle) => {
+    if (c.dead !== null) { settle({ dead: c.dead }); return; }
+    const id = c.nextId++;
+    // This timer is the one ref'd handle while a call is in flight.
+    const timer = setTimeout(() => { c.pending.delete(id); settle({ timedOut: true }); }, timeoutMs);
+    c.pending.set(id, (msg) => { clearTimeout(timer); settle(msg); });
+    try { c.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); } catch { /* the close event settles it */ }
+  });
+
+  /** @returns {StdioClient} */
+  const startClient = () => {
+    processStarts++;
+    const a = resolveArgv();
+    const child = spawn(a[0], [...a.slice(1), "--mcp"], { env: env ?? process.env, windowsHide: true });
+    // An untested belt: the server leaves when its stdin closes, which a
+    // caller's exit or hard kill brings about on its own (held by the suites
+    // against the fake, and seen on the real CLI at 1.0.14: gone within half a
+    // second of a hard kill). This hook is for a server that would ignore that.
+    // No check can tell it from its absence on Windows, and none was run on
+    // Linux, so nothing fails if it is removed.
+    const onParentExit = () => { try { child.kill(); } catch { /* already gone */ } };
+    /** @type {StdioClient} */
+    const c = { child, pending: new Map(), nextId: 1, errTail: "", dead: null, ready: Promise.resolve(), end: () => {} };
+    /** @param {string} why */
+    const gone = (why) => {
+      if (c.dead !== null) return;
+      c.dead = why;
+      process.removeListener("exit", onParentExit);
+      if (client === c) client = null;
+      const waiting = [...c.pending.values()];
+      c.pending.clear();
+      for (const settle of waiting) settle({ dead: why });
+    };
+    c.end = (why) => { try { child.kill(); } catch { /* already gone */ } gone(why); };
+    process.once("exit", onParentExit);
+    let buf = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (d) => { c.errTail = (c.errTail + d).slice(-2000); });
+    child.stdout.on("data", (d) => {
+      buf += d;
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let msg;
+        try { msg = JSON.parse(line); } catch { continue; } // not a protocol line
+        const settle = msg && typeof msg.id === "number" ? c.pending.get(msg.id) : undefined;
+        if (settle) { c.pending.delete(msg.id); settle(msg); }
+      }
+    });
+    child.stdin.on("error", () => { /* a write to a dead child: the close event reports it */ });
+    child.on("error", (e) => gone(`the CLI process could not be started: ${e.message}`));
+    // "close", not "exit": by then the pipes have drained, so the tail is whole.
+    child.on("close", (code, signal) => gone(`the CLI process exited (${signal ?? code}): ${c.errTail.trim().slice(-300) || "no output"}`));
+    // Nothing here keeps the caller alive: an idle child never blocks its exit.
+    child.unref();
+    for (const s of [child.stdin, child.stdout, child.stderr]) /** @type {*} */ (s).unref?.();
+    c.ready = rpc(c, "initialize", { protocolVersion: CLI_STDIO_PROTOCOL, capabilities: {}, clientInfo: { name: "gs-superadmin", version: "1" } }, startTimeoutMs).then((m) => {
+      if (m.timedOut) { const why = `no answer to the handshake within ${startTimeoutMs}ms`; c.end(why); throw new Error(why); }
+      if (m.dead) throw new Error(m.dead);
+      if (m.error || !m.result) { const why = `the handshake was refused (${String(m.error?.message ?? "no result")})`; c.end(why); throw new Error(why); }
+      try { child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n"); } catch { /* the close event reports it */ }
+    });
+    c.ready.catch(() => { /* awaited, and reported, by the call that needs it */ });
+    return c;
+  };
+
+  /**
+   * @param {Extract<CliCallPlan, {kind: "process"}>} p @param {number} timeoutMs
+   * @returns {Promise<CliTransportResult>}
+   */
+  const processCall = async (p, timeoutMs) => {
+    const t0 = Date.now();
+    calls.process++;
+    /** @param {string} why @param {string} stderr @param {boolean} [timedOut] @returns {CliTransportResult} */
+    const failed = (why, stderr, timedOut = false) => ({ ok: false, why, stdout: "", stderr, route: "process", ms: Date.now() - t0, timedOut });
+    const c = client ?? (client = startClient());
+    try { await c.ready; } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      return failed(`the CLI process did not start: ${msg}`, c.errTail || msg);
+    }
+    const m = await rpc(c, "tools/call", { name: p.tool, arguments: p.args }, timeoutMs);
+    if (m.timedOut) {
+      // One stuck request cannot be cancelled on its own: the process goes,
+      // and the next call starts a fresh one.
+      c.end(`timed out after ${timeoutMs}ms`);
+      return failed(`timed out after ${timeoutMs}ms`, "", true);
+    }
+    if (m.dead) return failed(m.dead, c.errTail);
+    const content = Array.isArray(m.result?.content) ? m.result.content : null;
+    const text = (content ?? []).map((/** @type {*} */ x) => (typeof x?.text === "string" ? x.text : "")).join("");
+    if (m.error || m.result?.isError) {
+      // A thrown CLI error arrives as { "error": true, "message": … }
+      // (mcp-generator.js at 1.0.14): the message is the sentence the CLI
+      // prints after `Error:` on a spawn.
+      let message = m.error ? String(m.error.message ?? "") : text;
+      if (!m.error) {
+        try { const parsed = JSON.parse(text); if (parsed && typeof parsed.message === "string") message = parsed.message; } catch { /* keep the text */ }
+      }
+      return failed(`CLI error: ${message.trim() || "no message"}`, message);
+    }
+    if (!content) return failed("the CLI process sent an answer with no content", "");
+    return { ok: true, why: null, stdout: text, stderr: "", route: "process", ms: Date.now() - t0, timedOut: false };
+  };
+
+  /** @param {string[]} argv @param {number} timeoutMs @returns {CliTransportResult} */
+  const spawnCall = (argv, timeoutMs) => {
+    const t0 = Date.now();
+    calls.spawn++;
+    const a = resolveArgv();
+    const res = spawnSync(a[0], [...a.slice(1), ...argv], { encoding: "utf8", timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, env: env ?? process.env });
+    const timedOut = /** @type {NodeJS.ErrnoException | undefined} */ (res.error)?.code === "ETIMEDOUT";
+    const stdout = res.stdout ?? "";
+    const stderr = res.stderr ?? "";
+    if (res.error || res.status !== 0) {
+      const why = res.error
+        ? timedOut ? `timed out after ${timeoutMs}ms` : res.error.message
+        : `exit ${res.status}: ${stderr.trim() || stdout.trim() || "no output"}`;
+      return { ok: false, why, stdout, stderr, route: "spawn", ms: Date.now() - t0, timedOut };
+    }
+    return { ok: true, why: null, stdout, stderr, route: "spawn", ms: Date.now() - t0, timedOut: false };
+  };
+
+  const stop = async () => {
+    const c = client;
+    if (!c) return;
+    await new Promise((done) => {
+      const timer = setTimeout(() => { c.end("closed"); done(undefined); }, closeGraceMs);
+      c.child.once("close", () => { clearTimeout(timer); done(undefined); });
+      try { c.child.stdin.end(); } catch { /* already gone */ }
+    });
+  };
+
+  /** @param {{argv: string[], timeoutMs: number}} req @returns {Promise<CliTransportResult>} */
+  const runOne = async ({ argv, timeoutMs }) => {
+    /** @param {string} why @returns {CliTransportResult} */
+    const refusal = (why) => ({ ok: false, why, stdout: "", stderr: why, route: null, ms: 0, timedOut: false });
+    if (closed) return refusal("refused: the CLI transport is closed");
+    const p = plan(argv);
+    if (p.kind === "refused") return refusal(p.why);
+    if (decided === "spawn" || p.kind === "spawn") return spawnCall(argv, timeoutMs);
+    if (decided === "process") return processCall(p, timeoutMs);
+    // The run's first call that can use the process route decides it.
+    const viaSpawn = spawnCall(argv, timeoutMs);
+    if (!viaSpawn.ok) return viaSpawn;
+    const difference = firstCallDifference(viaSpawn, await processCall(p, timeoutMs));
+    if (difference === null) decided = "process";
+    else {
+      decided = "spawn";
+      fellBack = true;
+      fallbackWhy = difference;
+      await stop();
+    }
+    return viaSpawn;
+  };
+
+  /** @type {Promise<unknown>} */
+  let queue = Promise.resolve();
+  return {
+    name: "cli",
+    concurrency: 1,
+    run(req) {
+      const next = queue.then(() => runOne(req), () => runOne(req));
+      queue = next;
+      return next;
+    },
+    report: () => ({ requested: route, route: decided, fellBack, fallbackWhy, calls: { ...calls }, processStarts }),
+    async close() {
+      closed = true;
+      await queue.catch(() => {});
+      await stop();
+    },
+  };
 }
 
 // Sorted list of .md file paths directly in dir, or null when dir is missing or

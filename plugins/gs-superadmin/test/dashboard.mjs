@@ -1825,6 +1825,23 @@ try {
       key592 != null && r592.code === 0 && t592?.templates?.documented >= 1 && t592.templates.remaining === 0 && t592.capped === false && t592.calls < t592.cap &&
         fetched592.some((a) => a.includes(`--id ${id592}`)) && existsSync(doc592) && manifest().inventory[key592]?.status === "documented",
       [key592, r592.code, t592, fetched592, r592.json?.error ?? r592.stderr?.slice(-300)]);
+    // The route switch reaches the describe-batch CHILD (one-process describe, D-1): a refresh runs that script as a
+    // child process, which inherits the environment. Same set-up, once per value. This suite's stand-in CLI answers
+    // spawned commands only, so a child on the process route tries to start it as the long-lived server (one `--mcp`
+    // start in the stand-in's own argv log), is refused, and spawns for the rest of its run; a child told `spawn`
+    // never tries. Either way the template is re-documented.
+    const routeRun = (route) => {
+      if (doc592) renameSync(doc592, join(ROOT, `route-${route}-aside.md`));
+      const before = argvLines().length;
+      const r = run("refresh", [SLUG], { env: { GS_SUPERADMIN_CLI_ROUTE: route } });
+      const lines = argvLines().slice(before);
+      return { r, starts: lines.filter((a) => a === "--mcp").length, fetched: lines.some((a) => a.includes(`jo email template --id ${id592}`)), docBack: !!doc592 && existsSync(doc592) };
+    };
+    const viaSpawn = routeRun("spawn");
+    const viaProcess = routeRun("process");
+    check("D-1 the route switch reaches the refresh's describe-batch child: with GS_SUPERADMIN_CLI_ROUTE=spawn the child never starts the CLI as a server; with process it tries once (this stand-in is no server, so that run spawns too); both re-document the template",
+      key592 != null && viaSpawn.r.code === 0 && viaProcess.r.code === 0 && viaSpawn.starts === 0 && viaProcess.starts === 1 && viaSpawn.fetched && viaProcess.fetched && viaSpawn.docBack && viaProcess.docBack,
+      { spawn: [viaSpawn.r.code, viaSpawn.starts, viaSpawn.fetched, viaSpawn.docBack], process: [viaProcess.r.code, viaProcess.starts, viaProcess.fetched, viaProcess.docBack], err: viaProcess.r.stderr?.slice(-300) });
   }
   check("F-534 reopen's class: no output of any verb this suite ran (stdout or stderr) prints a structured value as \"[object …]\"", objectWords.length === 0, objectWords.slice(0, 5));
 } finally {

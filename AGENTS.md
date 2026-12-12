@@ -124,6 +124,15 @@ Two cases, because the demotion pass runs at EVERY CLI adoption:
    `.gs-superadmin/` workspaces** and must never countermand `gs-admin` used on its
    own. (`scripts/plugin-link.mjs`, run by the `SessionStart` hook, touches nothing
    when cwd has no `.gs-superadmin/` directory — GP-B5 DS-43.)
+8. **Reads only over the CLI's stdio server** (Bradley, 2026-12-09). Plugin scripts may
+   speak to the CLI's stdio server (`gs-admin --mcp`, started by the script as a child
+   process) only for commands that pass the shared read-only gate
+   (`assertReadOnlyCommand` in `scripts/doc-lib.mjs`). A catalog-mutating command is
+   never sent that way: writes go through a shell command, where the guard asks and the
+   journal records. The guard sees shell commands only, so a tool call a script sends is
+   invisible to it — the gate is the whole control on that route, which is why the route
+   carries reads and nothing else. Do not propose sending writes that way to save a
+   process start.
 
 ### Architecture principles (A-1..A-11)
 
@@ -228,7 +237,8 @@ node plugins/gs-superadmin/test/guard-oracle.mjs
 node plugins/gs-superadmin/test/manifest-init.mjs
 node plugins/gs-superadmin/test/manifest-ops.mjs
 node plugins/gs-superadmin/test/domain-candidates.mjs
-node plugins/gs-superadmin/test/describe-batch.mjs
+node plugins/gs-superadmin/test/describe-batch.mjs # on the process route (the default): every describe after a run's first is a tool call to the fake's long-lived server; its last block names the route of each run and holds docs, manifest entries and summaries equal across the two routes per doc-mode, each reader of CLI error text on each route, and the process-only arms (hang, crash, restart, fallback, a mid-run kill)
+node plugins/gs-superadmin/test/describe-batch.mjs --route spawn # the same suite with GS_SUPERADMIN_CLI_ROUTE=spawn: the rollback route stays held by every check
 node plugins/gs-superadmin/test/relationships-build.mjs
 node plugins/gs-superadmin/test/template-doc.mjs
 node plugins/gs-superadmin/test/program-doc.mjs
@@ -242,6 +252,7 @@ node plugins/gs-superadmin/test/er-gaps.mjs  # email-report gap work-list builde
 node plugins/gs-superadmin/test/power-list-gaps.mjs # the Power List rule work-list builder (F-487): rule ids from the program docs on disk by the source's ruleId (collection id only as the legacy fallback), classified against the rules domain's inventory, the work list keyed by its recorded idField; failure honesty
 node plugins/gs-superadmin/test/capture.mjs # the shipped capture helper: clean-write + normalize encodings, failure honesty, and the shared read-only gate in its capture parameterization (DS-17)
 node plugins/gs-superadmin/test/doc-lib-fixtures.mjs # DIRECT suite for the portability layer + shared helpers (kills the F-113 mutant class at the definition site)
+node plugins/gs-superadmin/test/cli-transport.mjs # the CLI transport in doc-lib (tenet 8), driven directly against the two-way fake CLI (test/fixtures/fake-gs-admin.mjs: one payload function answers a spawn and `--mcp` tool calls), every count read from the fake's own route log: the per-command route decision from the catalog (tool, mapped and typed flags, global flags, --json); reads only (an ungated, a mutating and an unknown command refused on both routes with nothing spawned or sent); the run's first call spawned and compared, and each way it puts the run on spawn (a content difference, no start, a refused or silent handshake); a timeout or an exit failing one call and the next getting a fresh process; tool errors read by the shared auth classifier on both routes; the switch; close(), and a caller that never closes leaving no process behind
 node plugins/gs-superadmin/test/engagement.mjs # the jo-engagement adapter (scripts/engagement.mjs): reduce held to a straight count of the fictional tenant's rows; every send-log pitfall by name (row caps and splitting, two-sided date windows, LOOKUP grouping, schema-checked filters, timeouts, the token stop, resume); the three click-tracking states; selective refresh equal to a full one; the read-only gate; exit codes through the real process; the health facts (the failure count once per attempt, bounce reasons and failure reasons held to a straight count with every message masked before it reaches disk, the masking rules each with its case, last sends from day buckets and the silent-program rule, schedules from the KB, a health call that fails never failing the pull, health off unless asked for); the account timeline (ACC-1): one account's sends by program, email and day held to a straight count of the tenant's rows, a name several accounts share or none has exactly answered with a pick list and nothing pulled, the internal/test class toggle, a deleted program left out and counted, splits, the token stop and resume, no address or person id in the timeline or its payloads, reconciliation against a dashboard snapshot's rows of the same account (a seeded closed-month difference fails, a provisional one drifts), and the committed fixture timeline through the real process
 node plugins/gs-superadmin/test/engagement-query.mjs # the one aggregation path over an engagement snapshot (scripts/engagement-query.mjs): every filter and filter combination held to straight sums of the fact rows; the fact table picked by grain; rates null on a zero denominator; distinct counts never summed; the three click-tracking states; survey responses on one basis; row provenance; the metric registry, the glossary held to the adapter's own queries, and the caveats; the views beyond a table (the kpi view's usual and change, the four health views, the page's health fold) each held to straight sums over the fixture's rows; committed golden cases, repeated with the module's bytes in a context that has no Node globals; the account timeline's read floor and its one view (timelineView held to straight sums of the timeline's rows, the mark states, both filters, a rate on nothing delivered null, timelineByMonth, the loud reader refusing the other snapshot kind)
 node plugins/gs-superadmin/test/engagement-report.mjs # the open-rate report (scripts/engagement-report.mjs) as the email-engagement skill drives it: plan, run and report through the real processes and the stand-in CLI; the program table held to a direct count of the fictional tenant's rows; accounts off shows the snapshot's reason where the watch list would be; status scoping; tracking states; the glossary and caveats block; CSVs; refusals; the skill's flag vocabulary; a committed golden

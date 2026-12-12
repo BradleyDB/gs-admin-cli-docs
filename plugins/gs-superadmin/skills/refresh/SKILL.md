@@ -260,10 +260,25 @@ page, described only by the `ruleId` the program's source carries. Step 3's list
 can never see these rules, so this step derives them from the program docs on disk and
 documents the ones the workspace lacks — on EVERY refresh, `--document` or not, because
 the deps reports are blind to a Power List program until its rule doc exists. The first
-run after plugin 0.43.4 documents every Power List the documented programs reference
-(one `re r describe` per list — a few hundred calls at most; check the token the way
-step 1 does and size the chunks); later runs pick up only lists that newly documented
+run after plugin 0.43.4 documents every Power List the documented programs reference,
+one `re r describe` per list; later runs pick up only lists that newly documented
 or re-documented programs reference. Nothing here touches the tenant until step 3b-3.
+
+**What this step costs, and its budget (F-612).** The cost is step 3b-1's `unreadable`
+count, never assumed small: a tenant that leans on Power Lists can owe many hundreds on
+its first run (one sandbox queued more than eight hundred). Price it from that count
+before 3b-3: about 0.3 s per rule through the batch script's long-lived process
+(measured on that sandbox, CLI 1.0.14, 2026-12-10, over more than a thousand rules in
+chunks of 100), and about 1.6 s per rule (100 rules in 159 s) when the script starts the
+CLI once per describe: a batch summary's `cliRoute.ran` reads `"spawn"`, because the run
+fell back (`fellBack: true`) or the workspace asked for it (`requested: "spawn"`).
+**This step documents at most 1,000 rules per refresh** (ten invocations of 100, about
+5 minutes at the measured pace) — 200 when the first invocation's `cliRoute.ran` reads
+`"spawn"` — and never more than the token's usable life
+allows with time left for step 4 (check it the way step 1 does). What the budget leaves
+is **carried over**: those rules stay queued in the manifest, the next refresh's 3b-1
+counts them under `queued` and this step continues from there. Step 4 is always
+reached.
 
 1. Build the work list (reads the journey docs AND the rules docs on disk, writes three
    files beside the other tmp work lists, prints one summary line — read only the summary):
@@ -297,9 +312,10 @@ node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest
 3. Document exactly those entries through the batch script — `--keys-file` restricts the
    batch to the rules this step owns (missing, queued and redoc together), so a refresh
    without `--document` stays detect-only for every other pending or stale rule; the
-   domain's recorded `re r describe --id {id}` is the default command; `--limit` ~10–15
-   per invocation; re-invoke until `moreRemaining` is false (under `--keys-file` that
-   means "named keys still untried"); the stop rule and the `aborted` handling are setup
+   domain's recorded `re r describe --id {id}` is the default command; `--limit` 100
+   per invocation (25 when `cliRoute.ran` reads `"spawn"`: setup Phase 5's sizing); re-invoke until
+   `moreRemaining` is false (under `--keys-file` that means "named keys still untried")
+   or this step's budget above is spent, whichever comes first; the stop rule and the `aborted` handling are setup
    Phase 5's. When the rules domain carries NO recorded describe command (a legacy
    manifest, or one indexed for the journey domain alone), describe-batch refuses naming
    `--command`: re-run the same invocation with `--command "gs-admin --json re r describe
@@ -321,8 +337,9 @@ node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifes
 
 Report line for step 4: "Power Lists: `<distinctRules>` referenced by `<programsScanned>`
 programs — `<documented this run>` documented this run, `<unreadable after>` still
-unreadable" (a non-zero "still unreadable" after the loop ended is the stop rule firing
-or an auth abort — name which, per the batch summary; the deps reports name any such
+unreadable" (a non-zero "still unreadable" after the loop ended is the budget, the stop
+rule firing or an auth abort — name which, per the batch summary, and for the budget say
+"`<n>` carried over to the next refresh"; the deps reports name any such
 rule in their caveats with the programs that reference it).
 
 ### 4 — Report

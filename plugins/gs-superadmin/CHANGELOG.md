@@ -5,6 +5,46 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.63.0 — 2026-12-11
+
+- **Documenting a tenant is about five times faster.** `describe-batch.mjs` now runs
+  its read-only describes through one long-lived CLI process instead of starting the
+  CLI once per asset. Measured on one sandbox at CLI 1.0.14: a deep ingest of several
+  thousand rules, email templates, reports, objects, dropdowns and journey programs took
+  about half an hour (0.25–0.31 s per asset), inside one login, where one CLI start per asset
+  measured 1.47–1.59 s on the same sandbox the same day. The setup and refresh skills size their batches for it: about
+  100 assets per invocation where they said 10–15. Data Designer templates and Data
+  Designs gain less (0.8–0.9 s per call against about 2.5 s), because most of a
+  drilldown's time is the server's.
+  - **What a run tells you.** Every batch summary carries a new `cliRoute` field: the
+    route asked for, the route that ran, and whether the run fell back. The first
+    describe of each run is still an ordinary CLI start and is then asked again through
+    the long-lived process; if the two answers differ, or the process does not start,
+    the whole run starts the CLI once per describe as before, and the summary and one
+    stderr line say why. The docs are the same either way.
+  - **The rollback is a setting, not a release.** Set the environment variable
+    `GS_SUPERADMIN_CLI_ROUTE=spawn` (in the shell, or in the `env` block of the
+    workspace's `.claude/settings.json`) and every describe is a separate CLI start
+    again.
+  - **Reads only.** The long-lived process is sent only commands that the script's
+    fail-closed read-only gate admitted. A command that changes Gainsight is never
+    sent that way; it still goes through a shell command, where the guard asks and the
+    journal records. The mutation guard reads shell commands, so it does not see this
+    route, as it never saw the script's own CLI starts.
+  - **One wording change in recorded failures.** A failed describe's reason starts
+    `CLI error: ` when the long-lived process answered and `exit 1: Error: ` after a
+    CLI start; the CLI's own sentence follows either.
+- **`refresh` step 3b (Power List rules) now states its cost and runs under a budget.**
+  It priced itself as "a few hundred calls at most" and ran on every refresh; on a
+  knowledge base with hundreds of queued Power List rules it could not finish inside one
+  login and the report step was never reached. It now reads the cost from the queued
+  count, documents at most 1,000 rules per refresh, and carries the rest to the next
+  one (bus F-612).
+- **Known CLI issues: one cause of "No stored token found" is now named.** Several
+  `gs-admin` processes started at the same time lose the stored token while it is
+  valid (measured at CLI 1.0.14). The operating model, and the skills that said parallel
+  calls were unmeasured, now say so.
+
 ## 0.62.1 — 2026-12-09
 
 - **`refresh --document` now skips assets that did not change.** Its change check
