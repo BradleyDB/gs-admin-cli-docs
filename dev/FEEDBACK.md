@@ -3890,13 +3890,14 @@ What: refresh step 3's upserts take --name-field, but domains_indexed records no
 Repro: node -e over <slug>/_manifest.json: no domains_indexed entry carries a nameField key; refresh/SKILL.md step 3 reads idField and dateField back but names no source for --name-field
 Expected: upsert-batch records nameField beside idField and dateField and step 3 reads it back, or step 3 names where to read it
 
-## F-612 — OPEN
+## F-612 — FIXED
 Reported: 2026-12-09 (tester)
 Severity: polish — shipped refresh still works but either stalls in 3b or the operator skips it by hand, and the deps reports stay blind to those programs; nothing wrong is written
 Source: tester Noticed line hb-20261209-01 item 1 (VALIDATION, F-611 tester round)
 What: refresh step 3b prices the Power List gap-fill as a few hundred calls at most, but runs on every refresh: on a KB with hundreds of queued Power List rules it owes more describes than one token's hour before step 4
 Repro: on a KB whose power-list-gaps run reports hundreds unreadable/queued: node .gs-superadmin/plugin/scripts/power-list-gaps.mjs <slug>/_manifest.json, then read refresh/SKILL.md step 3b's first paragraph
 Expected: 3b states its real cost from the queued count and runs under a budget with a carry-over to the next refresh, so step 4 is always reached
+Fix: 2026-12-11 (builder) — refresh step 3b now prices its cost from 3b-1's unreadable count (about 0.3 s per rule on the process route, about 1.6 s when cliRoute.ran reads spawn), runs under a budget of 1,000 rules per refresh (200 on spawn) in invocations of 100 (25 on spawn), and carries the rest over to the next refresh with a report line naming the carry-over, so step 4 is always reached. Landed with feat/one-process-describe (PR 85, merge d201ac3; the text is the branch's S-1). Evidence already on record from the other role: the tester's refresh walk @ hb-20261210-01 cleared the queue in nine invocations of 100 and reached step 4 (VALIDATION, tester round @ hb-20261210-01); the carry-over and the 200 budget were read, not walked (its Noticed item 5, with the cleanup round). Pick-up: /reload-plugins
 
 ## F-611 — VERIFIED
 Reported: 2026-12-09 (builder)
