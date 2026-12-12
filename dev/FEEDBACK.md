@@ -3857,6 +3857,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-622 — OPEN
+Reported: 2026-12-12 (builder)
+Severity: polish — no wrong data; one field name is derived again per refresh, a few seconds of session work
+Source: G-V Noticed item 1 @ hb-20261212-01; F-613's stated limit (an empty list records nothing). Owner, 2026-12-12: log it as polish, not ruled yet, he may WONTFIX it later
+What: A refresh whose list for a domain is empty records no name field, so the next refresh derives it again (rules-engine on a tenant with no rule edited in the 2-day window; an empty journey-surveys list)
+Repro: On a workspace whose rules-engine stamp carries no nameField, run refresh while no rule was edited in the last 2 days, then manifest.mjs report: the rules-engine entry of domains_indexed still has no nameField, and the next refresh derives ruleName again
+Expected: Refresh records the name field for an empty list in some checked way (for example from the last full list or a one-row read), never unchecked as the round's code review refused; or an owner WONTFIX as a stated limit. No ruling yet: the owner asked not to decide now
+
 ## F-621 — OPEN
 Reported: 2026-12-12 (builder)
 Severity: polish — the guard asks where it could stay silent, and never the other way; the same on dev's hook, so not from this round
