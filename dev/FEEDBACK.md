@@ -3883,7 +3883,7 @@ Expected: The --full table prints cliRoute.ran per row
 Fix: 2026-12-12 (builder) — route-judge --full prints a Ran column: every cliRoute.ran the domain summaries reported, in first-seen order (none for a run that made no call), and the row JSON carries it as ran. Not run live by the builder (no tenant this round): banked as arm 7 of this round in VALIDATION. Pick-up: none (a build-lane instrument).
 Verified: 2026-12-12 (tester, fix/f-610-guard-and-polish @ hb-20261212-01) — Arm 7 on the sandbox from the worktree: route-judge --full --domains scorecard with GS_SUPERADMIN_CLI_ROUTE=spawn, then without it. Both tables carry a Ran column; the first row reads spawn (0 process starts, row JSON ran spawn), the second reads process (1 process start, row JSON ran process); Fell back 0, complete, pass on both. @ hb-20261212-01
 
-## F-617 — FIXED
+## F-617 — VERIFIED
 Reported: 2026-12-11 (builder)
 Severity: polish — the run is resumable and nothing wrong is written; a foreground run is killed mid-way and the session has to notice and re-invoke
 Source: tester Noticed line hb-20261210-01 (VALIDATION, tester round @ hb-20261210-01, second sitting) item 3
@@ -3891,6 +3891,7 @@ What: email-report step 4c item 3 runs one describe-batch invocation for the who
 Repro: Walk /gs-superadmin:email-report to step 4c item 3 on a knowledge base with a few hundred programs to gap-fill and time the one invocation. Measured: 251 s
 Expected: Item 3 sizes its invocations as setup's batch execution does (about 100 describes each, read cliRoute, smaller after a fallback), or says to run it in the background
 Fix: 2026-12-12 (builder) — email-report step 4c states one chunk rule for every describe-batch line of items 3 to 6: 100 describes an invocation, or what is left of that item budget; the line is run again until the item budget is spent or the summary says there is no more; cliRoute is read in each summary and 25 replaces 100 after a fallback or on the spawn route; a cut-off invocation is run again at 25. The fences of items 3, 5 and 6 carry the chunk placeholder (the review found 5 and 6 still carrying the whole budget). Sizing canon: setup Phase 5, Batch execution; this is a paraphrase with a pointer. Pick-up: /reload-plugins.
+Verified: 2026-12-12 (tester, fix/f-610-guard-and-polish @ hb-20261212-01) — Walk of email-report on the sandbox (reads only), invoked by the tester with --budget 150. At the workspace 14-day TTL step 4a reported total 0, so 4a was re-run with a 1-day TTL (owner rule: production only if no good measurement otherwise; the TTL picks which programs 4a lists, 4c runs unchanged): 1086 stale, program budget 150. Item 3 by the chunk rule: two invocations, --limit 100 (26 s, documented 100, moreRemaining true) then --limit 50 (14 s, documented 50, moreRemaining false); cliRoute read in each summary, ran process, fellBack false; no line above 100, nothing cut off by the shell timeout. @ hb-20261212-01
 
 ## F-616 — VERIFIED
 Reported: 2026-12-11 (builder)
