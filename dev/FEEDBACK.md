@@ -3863,7 +3863,7 @@ What: The shared option reader takes a flag first occurrence and drops a repeat 
 Repro: Read doc-lib.mjs makeCliHelpers opt: argv.indexOf(name). Then run any script that uses it with one valued flag given twice, for example describe-batch.mjs with --limit 1 --limit 5 and --limit 0 semantics in mind: the first value is used and nothing says so
 Expected: One home for the rule: the refusal moves into makeCliHelpers (with the free-text exemption manifest.mjs has), manifest.mjs drops its own copy, and every script inherits it; or an owner WONTFIX. Not built in session G because doc-lib.mjs was session E file that round
 
-## F-619 — FIXED
+## F-619 — VERIFIED
 Reported: 2026-12-12 (builder)
 Severity: polish — nothing wrong is written; the cost is a slower refresh nobody can explain, and a VALIDATION arm that cannot see the route
 Source: session B3 of the one-process-describe program, after its handoff commit (2026-12-10); logged by session G
@@ -3871,6 +3871,7 @@ What: dashboard.mjs refresh keeps only the counts from its describe-batch child,
 Repro: Run dashboard.mjs refresh on a dashboard with programs behind, once with GS_SUPERADMIN_CLI_ROUTE=spawn and once without; compare the refresh summary's re-documentation block: both show the same counts and neither names the route
 Expected: The refresh summary's re-documentation block carries cliRoute (asked, ran) and the fallback's reason when there was one, and VALIDATION arm 6 reads the route from it instead of calling it blind
 Fix: 2026-12-12 (builder) — dashboard.mjs refresh hands on each describe-batch child cliRoute, as the child printed it, in the summary re-documentation block: redocumented.cliRoute.programs and .templates (a step that ran no child has no key). The email-engagement skill says once, after the report block, when either fell back, with the reason. test/dashboard.mjs holds it on the one case a user could not tell from the counts: the suite stand-in CLI has no stdio server, so both children ask for the process, fall back and say why. VALIDATION arm 6 (One-process describe route) reads the route from the summary where it said Blind. Pick-up: /reload-plugins for the skill; scripts through the workspace link.
+Verified: 2026-12-12 (tester, fix/f-610-guard-and-polish @ hb-20261212-01) — Verified from the suite and the reworded arm, no live arm (a refresh needs production). scripts/dashboard.mjs hands each describe-batch child cliRoute on verbatim under redocumented.cliRoute.programs and .templates; node test/dashboard.mjs on this tree: all 198 checks passed, among them PASS F-619 (asked for the process, ran one CLI start per describe, and says why, programs and templates). VALIDATION One-process describe route arm 6 now reads the route from redocumented.cliRoute (ran process, fellBack false; or fellBack true with fallbackWhy). The default-route value stays session C live arm. @ hb-20261212-01
 
 ## F-618 — FIXED
 Reported: 2026-12-11 (builder)
