@@ -1975,6 +1975,56 @@ check("fingerprint: malformed value rejected (exit 1)", r.code === 1 && /40-char
     refusals.every((x) => x.ok) && readFileSync(MQ, "utf8") === snap, refusals.filter((x) => !x.ok));
 }
 
+// ── F-608: a flag given twice is refused before anything is written ──────────
+{
+  const MR = join(ROOT, "repeat", "_manifest.json");
+  run("init", ["--manifest", MR, "--slug", "repeat", "--base-url", "https://a.example", "--environment", "sandbox"]);
+  const rows = join(ROOT, "repeat-rows.json");
+  writeFileSync(rows, JSON.stringify([{ id: "a", name: "A" }, { id: "b", name: "B" }, { id: "c", name: "C" }]));
+  run("upsert-batch", ["--manifest", MR, "--file", rows, "--domain", "d", "--id-field", "id", "--name-field", "name"]);
+  const snap = readFileSync(MR, "utf8");
+  let x = run("mark", ["--manifest", MR, "--key", "d/a", "--key", "d/b", "--status", "failed"]);
+  check("F-608 mark: --key given twice is refused (exit 1), names the flag and the keys-file way, writes nothing", x.code === 1 && /--key is given more than once/.test(x.stderr) && /--keys-file/.test(x.stderr) && readFileSync(MR, "utf8") === snap, x);
+  x = run("remove", ["--manifest", MR, "--key", "d/a", "--key", "d/b"]);
+  check("F-608 remove: --key given twice is refused the same way, nothing removed", x.code === 1 && /--key is given more than once/.test(x.stderr) && readFileSync(MR, "utf8") === snap, x);
+  // The class, not the two verbs of the report: any flag, any verb, wherever the repeat stands.
+  const others = [
+    ["mark", ["--manifest", MR, "--key", "d/a", "--status", "failed", "--status", "pending"], "--status"],
+    ["remove", ["--manifest", MR, "--keys-file", rows, "--keys-file", rows], "--keys-file"],
+    ["next", ["--manifest", MR, "--domain", "d", "--domain", "d"], "--domain"],
+    ["report", ["--manifest", MR, "--manifest", MR], "--manifest"],
+    ["upsert-batch", ["--manifest", MR, "--partial", "--partial", "--file", rows, "--domain", "d", "--id-field", "id"], "--partial"],
+  ].map(([v, args, flag]) => { const res = run(v, args); return { v, flag, ok: res.code === 1 && res.stderr.includes(`${flag} is given more than once`), res }; });
+  check("F-608 the class: a repeat of any flag on any verb is refused and writes nothing", others.every((o) => o.ok) && readFileSync(MR, "utf8") === snap, others.filter((o) => !o.ok));
+  x = run("mark", ["--manifest", MR, "--key", "d/a", "--status", "failed", "--error", "--boom"]);
+  const sameValue = run("upsert-batch", ["--manifest", MR, "--file", rows, "--id-field", "id", "--name-field", "id", "--domain", "d"]);
+  check("F-608 one VALUE given to two flags is no repeat (the sweep's surviving mutant: every token counted, not flags alone)", sameValue.code === 0 && sameValue.json?.nameField === "id", sameValue);
+  check("F-608 a value that only looks like a flag is no repeat: the mark goes through",x.code === 0 && JSON.parse(readFileSync(MR, "utf8")).inventory["d/a"].status === "failed", x);
+}
+
+// ── F-613: the name field is recorded in the stamp and read back ─────────────
+{
+  const MN = join(ROOT, "namefield", "_manifest.json");
+  run("init", ["--manifest", MN, "--slug", "namefield", "--base-url", "https://a.example", "--environment", "sandbox"]);
+  const rows = join(ROOT, "namefield-rows.json");
+  writeFileSync(rows, JSON.stringify([{ id: "a", title: "A", label: "LA" }, { id: "b", title: "B", label: "LB" }]));
+  const stampOf = (d) => JSON.parse(readFileSync(MN, "utf8")).domains_indexed?.[d];
+  let x = run("upsert-batch", ["--manifest", MN, "--file", rows, "--domain", "bare", "--id-field", "id"]);
+  check("F-613 a domain never given --name-field: the stamp carries no nameField key, the summary says null", x.code === 0 && !("nameField" in stampOf("bare")) && x.json?.nameField === null, { x, stamp: stampOf("bare") });
+  x = run("upsert-batch", ["--manifest", MN, "--file", rows, "--domain", "named", "--id-field", "id", "--name-field", "title"]);
+  check("F-613 a full upsert with --name-field records it beside idField", x.code === 0 && stampOf("named").nameField === "title" && stampOf("named").idField === "id" && x.json?.nameField === "title", { x, stamp: stampOf("named") });
+  x = run("upsert-batch", ["--manifest", MN, "--file", rows, "--domain", "named", "--id-field", "id"]);
+  check("F-613 a full upsert that omits the flag keeps the recording", x.code === 0 && stampOf("named").nameField === "title" && x.json?.nameField === "title", { x, stamp: stampOf("named") });
+  x = run("upsert-batch", ["--manifest", MN, "--file", rows, "--domain", "named", "--id-field", "id", "--name-field", "label", "--partial"]);
+  check("F-613 a partial upsert never changes the recording", x.code === 0 && stampOf("named").nameField === "title" && x.json?.nameField === "title", { x, stamp: stampOf("named") });
+  x = run("report", ["--manifest", MN]);
+  check("F-613 report hands the recording back, which is where refresh reads it", x.code === 0 && x.json?.domains_indexed?.named?.nameField === "title", x.json?.domains_indexed);
+  x = run("upsert-batch", ["--manifest", MN, "--file", rows, "--domain", "named", "--id-field", "id", "--name-field", "label"]);
+  check("F-613 passing the flag again on a full upsert changes the recording", x.code === 0 && stampOf("named").nameField === "label", { x, stamp: stampOf("named") });
+  x = run("upsert-batch", ["--manifest", MN, "--file", rows, "--domain", "named", "--id-field", "id", "--name-field", "nope"]);
+  check("F-613 a field no row carries is refused (F-421) and the recording stays", x.code === 1 && stampOf("named").nameField === "label", { x, stamp: stampOf("named") });
+}
+
 rmSync(ROOT, { recursive: true, force: true });
 
 console.log(failures ? `\n${failures} failure(s)` : "\nAll manifest ops checks passed");

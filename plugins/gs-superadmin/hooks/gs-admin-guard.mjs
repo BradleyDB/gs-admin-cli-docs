@@ -1882,30 +1882,63 @@ if (mentions.length) {
     const globals = new Set((catalog.globalFlags ?? []).map((gf) => String(gf.flag ?? "").split(/[\s=<[]/)[0]));
     // Always the ask, never the variable-subcommand deny: its hint says to rewrite a command, and here there may be none.
     const doubt = (text) => { if (!blindOnly.has(text)) { unknowns.push(text); blindOnly.add(text); } };
-    for (const m of mentions) {
-      const at = m.index + m[0].toLowerCase().lastIndexOf("gs-admin");
-      const tail = command.slice(m.index + m[0].length, m.index + m[0].length + 400).replace(/[\\`]\r?\n/g, " ");
-      if (/^[:/.!?@]/.test(tail)) continue; // `gs-admin: …`, `gs-admin/…`: prose or a path
+    // A flag's value this reader can step over whole: one run of plain characters, a simple variable or a
+    // <placeholder>, bare or in one pair of quotes, with something that ends a word after it (`a,b`, `json)`,
+    // `"$F"`). Nothing can stand INSIDE such a value. Any other value (quoted words, a substitution, a bracketed
+    // group, an escape) is not located at all: see `past` below (F-610).
+    const PLAIN_VALUE = /^(?:=|[ \t]+)(?:(["']?)(?:[\w.,:/?=+~-]+|\$\{?\w+\}?|%\w+%)\1|<[\w|/-]+>)(?=$|[\s)"'`;|&>])/;
+    // What follows a gs-admin, or stands at a word that begins a command: the command's words, what ended them, and
+    // `past`, where the first flag whose value is not a plain one ends (-1 when there is none).
+    const readCall = (tail) => {
       const words = [];
-      let end = "", skip = false;
+      let end = "", skip = false, past = -1;
       // A URL, a flag (with its =value), an output redirection (with its target), a variable or substitution, a word, an operator.
-      for (const lx of tail.matchAll(/https?:\/\/\S+|--?[A-Za-z][\w-]*(?:=[^\s"',)]*)?|>[>&|]?\s*[^\s;|&)"']*|\$\(|[$%@]\{?[\w:]+|`|[A-Za-z][\w-]*|[<|;&\n]/g)) {
+      const lex = /https?:\/\/\S+|--?[A-Za-z][\w-]*(?:=[^\s"',)]*)?|>[>&|]?\s*[^\s;|&)"']*|\$\(|[$%@]\{?[\w:]+|`|[A-Za-z][\w-]*|[<|;&\n]/g;
+      for (let lx; (lx = lex.exec(tail)); ) {
         const t = lx[0];
         if (skip) skip = false; // a flag's value
         else if (t.startsWith("-")) {
           if ((words.length && !globals.has(t)) || /^(?:--(?:mcp|help|version)|-h$)/.test(t)) { end = t; break; }
-          skip = valueFlags.has(t);
+          const flag = t.split("=")[0];
+          if (valueFlags.has(flag)) {
+            const after = lx.index + flag.length;
+            const plain = PLAIN_VALUE.exec(tail.slice(after));
+            if (plain) lex.lastIndex = after + plain[0].length;
+            else { if (past < 0) past = after; skip = !t.includes("="); }
+          }
         } else if (t.startsWith(">")) { if (words.length) break; }
         else if (/^[<|;&\n]/.test(t)) { end = /^<[\w /|-]+>/.test(tail.slice(lx.index)) ? "" : t; break; } // <command> is a placeholder
         else if (/^[$%@`]/.test(t)) { end = (t === "`" && !/\s/.test(tail[lx.index - 1] ?? "")) || /^\$\(\s*gs-admin\S* --version/.test(tail.slice(lx.index)) ? "" : "$"; break; } // `gs-admin` in markdown closes its own quote; a version report runs nothing else
         else if (!t.startsWith("http") && words.push(t) >= longest) break;
       }
+      return { words, end, past };
+    };
+    const notARead = (words) => domains.has(words[0]) && !words.some((_, n) => reads.has(words.slice(0, n + 1).join(" ")));
+    for (const m of mentions) {
+      const at = m.index + m[0].toLowerCase().lastIndexOf("gs-admin");
+      const from = m.index + m[0].length;
+      const far = command.slice(from, from + 4000).replace(/[\\`]\r?\n/g, " ");
+      const tail = far.slice(0, 400);
+      if (/^[:/.!?@]/.test(tail)) continue; // `gs-admin: …`, `gs-admin/…`: prose or a path
+      const { words, end, past } = readCall(tail);
       if (!words.length) {
         const fed = end === "<" || (!end.startsWith("-") && !/^["']/.test(tail) && /(?:^|[^|])\|&?\s*(?:&\s*)?$/.test(command.slice(Math.max(0, at - 20), at)));
         if (end === "--mcp" || fed) doubt("--mcp (the CLI's MCP server: the tool calls it is sent are not read here)");
         else if (end === "$") doubt("$…");
-      } else if (domains.has(words[0]) && !words.some((_, n) => reads.has(words.slice(0, n + 1).join(" ")))) {
+      } else if (notARead(words)) {
         doubt(words.join(" ") + (end === "$" ? " $…" : ""));
+      }
+      // A flag's value that is not a plain one (F-610). Where it ends is the shell's to say, and a reader that
+      // guesses takes part of the value for the command, or the command for part of the value. So this one does
+      // not look for the end: every word past the flag that begins a command is read as a command standing there,
+      // and one that is no read-only command spelled out asks. The reading above stands beside it, so this only
+      // adds. Bounded: 4,000 characters past the name.
+      if (past >= 0) {
+        for (const c of far.slice(past).matchAll(/(?<=^|[\s"'`(;|&])[A-Za-z][\w-]*/g)) {
+          if (!domains.has(c[0])) continue;
+          const call = readCall(far.slice(past + c.index));
+          if (notARead(call.words)) { doubt(call.words.join(" ") + (call.end === "$" ? " $…" : "")); break; }
+        }
       }
     }
   }

@@ -189,9 +189,20 @@ F-429 class; release-gate review of 0.37.0):
    ```
    node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest.json --keys-file .gs-superadmin/tmp/er-gap-stale.json --status stale --limit <program-budget>
    ```
-3. Describe stale + liveOnly (pending) programs — compact program docs, auto:
+3. Describe stale + liveOnly (pending) programs — compact program docs, auto. Never one
+   invocation for the whole program budget: a few hundred describes outrun the shell
+   timeout and the run is cut off with no summary. `<chunk>` is 100, or what is left of
+   `<program-budget>` when that is less. Run the line, read its summary, and run it again
+   until the invocations' `documented` + `failed` counts add up to `<program-budget>` or
+   a summary reads `moreRemaining: false` or carries `aborted` (stop there and report it
+   in step 7). Read `cliRoute` in each summary: when
+   `fellBack` is true, or `ran` is not `"process"`, tell the user once and use 25 for
+   `<chunk>` from then on; an invocation cut off with no summary lost nothing (each
+   program was marked as its doc landed), so run it again at 25 (sizing canon: setup
+   Phase 5, "Batch execution"). The describe lines of items 4, 5 and 6 are sized the same
+   way, each against its own budget:
    ```
-   node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <journey-domain> --command "gs-admin --json jo p describe --id {id} --no-cache" --out-dir <slug>/<journey-domain> --limit <program-budget>
+   node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <journey-domain> --command "gs-admin --json jo p describe --id {id} --no-cache" --out-dir <slug>/<journey-domain> --limit <chunk>
    ```
 4. Upgrade stub programs (same command plus `--upgrade`, remaining program budget).
 5. Missing referenced templates — register, mark the ones the manifest still holds as

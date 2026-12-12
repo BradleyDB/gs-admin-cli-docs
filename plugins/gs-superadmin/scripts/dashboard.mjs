@@ -1170,8 +1170,13 @@ function redocument(ctx, { spec, estimate, runDir }) {
     const documented = Number(s.documented ?? 0);
     const failed = Number(s.failed ?? (Array.isArray(s.failures) ? s.failures.length : 0));
     out.calls += documented + failed;
-    return { documented, failed, moreRemaining: !!s.moreRemaining, aborted: s.aborted ?? null, failures: s.failures ?? [] };
+    // cliRoute is the child's own object, handed on as it printed it (describe-batch's header owns the shape): which
+    // route the describes ran, and why when it fell back to one CLI start per describe (F-619). null from a child
+    // that printed none.
+    return { documented, failed, moreRemaining: !!s.moreRemaining, aborted: s.aborted ?? null, failures: s.failures ?? [], cliRoute: s.cliRoute ?? null };
   };
+  /** The route of one step's child, under the step's name; a step that ran no child has no key. */
+  const routed = (step, r) => { if (r.cliRoute) (out.cliRoute ??= {})[step] = r.cliRoute; };
   // Programs first: the ones the list holds (an unlisted program has no row to register and stays named).
   const kb = estimate.kb ?? {};
   if (budget > 0 && kb.keysFile && existsSync(kb.keysFile)) {
@@ -1185,6 +1190,7 @@ function redocument(ctx, { spec, estimate, runDir }) {
     const folder = kbFolder(ctx, domain);
     out.folder = { passed: folder.folder, workspaceRelative: folder.workspaceRelative, ...(folder.note ? { note: folder.note } : {}) };
     const r = batch(["--manifest", manifestPath, "--domain", domain, "--command", "gs-admin --json jo p describe --id {id}", "--doc-mode", "program", "--out-dir", folder.folder, "--keys-file", kb.keysFile], budget);
+    routed("programs", r);
     out.programs.documented = r.documented;
     out.programs.failed = r.failed;
     out.programs.remaining = Math.max(0, out.programs.behind - out.programs.unlisted - r.documented);
@@ -1208,6 +1214,7 @@ function redocument(ctx, { spec, estimate, runDir }) {
     const tplFolder = kbFolder(ctx, t.domain);
     if (!out.folder) out.folder = { passed: tplFolder.folder, workspaceRelative: tplFolder.workspaceRelative, ...(tplFolder.note ? { note: tplFolder.note } : {}) };
     const r = batch(["--manifest", manifestPath, "--domain", t.domain, "--command", "gs-admin --json jo email template --id {id}", "--doc-mode", "template", "--out-dir", tplFolder.folder, "--keys-file", t.keysFile], budget);
+    routed("templates", r);
     out.templates.documented = r.documented;
     out.templates.failed = r.failed;
     out.templates.remaining = Math.max(0, t.planned - r.documented);

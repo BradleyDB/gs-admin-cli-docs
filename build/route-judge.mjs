@@ -325,7 +325,10 @@ function runFull() {
     const designer = gate.s.docMode === "designer";
     const total = gate.s.domainProgress?.total ?? null;
     const t0 = Date.now();
-    const d = { invocations: 0, documented: 0, calls: 0, ms: 0, slowestMs: 0, slowestPerAssetMs: 0, processStarts: 0, fellBack: 0, notOnRequested: 0 };
+    // `ran`: every cliRoute.ran the domain's summaries reported, in first-seen order (F-618) — a rollback or
+    // fallback run otherwise reads the same as a process run in the table. null (a run that made no call, or
+    // whose command the process cannot carry) prints as "none".
+    const d = { invocations: 0, documented: 0, calls: 0, ms: 0, slowestMs: 0, slowestPerAssetMs: 0, processStarts: 0, fellBack: 0, notOnRequested: 0, ran: /** @type {string[]} */ ([]) };
     /** @type {string} */
     let ended = "complete";
     for (;;) {
@@ -340,6 +343,7 @@ function runFull() {
       if (s.documented > 0) d.slowestPerAssetMs = Math.max(d.slowestPerAssetMs, r.ms / s.documented);
       if (c.fellBack) d.fellBack++;
       if (c.ran !== null && c.ran !== c.requested) d.notOnRequested++;
+      if (!d.ran.includes(c.ran ?? "none")) d.ran.push(c.ran ?? "none");
       if (s.aborted?.reason === "auth") { ended = "the token died"; tokenDied = true; break; }
       if (s.aborted) { ended = `aborted: ${s.aborted.reason}`; break; }
       if (s.selected > 0 && s.documented === 0 && !cutOff(s)) { ended = "complete (only failed entries are left)"; break; }
@@ -359,14 +363,14 @@ function runFull() {
       secondsPerAsset: d.documented ? +(d.ms / 1000 / d.documented).toFixed(2) : null,
       secondsPerCall: d.calls ? +(d.ms / 1000 / d.calls).toFixed(2) : null,
       slowestChunkSecondsPerAsset: +(d.slowestPerAssetMs / 1000).toFixed(2), slowestInvocationSeconds: +(d.slowestMs / 1000).toFixed(0),
-      processStarts: d.processStarts, runsThatFellBack: d.fellBack,
+      processStarts: d.processStarts, runsThatFellBack: d.fellBack, ran: d.ran,
     }, ok);
   }
-  console.log("\n| Domain | Documented / entries (left failed) | Minutes | Invocations | s per asset (slowest chunk) | s per call | Fell back | Ended | Verdict |");
-  console.log("|---|---|---|---|---|---|---|---|---|");
+  console.log("\n| Domain | Documented / entries (left failed) | Minutes | Invocations | s per asset (slowest chunk) | s per call | Ran | Fell back | Ended | Verdict |");
+  console.log("|---|---|---|---|---|---|---|---|---|---|");
   for (const r of rows) {
-    if (r.skipped) { console.log(`| ${r.domain} | — | — | — | — | — | — | ${r.skipped} | ${r.verdict} |`); continue; }
-    console.log(`| ${r.domain} | ${r.documented} / ${r.entries} (${r.failedAtEnd}) | ${r.minutes} | ${r.invocations} | ${r.secondsPerAsset} (${r.slowestChunkSecondsPerAsset}) | ${r.secondsPerCall} | ${r.runsThatFellBack} | ${r.ended} | ${r.verdict} |`);
+    if (r.skipped) { console.log(`| ${r.domain} | — | — | — | — | — | — | — | ${r.skipped} | ${r.verdict} |`); continue; }
+    console.log(`| ${r.domain} | ${r.documented} / ${r.entries} (${r.failedAtEnd}) | ${r.minutes} | ${r.invocations} | ${r.secondsPerAsset} (${r.slowestChunkSecondsPerAsset}) | ${r.secondsPerCall} | ${r.ran.join(", ") || "—"} | ${r.runsThatFellBack} | ${r.ended} | ${r.verdict} |`);
   }
   if (tokenDied) console.log("route-judge: the token died; the domains after the last row were not run");
 }

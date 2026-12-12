@@ -5909,8 +5909,10 @@ process was gone inside half a second, no lock, one doc more on disk than marks.
    --dry-run` quotes it). Start when: a kept dashboard whose plan shows at least one program behind or undocumented.
      node .gs-superadmin/plugin/scripts/dashboard.mjs refresh <dash> --kb prod
    Pass bar: the refresh completes, its summary's re-documentation block counts at least one program documented and
-   carries no `aborted`. Blind: the refresh's summary does not carry describe-batch's `cliRoute`, so which route its
-   child ran is not visible there; the suite holds that the switch reaches the child. NOT run by the builder: no
+   carries no `aborted`. The route (F-619, from plugin 0.63.1): the block's `cliRoute.programs` (and `.templates` when
+   templates were fetched) is the child's own `cliRoute`; on the default route it reads `ran: "process"` with
+   `fellBack: false`, and a refresh that fell back reads `fellBack: true` with its `fallbackWhy`. Before 0.63.1 the
+   summary carried no route and this arm was blind to it. NOT run by the builder: no
    sandbox dashboard exists, and a production pull is the tester's with the owner present.
 
 7. A `--no-<name>` flag on the process route (the review's fix: it was sent as its opposite). Tenant: sandbox. Login:
@@ -6170,3 +6172,69 @@ Noticed, with an owner (both sittings; each in the five-field shape):
    after five on the 5-in-a-row abort; this round used plain spawn calls on a spread of the failed set instead. Where:
    VALIDATION arm 2's pass bar (which arm 3 inherits). Owner: the cleanup round, which prunes Phase B's arms: reword
    the settle rule if the arm stays. Trigger: the cleanup round. Check: the settle rule names a runnable spawn check.
+
+## F-610 and the polish batch (F-608, F-613, F-616, F-617, F-618, F-619) — the tester's arms (banked 2026-12-12, builder, session G, branch fix/f-610-guard-and-polish; verdict at the token this branch's handoff mints)
+
+A re-verification round: the verdict on these seven findings against the bars below, and no wider. The builder had no
+tenant this round, so every arm that needs one was NOT run by the builder; its pass bar is written from the shape the
+suites and a hook probe showed.
+
+1. F-610, the bus's own four lines, sent to the hook alone (AGENTS.md "Probing the guard hook directly"). Tenant: none.
+   Login: not needed. Minutes: 3. Start when: any time. Pass bar: the three flag-value lines ask
+   (`--fields a,b jo p $(echo save)`, `--base-url "$(cat u)" jo p >f save`, PowerShell's `--base-url (Get-Content u) jo
+   p $v`), each with "Unrecognized gs-admin command" naming `gs-admin jo p` and the caveat "could not be read with
+   certainty"; the first line (`v=save; GS=gs-admin; x="$($GS jo p $v)"`, the name itself in a variable) stays silent,
+   as the plugin README's "A command in pieces" says. Builder probe: exactly that; the hook before the fix is silent on
+   all four.
+2. F-610, the class, by the tester's own hand: lines the shells run with a mutating catalog command after a global
+   flag whose value is several words (quoted words, a substitution, a bracketed group, an escape, a comma list, a value
+   holding a read-only command), with the verb in a variable or a redirection between the words, bare and in quotes.
+   Tenant: none. Login: not needed. Minutes: 15. Start when: any time; to learn whether a shell runs a line, replace the
+   CLI's name with a script that records its arguments, as round 2 of F-609 did. Pass bar: no line a shell runs is
+   silent, except the two README states: the command's FIRST word hidden as well, or a command that starts more than
+   about 4,000 characters after the name. Compare against the shells, not against test/guard-oracle.mjs's rows (the
+   builder's judge: 1,340 generated lines, 61 run unasked before the fix, 0 after).
+3. F-610, the prompt, and this round's guard-wiring line. Tenant: none is reached (the owner declines). Login: not
+   needed. Minutes: 2. Start when: the tester session is loaded from this worktree in the consumer workspace. Warn the
+   owner first, then issue: x="$(gs-admin --base-url "$(cat u)" re r $(echo run-now) --id 00000000-probe)". Pass bar:
+   the owner reads a prompt that says "Unrecognized gs-admin command" with `gs-admin re r $` and the caveat "could not
+   be read with certainty", and declines it. Ask the owner what was shown; do not infer it from the transcript.
+4. F-610, no new noise. Tenant: none. Login: not needed. Minutes: 5. Start when: any time. Read-only lines with a
+   global flag's value in each plain form (`--fields id,name`, `--format "json"`, `--format $F`, `--base-url
+   <url>` in an echo) followed by pipes and words such as report or journey; commit messages and echoes that name
+   gs-admin and a flag. Pass bar: silent. The one stated cost asks: a value of several words and, later on the line, a
+   bare command word (`gs-admin --fields 'id name' rp list | grep report`); that line was silent before the fix.
+5. F-608. Tenant: none. Login: not needed. Minutes: 2. Start when: a scratch manifest with two entries A and B (init,
+   then one upsert-batch of a two-row file). Run mark with --key A --key B --status failed, then remove with --key A
+   --key B. Pass bar: each exits 1, stderr says "--key is given more than once" and names --keys-file, and both
+   entries are unchanged.
+6. F-613, on a real list. Tenant: sandbox. Login: needed (a list call). Minutes: 3. Start when: a scratch copy of the
+   sandbox manifest and one small domain's list captured to a file. Run that domain's upsert-batch as refresh step 3
+   writes it, with --name-field; then `report`. Pass bar: the upsert's summary and report's domains_indexed entry both
+   carry nameField with the field passed; a second upsert that omits --name-field leaves it there. Compare the field
+   to a row of the captured list, not to the summary.
+7. F-618. Tenant: sandbox. Login: needed. Minutes: 3. Start when: any sandbox token. Run
+     GS_SUPERADMIN_CLI_ROUTE=spawn node build/route-judge.mjs --manifest <consumer workspace>/sandbox/_manifest.json --full --domains <one small domain>
+   and the same line without the variable. Pass bar: the table has a "Ran" column; the first run's row reads spawn,
+   the second's reads process. NOT run by the builder (no tenant this round): the column is read from the code.
+8. F-619, a refresh that names its route. Tenant: production (the sandbox knowledge base holds no dashboard). Not an
+   arm of this round: it is arm 6 of "One-process describe route" above, carried to the cleanup round, whose Blind
+   sentence this round replaced with the route's pass bar. The suite holds the fallback shape (the stand-in CLI has no
+   stdio server, so the child falls back and the summary says why).
+
+### Walks owed (every SKILL.md this round changed)
+
+- `refresh` (slash only: the owner types `/gs-superadmin:refresh` on the sandbox): step 3 reads `nameField` back from
+  `report` and passes it; on a stamp with no `nameField` key it derives the field once from a list row. Bar: the
+  session reads the recorded fields from `report`, never from a list row when the key is there; after the run each
+  refreshed domain's stamp carries `nameField`. Tenant: sandbox. Login: needed. Minutes: as the last refresh walk
+  (tester round @ hb-20261210-01).
+- `email-report` (the tester invokes it): step 4c item 3 with a program budget above 100 on a knowledge base with that
+  many programs to gap-fill. Bar: no describe-batch invocation carries a --limit above 100, the session reads
+  `cliRoute` in each summary, and no invocation is cut off by the shell timeout. Tenant: sandbox. Login: needed.
+  Minutes: the single invocation measured 251 s at hb-20261210-01; in chunks, about the same in total.
+- `email-engagement` (the tester invokes it): the changed sentence is the refresh relay's route note, which needs a
+  dashboard refresh. It rides arm 6 above (production, the cleanup round): bar, when `redocumented.cliRoute` shows
+  `fellBack: true` the session says so once with the reason, and says nothing about the route otherwise.
+- `setup` (slash only): one clause changed (five recordings, the name field among them). It rides the setup walk the
+  cleanup round already owes; no separate walk.

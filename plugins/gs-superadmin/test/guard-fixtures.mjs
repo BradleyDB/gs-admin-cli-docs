@@ -431,6 +431,27 @@ check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.r
     x = run(line, tool);
     check(`F-609 not silent: ${JSON.stringify(line)}`, x.decision === "ask" && x.reason.includes("quote-blind"), x.raw);
   }
+  // A global flag's value of more than one word (F-610). The net does not look for the value's end: past such a flag,
+  // every word that begins a command is read as a command standing there. The real shells judge the class in
+  // test/guard-oracle.mjs; here, the bus's own lines, what the reading costs, and what it leaves alone.
+  for (const [line, tool] of [
+    ["x=\"$(gs-admin --fields a,b jo p $(echo save))\""], ["x=\"$(gs-admin --base-url \"$(cat u)\" jo p >f save)\""], ["$v='save'; gs-admin --base-url (Get-Content u) jo p $v", "PowerShell"],
+    ["x=\"$(gs-admin --fields=a,b jo p $v)\""], ["x=\"$(gs-admin --fields a\\ b jo p $v)\""], ["x=\"$(gs-admin --fields 'jo p list' jo p $v)\""], // a read spelled out INSIDE the value hides nothing after it
+    ["x=\"$(gs-admin --base-url '" + "a ".repeat(300) + "' jo p $v)\""], // a value longer than the first reading's 400 characters
+    ["x=\"$(gs-admin --fields 'id name' rp list | grep report)\""], ["gs-admin --fields 'id name' rp list | grep report"], // the stated cost: a command word later on the line, after a value of several words
+  ]) {
+    x = run(line, tool);
+    check(`F-610 not silent: ${JSON.stringify(line.length > 120 ? line.slice(0, 60) + "…" + line.slice(-30) : line)}`, x.decision === "ask" && x.reason.includes("quote-blind"), x.raw);
+  }
+  for (const [line, tool] of [
+    ["x=\"$(gs-admin --fields id,name rp list | grep report)\""], ["x=\"$(gs-admin --format \"json\" rp list | grep report)\""], ["x=\"$(gs-admin --format $F jo p list | grep journey)\""], ["x=\"$(gs-admin --format \"${F}\" jo p list | grep journey)\""],
+    ["x=\"$(gs-admin --base-url \"$(cat u)\" jo p list --id 1)\""], ["x=\"$(gs-admin --fields 'id name' rp list)\""], ["x=\"$(gs-admin --base-url \"$(cat conf/re/url)\" jo p list)\""], // a command word inside a path begins no command ["$x = \"$(gs-admin --base-url (Get-Content u) jo p list)\"", "PowerShell"],
+    ["echo \"gs-admin --base-url <url> switches tenants; see the journey module\""], ["git commit -m \"fix: gs-admin --base-url value handling in the journey reader\""],
+    ["v=save; GS=gs-admin; x=\"$($GS jo p $v)\""], // the name itself in a variable: the plugin README's "A command in pieces"
+  ]) {
+    x = run(line, tool);
+    check(`F-610 stays silent: ${JSON.stringify(line)}`, x.silent, x.raw);
+  }
   {
     // every two-word mutating command the catalog lists, long and short, with something between it and the name
     const cat = JSON.parse(readFileSync(join(dirname(HOOK), "..", "reference", "catalog.json"), "utf8"));
