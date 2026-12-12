@@ -3857,6 +3857,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-621 — OPEN
+Reported: 2026-12-12 (builder)
+Severity: polish — the guard asks where it could stay silent, and never the other way; the same on dev's hook, so not from this round
+Source: G-V Noticed item 4 @ hb-20261212-01 (the tester's verdict report on PR 86)
+What: The guard's variable-subcommand coaching fires on a heredoc body that is only data for cat, and the excerpt it quotes is cut mid-token
+Repro: In a workspace, send the hook a Bash payload whose command is cat with a heredoc, the body holding a line that names gs-admin with the subcommand in a variable (for example a JSON probe payload). The ask quotes an excerpt that ends inside a token
+Expected: Either the quoted excerpt is a whole command as the guard read it, or an owner WONTFIX: a heredoc body can be a script, so asking is the safe side and silence is not the goal
+
 ## F-620 — VERIFIED
 Reported: 2026-12-12 (builder)
 Severity: polish — no shipped skill line repeats a flag; a caller who does is told it worked, as F-608 was for manifest.mjs
