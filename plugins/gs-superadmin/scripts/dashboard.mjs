@@ -2563,7 +2563,9 @@ const USAGE =
 const VERBS = ["new", "next", "answer", "change", "save", "list", "status", "refresh", "rebuild", "publish", "publish-target", "report", "export", "import", "health", "account", "native-plan", "native-record", "native-verify", "costs", "questions"];
 async function main() {
   const [verb, ...rest] = process.argv.slice(2);
-  const helpers = makeCliHelpers("dashboard.mjs", rest);
+  // The flags `account` reads more than once (verbAccount's all()); any other
+  // flag given twice is refused by the bag (F-620).
+  const helpers = makeCliHelpers("dashboard.mjs", rest, { repeatable: ["--internal-domain", "--test-account", "--account-field"] });
   const { opt, finish } = helpers;
   /** @type {import("./doc-lib.mjs").FailFn} */
   const fail = helpers.fail;

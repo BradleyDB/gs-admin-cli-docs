@@ -1385,11 +1385,16 @@ export const ZERO_RESOLVE_HEAD = "resolves to no value on any of the";
 /**
  * FROZEN (B5 P1, 2026-08-16).
  * Two argv families, deliberately parallel today (DS-34 deferred consolidation):
- * @callback MakeCliHelpers (scriptName:string, argv:string[]) =>
+ * @callback MakeCliHelpers (scriptName:string, argv:string[],
+ *   rules?:{repeatable?:string[], freeText?:string[], repeatHints?:Object<string,string>}) =>
  *   {opt:(name:string, fallback?:*)=>*, fail:(msg:string)=>never,
  *    out:(obj:*)=>void}
  *   Last-token rule (F-165/F-171): a valued flag as the LAST token has lost
  *   its value → fail, never default. Booleans via argv.includes, never opt().
+ *   Repeat rule (F-608, moved here by F-620): a flag given twice is refused
+ *   when the bag is made, before the script does anything; `rules` names the
+ *   flags a script reads more than once, the free-text flags whose value is
+ *   never counted, and a hint per flag for the refusal.
  * parseFlags (jo-report.mjs:108): declarative {repeatable[], boolean[]} maps →
  *   flags object; used by the report family (6 scripts).
  */
@@ -1416,14 +1421,48 @@ export const ZERO_RESOLVE_HEAD = "resolves to no value on any of the";
 /**
  * @param {string} scriptName
  * @param {string[]} argv
+ * @param {{repeatable?: string[], freeText?: string[], repeatHints?: Record<string, string>}} [rules]
+ *   repeatable: flags the script reads more than once (its own reader), never
+ *   refused for a repeat; freeText: flags whose VALUE is free text and is never
+ *   counted, even when it reads like a flag; repeatHints: one sentence added to
+ *   the refusal for that flag (manifest's --key points at --keys-file).
  * @returns {{opt: {(name: string, fallback: string): string, (name: string): string|undefined}, fail: FailFn, out: (obj: *) => void, finish: (obj: *, code?: number) => Promise<never>}}
  */
-export function makeCliHelpers(scriptName, argv) {
+export function makeCliHelpers(scriptName, argv, { repeatable = [], freeText = [], repeatHints = {} } = {}) {
   /** @type {FailFn} */
   const fail = (msg) => {
     console.error(`${scriptName}: ${msg}`);
     process.exit(1);
   };
+  // A flag given twice is refused, in every script that reads its flags
+  // through this bag (F-608 in manifest.mjs, moved here by F-620). opt() reads
+  // a flag's first occurrence, so a repeat was dropped without a word and the
+  // run went on with the first value. The refusal comes when the bag is made,
+  // before the script loads or writes anything, and it covers booleans too
+  // (`--partial --partial`), which never pass through opt(). Only tokens that
+  // begin with `--` are counted, so one VALUE given to two flags is no repeat;
+  // the value of a free-text flag is never counted (describe-batch hands a
+  // CLI's own message to manifest's `mark --error`, and a message that reads
+  // `--manifest` must not stop the run recording it). A flag the script reads
+  // more than once by design is declared repeatable in its call, by name. One
+  // limit, on the loud side: any other VALUE spelled exactly like a flag
+  // already given reads as a repeat (the refusal names the token, nothing is
+  // done). A repeat standing last has also lost its value if it takes one
+  // (F-171), and the message says so in the words that rule's arm reads.
+  {
+    const seen = new Set();
+    for (const [i, t] of argv.entries()) {
+      if (!t.startsWith("--") || freeText.includes(argv[i - 1]) || repeatable.includes(t)) continue;
+      if (seen.has(t)) {
+        fail(
+          `${t} is given more than once — each flag is read once, so the repeat would be dropped without a word; nothing was written.` +
+            (i === argv.length - 1 ? ` The repeat stands last with nothing after it: ${t} requires a value if it takes one.` : "") +
+            (Object.hasOwn(repeatHints, t) ? ` ${repeatHints[t]}` : "")
+        );
+      }
+      seen.add(t);
+    }
+  }
   // Two call signatures (DS-46 strict list): a fallback given means the
   // result is always a string; without one it may be undefined.
   /**

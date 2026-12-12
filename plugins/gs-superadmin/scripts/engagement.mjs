@@ -5210,7 +5210,10 @@ const EXIT = { ok: 0, failed: 1, "token-expired": 3, partial: 4, "needs-pick": 6
 
 async function main() {
   const [mode, ...argv] = process.argv.slice(2);
-  const helpers = makeCliHelpers("engagement.mjs", argv);
+  // The flags read with all() below; any other flag given twice is refused by the bag (F-620).
+  const helpers = makeCliHelpers("engagement.mjs", argv, {
+    repeatable: ["--account-field", "--account-list", "--expected-reason", "--internal-domain", "--name", "--test-account", "--unsubscribe-link"],
+  });
   const { opt, finish } = helpers;
   /** @type {import("./doc-lib.mjs").FailFn} */
   const fail = helpers.fail;

@@ -21,6 +21,10 @@ history when this file was introduced.
 - **`manifest.mjs` refuses a flag given twice.** `mark --key A --key B` marked A, dropped B
   without a word and exited 0; `remove` did the same. Any repeated flag on any verb now
   exits 1 before anything is written, and the message for `--key` points at `--keys-file`.
+  The same refusal now holds in every plugin script that reads its flags through the
+  shared helper (`describe-batch.mjs --limit 1 --limit 5` used the first value and said
+  nothing); a flag a script reads more than once by design (`--internal-domain`, `--set`,
+  `--object` and the others its usage marks with `...`) is still taken every time.
 - **The name field is recorded.** A full `upsert-batch` that passes `--name-field` records
   it in the domain's stamp beside the id and date fields, and a refresh reads it back from
   `report` and passes it again, where each session used to work it out from a list row. A

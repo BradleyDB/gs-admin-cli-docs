@@ -506,41 +506,20 @@ const verb = argv[0];
 // empty skill-fence budget substitution; for mark --limit that meant the
 // control silently stopped controlling). Every flag read through opt() here
 // takes a value — booleans are read with argv.includes — so the guard cannot
-// misfire on a valid spelling.
-const helpers = makeCliHelpers("manifest.mjs", argv);
+// misfire on a valid spelling. A flag given twice is refused by the same bag
+// (F-608's rule, moved to doc-lib by F-620): every flag here means one thing
+// once, --error and --reason carry free text (a CLI's own message), and a
+// repeated --key points at --keys-file.
+const helpers = makeCliHelpers("manifest.mjs", argv, {
+  freeText: ["--error", "--reason"],
+  repeatHints: { "--key": "For several keys, write them to a JSON array and pass --keys-file <file>." },
+});
 const { opt, out, finish } = helpers;
 // Explicit annotation on `fail`'s own declaration (DS-46 strict list; the type
 // is doc-lib's FailFn — its comment carries the rule): every `if (!x) fail(…)`
 // below narrows x only through this line.
 /** @type {import("./doc-lib.mjs").FailFn} */
 const fail = helpers.fail;
-
-// A flag given twice is refused, for every verb (F-608). opt() reads a flag's
-// first occurrence, so `mark --key A --key B` marked A, dropped B without a
-// word and exited 0, and `remove` did the same. Every flag here means one
-// thing once, so a repeat is a caller's mistake whichever flag it is; the
-// refusal comes before anything is loaded or written. The value of a
-// free-text flag is never counted: describe-batch hands a CLI's own message to
-// `mark --error`, and a message that happened to read `--manifest` must not
-// stop the run that is recording it. One limit, on the loud side: any other
-// VALUE spelled exactly like a flag already given reads as a repeat (the
-// refusal names the token, and nothing is written). A repeat standing last
-// has also lost its value if it takes one (F-171), and the message says so.
-{
-  const FREE_TEXT_FLAGS = new Set(["--error", "--reason"]);
-  const seen = new Set();
-  for (const [i, t] of argv.entries()) {
-    if (i === 0 || !t.startsWith("--") || FREE_TEXT_FLAGS.has(argv[i - 1])) continue;
-    if (seen.has(t)) {
-      fail(
-        `${t} is given more than once — each flag is read once, so the repeat would be dropped without a word; nothing was written.` +
-          (i === argv.length - 1 ? ` The repeat stands last with nothing after it: ${t} requires a value if it takes one.` : "") +
-          (t === "--key" ? " For several keys, write them to a JSON array and pass --keys-file <file>." : "")
-      );
-    }
-    seen.add(t);
-  }
-}
 
 const VERBS = new Set(["init", "upsert-batch","mark", "next", "stub", "crawl", "report", "remove", "exclude", "block", "reconcile-docs"]);
 
