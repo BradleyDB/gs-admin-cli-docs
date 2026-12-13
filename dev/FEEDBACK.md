@@ -3874,6 +3874,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-624 — OPEN
+Reported: 2026-12-12 (builder)
+Severity: polish — nothing wrong is written; an ingest, a refresh and above all a Data Designs pass take longer than they need to
+Source: session E of the one-process-describe program, 2026-12-12: the measurements of that plan's open items 5, 6 and 7 and the owner's rulings on each (the plan's R16, R17, R18); GitHub issue 12 is the public home of the first part
+What: Describes and Data Design drilldowns still run one call at a time, a merge task's fields are each asked again, and repeat CLI starts on the old route pay the version check
+Repro: Measured on one sandbox at CLI 1.0.14, one long-lived CLI process, every answer equal by fingerprint to its one-at-a-time answer, no failed call and no rate limit: eighty describes over five domains took 10.9 s one at a time, 5.6 s at two at once, 2.9 s at four and 1.5 s at eight; the recorded calls of three Data Designs took 120.7 s one at a time, 59.5 s at two, 29.5 s at four and 17.9 s at eight. Of those recorded calls nine in ten were one field's detail; in a seven-task design about two thirds of the field calls were on merge tasks, each naming a source task and repeating that task's field (a renamed display name is in the merge task's own answer; a changed output alias is not). A CLI start spends about 0.35 s on its version check
+Expected: Owner rulings 2026-12-12, one session after the release that ships the one-process route, ideally the following release: (1) describe-batch lets its describes and designer drilldowns overlap on the one process, keeping doc and mark order and restating the designer mode's rewrite-after-every-call guarantee, with a rule for a timeout while other calls are in flight; (2) the designer mode skips the per-field calls of a merge task by default and says so where a user reads it (a merge's fields lose the detail only the per-field call gives, measured: the output alias when a merge changes it), with an option to document a design in full and its time cost named; fetch, union, transform and pivot tasks keep asking field by field (a merge adds no field, a union or transform can); first record a design with a union and a transform, and ask the owner at kickoff how a merge's fields appear in the dependency report; (3) --skip-version-check on repeat CLI starts only, the first start of a run keeping the check, which is the one thing that stops an outdated CLI
+
 ## F-623 — OPEN
 Reported: 2026-12-12 (builder)
 Severity: polish — nothing written is wrong; a doc's last-run and next-run values are a past read with no label, as they have always been, and a session may quote them as current
