@@ -6357,3 +6357,55 @@ both hb-20261212-01; PR #86 OPEN, CLEAN, every check pass). Each arm is checkpoi
   say. Changed 4 (data-management), new 0, unchanged 5,639; 3b: unreadable 0, nothing to describe; the Not-checked
   block read from the fresh report (7 lines). Noticed: the rules-engine stamp stays without `nameField` on any refresh
   whose 2-day window holds no edited rule (see the round's Noticed line).
+
+## F-614 — a rule that only ran is not a changed rule: the tester's arms (banked 2026-12-12, builder, session E, branch fix/f-614-run-dates; verdict at the token this branch's handoff mints)
+
+A re-verification round: the verdict on F-614's requirement 1 (the fingerprint) against the bars below, and no wider.
+Requirement 2 (how run dates read) is F-623, deferred on the owner's ruling, and is not judged here. Builder
+measurements of 2026-12-12 on a sandbox at CLI 1.0.14, the tree exported before each live run: the F-611 judge (`node
+build/fingerprint-judge.mjs --manifest <scratch copy> --per-domain 5 --runs 3`) exit 0, every sampled domain n/n, n/n;
+every rule of the sandbox described again and compared with the payload in its two-day-old doc: one differed in
+content, in `data.ruleDetails.lastRunDate` and `data.ruleDetails.nextScheduledRun` and nothing else, and under the new
+definition it reads unchanged; over those captured payloads the new definition moves every rule's fingerprint and no
+other domain's. Two snapshots of every describable domain a few minutes apart differed nowhere.
+
+1. The rule that ran, live. Tenant: sandbox. Login: needed (one describe). Minutes: 5. Start when: a sandbox token,
+   and the consumer workspace's sandbox knowledge base still holds a rules-engine doc whose payload has a numeric
+   `nextScheduledRun` (one doc had on 2026-12-12; find it with a search for `"nextScheduledRun": 1` over
+   `sandbox/rules-engine`). Steps, all in a scratch folder, never the real knowledge base: copy `sandbox/_manifest.json`
+   and that one doc; with a few lines of node, take `canonicalFingerprint(parseDocJson(<the doc's text>))` from THIS
+   worktree's `scripts/doc-lib.mjs`, write it as that entry's `fingerprint` in the scratch manifest, point its
+   `doc_path` at the scratch copy of the doc and set its `status` to `stale`; then run this worktree's
+   `describe-batch.mjs --manifest <scratch manifest> --domain rules-engine --out-dir <scratch>/rules-engine --keys-file
+   <a file holding that one key> --if-changed`. Pass bar: first show the arm is not vacuous: a fresh `gs-admin --json re
+   r describe --id <that id>` has a `lastRunDate` or `nextScheduledRun` that differs from the doc's (if both are equal
+   the rule has not run since the doc was written: say so and fall back to arm 2 alone). Then: the summary reads
+   `skippedUnchanged` 1, `documented` 0, `unchangedKeys` names the key, and the scratch doc's bytes are unchanged.
+   Control, the independent half: the same seeded scratch, with the fingerprint taken by and the batch run from the main
+   checkout's scripts on `dev` (the unfixed definition): `documented` 1. NOT run live by the builder as a batch (the
+   token ran out); the builder ran its offline equal over the captured payloads (one rule differs under the old
+   definition and not under the new).
+2. Every rule re-documents once, and only rules. Tenant: sandbox. Login: needed. Minutes: 6. Start when: a sandbox
+   token and a scratch copy of the sandbox manifest with its docs left where they are (run from the consumer workspace
+   so each recorded `doc_path` resolves, writing to a scratch `--out-dir`, with `--doc-mode raw` so no compact renderer
+   is involved). Run this worktree's `describe-batch.mjs --domain rules-engine --statuses documented --limit 20
+   --if-changed` twice, then the same twice for `--domain journey`. Pass bar: rules-engine: the first run documents
+   20 and skips 0 (each stored fingerprint was taken with the run dates in it), the second selects nothing new or
+   skips all 20; journey: the first run already skips every entry whose stored fingerprint is current (on 2026-12-12
+   every sampled program's was), which is what "no other domain moves" means. The scratch manifest is marked by these
+   runs; the real one is never passed.
+3. The judge, once. Tenant: sandbox. Login: needed. Minutes: 3 for two domains (the builder's full run took about 8).
+   `node build/fingerprint-judge.mjs --manifest <a scratch copy of the sandbox manifest> --domains
+   rules-engine,rules-engine-chains --per-domain 5 --runs 3`. Pass bar: exit 0, both domains n/n, n/n. This is the
+   builder's instrument re-run, not an independent source: it shows the per-call paths still hold on the changed
+   table, and cannot see a run date (two describes back to back agree on it).
+
+### Walks owed (every SKILL.md this round changed)
+
+- `refresh` (slash only: the owner types `/gs-superadmin:refresh --document` on the sandbox, with a small `--budget`).
+  The changed passage is the `--if-changed` paragraph: a rule that only ran is skipped, its run dates are as old as
+  the doc's own "captured" line and never `last_verified`, and after an update every rule re-documents once. Bar: when
+  the batch summary for rules-engine shows `skippedUnchanged` 0 with nearly every selected rule documented, the
+  session tells the owner it is most likely the one-time re-document after the update and not a change on the tenant.
+  Tenant: sandbox. Login: needed. Minutes: as the last refresh walk (tester round @ hb-20261212-01) plus the budgeted
+  rule batch; the tester may bank the remainder if the walk outgrows one token.
