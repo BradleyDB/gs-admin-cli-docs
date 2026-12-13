@@ -551,16 +551,24 @@
 
 // ── The transport seam ───────────────────────────────────────────────────────
 /**
- * The one seam between WHICH calls to make and HOW a call is executed. Only
- * the CLI transport ships (one `gs-admin` process per call). A workspace with
- * other access adds a transport without touching plan or reduce. The fetch
- * layer owns the payload file: a transport returns bytes, never writes them,
- * because click payloads are stripped before anything reaches disk.
+ * The one seam between WHICH calls to make and HOW a call is executed. Two
+ * ship: `pullTransport`, which a pull's fetch loop runs through (doc-lib's
+ * shared CLI transport: one long-lived CLI process with several report runs in
+ * flight, or one CLI start per call behind the route switch), and
+ * `cliTransport`, one synchronous CLI start for a caller's single read. A
+ * workspace with other access adds a transport without touching plan or
+ * reduce. The fetch layer owns the payload file: a transport returns bytes,
+ * never writes them, because click payloads are stripped before anything
+ * reaches disk.
  * @typedef {object} EngagementTransport
  * @property {string} name
- * @property {number} concurrency   calls it can hold in flight; the fetch loop uses 1 regardless
- * @property {(req: {id: string, argv: string[], timeoutMs: number}) => TransportResult} run
- * @typedef {{ok: boolean, status: ?number, stdout: string, stderr: string, timedOut: boolean, ms: number}} TransportResult
+ * @property {number} concurrency   calls it holds in flight at once; the fetch loop asks for that many and no more
+ * @property {(req: {id: string, argv: string[], timeoutMs: number}) => TransportResult | Promise<TransportResult>} run
+ * @property {() => import("./doc-lib.mjs").CliTransportReport} [report]   the route that ran (the shared CLI transport's own report)
+ * @property {() => Promise<void>} [close]   ends what the transport started; the caller that made it calls it
+ * @typedef {{ok: boolean, status: ?number, stdout: string, stderr: string, timedOut: boolean, ms: number, why?: ?string}} TransportResult
+ *   stderr: what the CLI said about THIS call, the field classifyFailure reads; why: the transport's own reason for a
+ *   failure, for a person (never classified: a dead CLI process's last words are about no one call, bus F-615)
  */
 import { readFileSync, appendFileSync, existsSync, mkdirSync, statSync, copyFileSync, openSync, readSync, closeSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -569,7 +577,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   makeCliHelpers, findWorkspaceDir, findWorkspaceCatalog, makeCommandResolver, assertReadOnlyCommand,
-  resolveCliArgv, isAuthDeath, readJsonFile, writeFileAtomicSync, writeBookkeepingSync, removeFileSync, acquireFileLock, sayLineSync, isMainModule, stripBom, cmpKey, termKey,
+  resolveCliArgv, resolveCliRoute, resolveCliOverlap, makeCliTransport, isAuthDeath, readJsonFile, writeFileAtomicSync, writeBookkeepingSync, removeFileSync, acquireFileLock, sayLineSync, isMainModule, stripBom, cmpKey, termKey,
   readKbIdentity,
 } from "./doc-lib.mjs";
 import { printable } from "./journal-lib.mjs";
@@ -1459,7 +1467,41 @@ export function makeGate({ catalog, hooksDir, readPaths = ENGAGEMENT_READ_PATHS,
 }
 
 /**
- * The CLI transport: one `gs-admin` process per call, argv array, no shell.
+ * The transport a PULL runs through: doc-lib's shared CLI transport (makeCliTransport), in this seam's shape. On the
+ * process route (the default) the run's first call is an ordinary CLI start compared against the long-lived process,
+ * every later report run, schema read and program read is a tool call on that ONE process, up to `overlap` of them in
+ * flight, and `whoami` (which has no tool) is a CLI start that runs alone. On the spawn route, or after a fallback,
+ * every call is one CLI start, one at a time, as before. The transport runs a command only when its catalog entry
+ * passed the read-only gate in this process (makeGate above, over the SAME catalog object), on either route.
+ * The caller closes it.
+ * @param {{cliArgv: string[] | (() => string[]), catalog: *, route: import("./doc-lib.mjs").CliRoute, overlap: number, env?: NodeJS.ProcessEnv}} args
+ *   route: resolveCliRoute's answer; overlap: resolveCliOverlap's
+ * @returns {EngagementTransport & {report: () => import("./doc-lib.mjs").CliTransportReport, close: () => Promise<void>}}
+ */
+export function pullTransport({ cliArgv, catalog, route, overlap, env }) {
+  // A page of click detail is large: the spawn route keeps the buffer the pull has always spawned with.
+  const t = makeCliTransport({ cliArgv, catalog, route, env, concurrency: overlap, spawnMaxBuffer: 256 * 1024 * 1024 });
+  return {
+    name: "cli",
+    // What is in flight at once NOW: the long-lived process's number while the run is on it, one CLI start otherwise.
+    get concurrency() { return t.report().route === "spawn" ? 1 : t.concurrency; },
+    async run({ argv, timeoutMs }) {
+      const r = await t.run({ argv, timeoutMs });
+      // A CLI start that could not be made at all (no exit status) says why in `why` alone; it was part of stderr
+      // here before, and stays so. Nothing else of `why` is classified.
+      const startFault = r.route === "spawn" && !r.ok && !r.timedOut && r.why && !/^exit \S+: /.test(r.why) ? `\n${r.why}` : "";
+      return { ok: r.ok, status: r.ok ? 0 : null, stdout: stripBom(r.stdout), stderr: r.stderr + startFault, timedOut: r.timedOut, ms: r.ms, why: r.why };
+    },
+    report: () => t.report(),
+    close: () => t.close(),
+  };
+}
+/** The pull's transport as a script's main makes it: the route switch and the overlap setting read from the environment. @param {{cliArgv: string[] | (() => string[]), catalog: *, fail: import("./doc-lib.mjs").FailFn, env?: NodeJS.ProcessEnv}} args */
+export const pullTransportFromEnv = ({ cliArgv, catalog, fail, env = process.env }) => pullTransport({ cliArgv, catalog, env, route: resolveCliRoute({ env, fail }), overlap: resolveCliOverlap({ env, fail }) });
+
+/**
+ * One synchronous CLI start per call, argv array, no shell: for a caller's single read outside a pull (the
+ * dashboard's token check, its native-report reads, an account lookup). The caller gates the command itself.
  * @param {{cliArgv: string[], env?: NodeJS.ProcessEnv}} args
  * @returns {EngagementTransport}
  */
@@ -2522,8 +2564,12 @@ export const PACE_MEMORY_CALLS = 50;
  * measured (the kept weight capped at PACE_MEMORY_CALLS), `run` the last pull that moved it; families this pull did
  * not make are kept as they were. The write is BOOKKEEPING (F-563): a file that cannot be written is handed back as
  * `left`, never thrown — the pull it belongs to is complete whatever became of its pace.
- * @param {string} path @param {string} run the pull's run directory name @param {?Object<string, {calls: number, seconds: number}>} measured the summary's `measuredPace`
- * @returns {{ written: ?{measuredAt: string, families: Object<string, {calls: number, seconds: number, run: string}>}, left: ?import("./doc-lib.mjs").BookkeepingLeft }} what the file holds now (null when nothing was measured), and the write's failure when it failed
+ * A rate is one way of running's: `atATime` says how many calls were in flight side by side when it was measured
+ * (absent: one at a time), and the seconds are what one more call adds to a pull run that way. A rate measured
+ * another way is not averaged with this pull's: it is REPLACED (a tenant pulled one call at a time for months would
+ * otherwise price the first overlapped pulls, and the plans after them, several times too long).
+ * @param {string} path @param {string} run the pull's run directory name @param {?Object<string, {calls: number, seconds: number, atATime?: number}>} measured the summary's `measuredPace`
+ * @returns {{ written: ?{measuredAt: string, families: Object<string, {calls: number, seconds: number, run: string, atATime?: number}>}, left: ?import("./doc-lib.mjs").BookkeepingLeft }} what the file holds now (null when nothing was measured), and the write's failure when it failed
  */
 export function writePaceFile(path, run, measured, nowMs = Date.now()) {
   const entries = Object.entries(measured ?? {}).filter(([, x]) => x.calls > 0 && x.seconds > 0);
@@ -2533,40 +2579,96 @@ export function writePaceFile(path, run, measured, nowMs = Date.now()) {
   const families = { ...(kept?.families ?? {}) };
   for (const [f, x] of entries) {
     const k = families[f];
-    const w = k && typeof k.calls === "number" && k.calls > 0 && typeof k.seconds === "number" && k.seconds > 0 ? Math.min(k.calls, PACE_MEMORY_CALLS) : 0;
+    const sameWay = (k?.atATime ?? 1) === (x.atATime ?? 1);
+    const w = sameWay && k && typeof k.calls === "number" && k.calls > 0 && typeof k.seconds === "number" && k.seconds > 0 ? Math.min(k.calls, PACE_MEMORY_CALLS) : 0;
     const seconds = w ? Math.round(((w * k.seconds + x.calls * x.seconds) / (w + x.calls)) * 100) / 100 : x.seconds;
-    families[f] = { calls: Math.min(w + x.calls, PACE_MEMORY_CALLS), seconds, run };
+    families[f] = { calls: Math.min(w + x.calls, PACE_MEMORY_CALLS), seconds, run, ...((x.atATime ?? 1) > 1 ? { atATime: x.atATime } : {}) };
   }
   const out = { measuredAt: new Date(nowMs).toISOString(), families };
   const left = writeBookkeepingSync(path, JSON.stringify(out, null, 2) + "\n", "pace file");
   return { written: out, left };
 }
-/** @typedef {{made: number, planned: number, elapsedSeconds: number, leftSeconds: number, planSeconds: number, unseenFamilies: number, at: string}} EngagementProgress — `planSeconds` is the part of `leftSeconds` still priced from the plan (families this run has not seen). */
+/** @typedef {{made: number, planned: number, elapsedSeconds: number, leftSeconds: number, planSeconds: number, unseenFamilies: number, at: string, atATime?: number}} EngagementProgress — `planSeconds` is the part of `leftSeconds` still priced from the plan (families this run has not seen); `atATime` is how many calls the pull holds in flight, present only when more than one. */
 /** A span in the admin's units: seconds under a minute and a half, minutes above. */
 const spanText = (s) => (s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} min`);
 /**
  * The progress line as the skills quote it (F-575): one wording, whoever prints it (the dashboard prefixes it `pull`,
  * the engine's own CLI its name). `planned` is about: a page that comes back full is split into calls the plan did
- * not count.
+ * not count. With more than one call in flight the line ends by saying how many (owner ruling 2026-12-13); at one
+ * call at a time it reads as it always has. Elapsed and left are wall-clock either way.
  * @param {EngagementProgress} p
  */
-export const progressLine = (p) => `progress: ${p.made} of about ${p.planned} calls made this run · ${spanText(p.elapsedSeconds)} elapsed · about ${spanText(p.leftSeconds)} left${p.unseenFamilies ? ` (${spanText(p.leftSeconds - p.planSeconds)} at this run's pace; the plan's ${spanText(p.planSeconds)} for ${p.unseenFamilies} ${p.unseenFamilies === 1 ? "family" : "families"} not yet seen)` : " at this run's pace"}`;
+export const progressLine = (p) => `progress: ${p.made} of about ${p.planned} calls made this run · ${spanText(p.elapsedSeconds)} elapsed · about ${spanText(p.leftSeconds)} left${p.unseenFamilies ? ` (${spanText(p.leftSeconds - p.planSeconds)} at this run's pace; the plan's ${spanText(p.planSeconds)} for ${p.unseenFamilies} ${p.unseenFamilies === 1 ? "family" : "families"} not yet seen)` : " at this run's pace"}${(p.atATime ?? 1) > 1 ? `, ${p.atATime} calls at a time` : ""}`;
 const isRpRun = (d) => d.family in FAMILIES;
 
 /**
- * Run the calls. One at a time; each answer goes to its own file under
- * `<runDir>/calls/`, and a call whose file is already there is not made again.
+ * Run the calls. As many at a time as the transport holds in flight (`transport.concurrency`: one for a transport
+ * that makes one CLI start per call; the overlap setting's number on the long-lived CLI process) — and only where the
+ * calls do not wait on each other's answers: the fact calls, the account names, the health reads and the samples.
+ * The token read, the program list, the schemas and the describes run one after another, since each decides what
+ * comes next. Each answer goes to its own file under `<runDir>/calls/`, and a call whose file is already there is
+ * not made again. Which calls are made, and what each answer becomes, does not depend on how many were in flight:
+ * only the order they land in the fetch log does.
  * Stops cleanly (status "token-expired") when the next call would outlast the
- * token or the CLI says the token died; the run directory stays resumable.
+ * token or the CLI says the token died; the calls already in flight then finish and are kept, and the run directory
+ * stays resumable.
  * `pace` is the seconds per call by family the caller measured on an earlier pull (F-575), overlaid on the fitted
  * constants for every price this run quotes; `onProgress` receives the progress record and its line (never through
  * `onCall`, whose lines are one per call made); `onNote` a line that is neither — a bookkeeping file the run could not
  * write (F-563), said once.
  * @param {{params: *, runDir: string, transport: EngagementTransport, gate: (argv: string[]) => ?string, kbDir?: ?string, previous?: ?T10Snapshot, previousStore?: ?AccountStore, phase?: "plan"|"all", now?: () => number, onCall?: (line: string) => void, onProgress?: (p: EngagementProgress, line: string) => void, onNote?: (line: string) => void, pace?: ?Object<string, number>}} ctx
- * @returns {*} the fetch summary (also written to `<runDir>/status.json`)
+ * @returns {Promise<*>} the fetch summary (also written to `<runDir>/status.json`)
  */
-export function fetchEngagement(ctx) {
+export async function fetchEngagement(ctx) {
   const { params, runDir, transport, gate, kbDir = null, previous: given = null, previousStore = null, phase = "all", now = Date.now, onCall = () => {}, onProgress = () => {}, onNote = () => {}, pace = null } = ctx;
+  /** How many calls the transport holds in flight right now (it is one until a run on the long-lived process has decided its route). */
+  const atATime = () => Math.max(1, Math.floor(Number(transport.concurrency) || 1));
+  /**
+   * Run `work` over `items`, at most atATime() of them at once, asked for in the list's order; the results come back
+   * in the list's order whatever order they landed in. Nothing more is asked for once the run has stopped (the token)
+   * or one of them threw; the ones in flight finish first, then the first error is thrown on.
+   * @template T, R @param {T[]} items @param {(item: T, index: number) => Promise<R>} work @returns {Promise<Array<R | undefined>>}
+   */
+  const overlapped = async (items, work) => {
+    /** @type {Array<R | undefined>} */
+    const out = new Array(items.length).fill(undefined);
+    const lanes = Math.min(atATime(), items.length);
+    let next = 0;
+    /** @type {?{error: unknown}} */
+    let threw = null;
+    const lane = async () => {
+      while (next < items.length && !stop && !threw) {
+        const i = next++;
+        try { out[i] = await work(items[i], i); } catch (error) { threw ??= { error }; }
+      }
+    };
+    await Promise.all(Array.from({ length: lanes }, lane));
+    if (threw) throw threw.error;
+    return out;
+  };
+  // What a call cost in wall-clock time when others were in flight beside it: its own length, shared among the calls
+  // in flight through each moment of it. The shares of every call add up to the time the pull was busy, so a pace made
+  // of them prices the calls still to make in wall-clock time at the same overlap (owner ruling 2026-12-13: elapsed,
+  // left and the next plan's estimate stay true with overlap). With one call at a time a call's share is its length.
+  /** @type {Set<{share: number}>} */
+  const inFlight = new Set();
+  let flightClock = performance.now();
+  const shareOut = () => {
+    const t = performance.now();
+    if (inFlight.size) for (const f of inFlight) f.share += (t - flightClock) / inFlight.size;
+    flightClock = t;
+  };
+  /** @template R @param {() => R | Promise<R>} run @returns {Promise<{r: R, part: number}>} the result, and the part of the call's own length that is its share (1 when nothing ran beside it) */
+  const flown = async (run) => {
+    shareOut();
+    const f = { share: 0 };
+    const t0 = flightClock;
+    inFlight.add(f);
+    let r;
+    try { r = await run(); } finally { shareOut(); inFlight.delete(f); }
+    const wall = flightClock - t0;
+    return { r, part: wall > 0 ? f.share / wall : 1 };
+  };
   // A bookkeeping file this run could not write (F-563), each said ONCE and carried on the summary as `bookkeepingLeft`;
   // the run goes on — its outcome is its data writes'.
   /** @type {import("./doc-lib.mjs").BookkeepingLeft[]} */
@@ -2582,11 +2684,14 @@ export function fetchEngagement(ctx) {
   const counts = { made: 0, reused: 0, split: 0, retried: 0 };
   /**
    * This run's own pace per family, over the calls it made (F-575): the summary carries it as the calls and the
-   * seconds per call, and a dashboard keeps it as the price of its next plan.
-   * @type {Object<string, {calls: number, ms: number}>}
+   * seconds per call, and a dashboard keeps it as the price of its next plan. A call's milliseconds here are its SHARE
+   * of the wall clock (flown above), so with calls in flight side by side the seconds per call are what one more call
+   * adds to the pull's length; `atATime` is the most the family's calls had in flight beside them (said only when
+   * more than one), and a pace file keeps a rate apart from one measured another way (writePaceFile).
+   * @type {Object<string, {calls: number, ms: number, atATime: number}>}
    */
   const paceOf = {};
-  const measuredPace = () => Object.fromEntries(Object.entries(paceOf).map(([f, x]) => [f, { calls: x.calls, seconds: Math.round(x.ms / x.calls / 10) / 100 }]));
+  const measuredPace = () => Object.fromEntries(Object.entries(paceOf).map(([f, x]) => [f, { calls: x.calls, seconds: Math.round(x.ms / x.calls / 10) / 100, ...(x.atATime > 1 ? { atATime: x.atATime } : {}) }]));
   const failed = [];
   /** @type {?{reason: string, detail: string}} */
   let stop = null;
@@ -2606,10 +2711,14 @@ export function fetchEngagement(ctx) {
   // The token read once more, outside the run's records, when a call dies as an auth death (F-581): a second gs-admin
   // process on the same machine (another dashboard's pull over the same knowledge base) makes the CLI say "run gs-admin
   // login" with a live token — measured 2026-10-21, one of two concurrent refreshes stopped with 35 minutes left.
-  const tokenReadsLive = () => {
+  // Calls in flight side by side can die of it together: they share ONE read (the next death after it reads again).
+  /** @type {?Promise<boolean>} */
+  let liveRead = null;
+  const tokenReadsLive = () => (liveRead ??= readTokenLive().finally(() => { liveRead = null; }));
+  const readTokenLive = async () => {
     const argv = ["whoami"];
     if (gate(argv)) return false;
-    const w = transport.run({ id: "whoami-recheck", argv, timeoutMs: 60000 });
+    const w = await transport.run({ id: "whoami-recheck", argv, timeoutMs: 60000 });
     // A gs-admin process like any other: counted and said (one onCall line per call made), and a live reading resets
     // the deadline the next calls are judged against, as the plan's own whoami does.
     counts.made++;
@@ -2623,7 +2732,9 @@ export function fetchEngagement(ctx) {
   const unitScope = (d) => (d.programs ? { programs: d.programs.length } : d.programId ? { programs: 1 } : d.scope ? { programs: d.scope.length } : {});
   // `prior` is the record a resume found for this call: a record that did not succeed counts the runs it failed in
   // (F-519), so a failure that recurs across runs is reported as recurring, never as new each time.
-  const execute = (d, id, argv, prior = null) => {
+  // `sink` is where a failure of this call is listed: the pull's own failures, or a list its caller reads apart
+  // (a health part's, the account names'), so calls in flight side by side never mix their failures.
+  const execute = async (d, id, argv, prior = null, sink = failed) => {
     const refusal = gate(argv);
     if (refusal) throw new EngagementRefusal(refusal);
     if (isRpRun(d)) {
@@ -2633,11 +2744,14 @@ export function fetchEngagement(ctx) {
     const runs = (prior && prior.status !== "ok" ? prior.runs ?? 1 : 0) + 1;
     let rechecked = false;
     for (let attempt = 1; ; attempt++) {
+      // Stopped by a call that was in flight beside this one: nothing more is made.
+      if (stop) return null;
       if (deadline != null && now() + params.tokenMarginSeconds * 1000 > deadline) {
         stop = { reason: "token-expired", detail: "the token would expire before the next call returns" };
         return null;
       }
-      const r = transport.run({ id, argv, timeoutMs: params.timeoutMs });
+      const lanes = atATime();
+      const { r, part } = await flown(() => transport.run({ id, argv, timeoutMs: params.timeoutMs }));
       counts.made++;
       // The progress line says what was RECORDED for the call, once that is
       // decided: a not-found that is retried and then settled as a deleted
@@ -2648,8 +2762,11 @@ export function fetchEngagement(ctx) {
       if (r.ok) {
         // The pace is the price of a call that ANSWERED (F-575 review): a timed-out or dead attempt would price the
         // family at the timeout, or at a second.
-        (paceOf[d.family] ??= { calls: 0, ms: 0 }).calls++;
-        paceOf[d.family].ms += r.ms;
+        const paced = (paceOf[d.family] ??= { calls: 0, ms: 0, atATime: 1 });
+        paced.calls++;
+        paced.ms += r.ms * part;
+        // Something was in flight beside it: the family's rate is one measured at this overlap.
+        if (part < 1) paced.atATime = Math.max(paced.atATime, lanes);
         const file = `calls/${id}.${TEXT_FAMILIES.has(d.family) ? "txt" : "json"}`;
         if (TEXT_FAMILIES.has(d.family)) {
           say("ok");
@@ -2661,7 +2778,7 @@ export function fetchEngagement(ctx) {
           payload = JSON.parse(r.stdout);
         } catch {
           say("failed: the answer is not JSON");
-          failed.push({ id, family: d.family, kind: "unparseable", runs, ...unitScope(d) });
+          sink.push({ id, family: d.family, kind: "unparseable", runs, ...unitScope(d) });
           record({ ...d, id, status: "failed", kind: "unparseable", attempt, runs });
           return null;
         }
@@ -2680,7 +2797,9 @@ export function fetchEngagement(ctx) {
       if (kind === "auth-expired") {
         // Live by its own reading → the call is made once more; dead, or dead again → the stop as before (F-581). The
         // re-read is not an attempt of this call: a timeout on the call made again still gets its own one more try.
-        if (!rechecked && tokenReadsLive()) {
+        // A call in flight beside this one already stopped the run on the same death: nothing is read again.
+        if (stop) return null;
+        if (!rechecked && (await tokenReadsLive())) {
           rechecked = true;
           say("the CLI reported the token expired, but it reads live: trying once more");
           counts.retried++;
@@ -2707,9 +2826,11 @@ export function fetchEngagement(ctx) {
         writeFileAtomicSync(join(runDir, file), JSON.stringify({ notFound: true }));
         return record({ ...d, id, status: "ok", file, notFound: true, attempt });
       }
-      const failure = { id, family: d.family, kind: kind === "outage" ? "shape-error" : kind, stderr: printable(r.stderr, 300), runs, ...unitScope(d) };
+      // What a person reads of the failure: the CLI's words about the call, or, when it said none (a CLI process that
+      // died under the call), the transport's own reason. Classified above from the CLI's words alone.
+      const failure = { id, family: d.family, kind: kind === "outage" ? "shape-error" : kind, stderr: printable(r.stderr.trim() ? r.stderr : r.why ?? "", 300), runs, ...unitScope(d) };
       say(`failed: ${failure.kind}`);
-      failed.push(failure);
+      sink.push(failure);
       record({ ...d, ...failure, status: "failed", attempt });
       return null;
     }
@@ -2723,8 +2844,13 @@ export function fetchEngagement(ctx) {
   // the call afresh — a failed record is never reused either: the next run IS the retry (F-519: a timed-out
   // unsplittable call was replayed as final on every resume, stranding the refresh for good).
   const reusable = (d, prior) => !!prior && ((prior.status === "ok" && existsSync(join(runDir, prior.file))) || (prior.status === "split" && !!cutsOf(d, prior)));
-  /** Run one unit, splitting as needed. Returns the ok, complete leaf records. */
-  const runUnit = (d) => {
+  /**
+   * Run one unit, splitting as needed. Returns the ok, complete leaf records. The pieces of a cut unit run one after
+   * another inside it (the units themselves are what run side by side, runUnits below). `sink`: where its failures
+   * are listed (execute).
+   * @param {*} d @param {Array<*>} [sink] @returns {Promise<Array<*>>}
+   */
+  const runUnit = async (d, sink = failed) => {
     if (stop) return [];
     const argv = unitArgv(d, params.pageSize);
     const id = unitId(d, argv);
@@ -2735,37 +2861,65 @@ export function fetchEngagement(ctx) {
       rec = prior;
     } else {
       const madeBefore = counts.made;
-      rec = execute(d, id, argv, prior);
+      rec = await execute(d, id, argv, prior, sink);
       if (counts.made > madeBefore) progressTick();
     }
     if (!rec) return [];
     if (rec.status === "ok" && !rec.truncated) return [rec];
     const kids = cutsOf(d, rec);
     if (!kids) {
-      failed.push({ id, family: d.family, kind: rec.truncated ? "truncated" : "timeout", stderr: "nothing left to split on", runs: rec.runs ?? 1, ...unitScope(d) });
+      sink.push({ id, family: d.family, kind: rec.truncated ? "truncated" : "timeout", stderr: "nothing left to split on", runs: rec.runs ?? 1, ...unitScope(d) });
       return [];
     }
     counts.split++;
-    return kids.flatMap(runUnit);
+    const out = [];
+    for (const kid of kids) out.push(...(await runUnit(kid, sink)));
+    return out;
+  };
+  /**
+   * Run a list of units that do not wait on each other, as many side by side as the transport holds in flight. Each
+   * unit's leaf records come back at the unit's own place in the list (an empty list for one the stop cut off), and
+   * the pull's failures are listed in the list's order whatever order the calls landed in.
+   * @param {Array<*>} list @param {(d: *, sink: Array<*>) => Promise<Array<*>>} [run] @returns {Promise<Array<Array<*>>>}
+   */
+  const runUnits = async (list, run = runUnit) => {
+    /** @type {Array<Array<*>>} */
+    const sinks = list.map(() => []);
+    try {
+      return (await overlapped(list, (d, i) => run(d, sinks[i]))).map((got) => got ?? []);
+    } finally {
+      for (const s of sinks) failed.push(...s);
+    }
   };
   const load = (rec) => (rec.file.endsWith(".txt") ? readFileSync(join(runDir, rec.file), "utf8") : readJsonFile(join(runDir, rec.file)));
   const rowsOf = (recs) => recs.map((rec) => ({ ...rec, rows: load(rec) }));
   // Health parts whose calls did not all return: part → what went wrong. Never a failed pull.
   /** @type {Object<string, Array<{family: string, kind: string}>>} */
   const healthUnread = {};
-  // Run something for health: whatever fails inside is moved out of the pull's failures.
-  const forHealth = (part, run) => {
-    const before = failed.length;
-    let got = [];
+  // Run units for health, side by side where the transport allows: whatever fails inside one is listed under its
+  // part, never among the pull's failures (each unit's failures go to a list of its own while it runs, and are
+  // listed in the list's order). A unit the gate or the schema check refuses costs that unit alone.
+  /** @param {Array<{part: string, d: *}>} list @returns {Promise<Array<Array<*>>>} each unit's leaf records, at its place */
+  const runHealthUnits = async (list) => {
+    /** @type {Array<Array<*>>} */
+    const sinks = list.map(() => []);
     try {
-      got = run();
-    } catch (e) {
-      if (!(e instanceof EngagementRefusal)) throw e;
-      failed.push({ id: part, family: part, kind: "refused", stderr: printable(e.message, 300) });
+      const got = await overlapped(list, async ({ part, d }, i) => {
+        try {
+          return await runUnit(d, sinks[i]);
+        } catch (e) {
+          if (!(e instanceof EngagementRefusal)) throw e;
+          sinks[i].push({ id: part, family: part, kind: "refused", stderr: printable(e.message, 300) });
+          return [];
+        }
+      });
+      return got.map((g) => g ?? []);
+    } finally {
+      list.forEach(({ part }, i) => { for (const f of sinks[i]) (healthUnread[part] ??= []).push({ family: f.family, kind: f.kind }); });
     }
-    for (const f of failed.splice(before)) (healthUnread[part] ??= []).push({ family: f.family, kind: f.kind });
-    return got;
   };
+  /** One unit for health. @param {string} part @param {*} d @returns {Promise<Array<*>>} */
+  const forHealth = async (part, d) => (await runHealthUnits([{ part, d }]))[0];
   // Once the plan is made: what is left of it, priced over the records as they stand (F-518). A stop carries it, so
   // what a stopped run says it still needs is priced the same way as the resume's opening line, never the plan's
   // calls less this run's counts (which count the cuts the plan did not foresee).
@@ -2794,7 +2948,7 @@ export function fetchEngagement(ctx) {
     const left = liveRemaining();
     const elapsed = (now() - progress.at) / 1000;
     /** @type {EngagementProgress} */
-    const p = { made, planned: made + left.calls, elapsedSeconds: Math.round(elapsed), leftSeconds: Math.round(left.seconds), planSeconds: Math.round(left.planSeconds), unseenFamilies: left.unseen, at: new Date(now()).toISOString() };
+    const p = { made, planned: made + left.calls, elapsedSeconds: Math.round(elapsed), leftSeconds: Math.round(left.seconds), planSeconds: Math.round(left.planSeconds), unseenFamilies: left.unseen, at: new Date(now()).toISOString(), ...(atATime() > 1 ? { atATime: atATime() } : {}) };
     // Bookkeeping (F-563, the 0.57.0 review's item (1)): a progress record that cannot be written — a handle held on
     // it past the Windows retry, inside the pull loop — is said once and never stops the pull; the line still prints.
     noteLeft(writeBookkeepingSync(join(runDir, PROGRESS_FILE), JSON.stringify(p, null, 2), "progress record"));
@@ -2802,14 +2956,20 @@ export function fetchEngagement(ctx) {
   };
   const conclude = (extra) => {
     const status = stop ? stop.reason : failed.length ? "partial" : "ok";
-    const summary = { status, ...(stop ? { stopped: stop.detail } : {}), calls: counts, measuredPace: measuredPace(), failed, health: { unread: healthUnread }, pulledAt: params.pulledAt, ...(stop && remainingNow ? { remaining: remainingNow() } : {}), ...(bookkeepingLeft.length ? { bookkeepingLeft: [...bookkeepingLeft] } : {}), ...extra };
+    // The route that ran, in the shape describe-batch's summary names it (its `cliRoute`), when the transport is the
+    // shared CLI transport: what was asked for, what ran, whether the run fell back and why, the calls per route.
+    const rep = transport.report?.() ?? null;
+    // Two keys are the pull's own: `overlap`, how many calls it held in flight at once (1 on the spawn route), and
+    // `resent`, calls sent again because the process was ended under them by another call.
+    const cliRoute = rep ? { cliRoute: { requested: rep.requested, ran: rep.route, fellBack: rep.fellBack, fallbackWhy: rep.fallbackWhy === null ? null : printable(rep.fallbackWhy, 400), calls: rep.calls, processStarts: rep.processStarts, overlap: rep.route === "process" ? rep.overlap : 1, resent: rep.resent } } : {};
+    const summary = { status, ...(stop ? { stopped: stop.detail } : {}), calls: counts, ...cliRoute, measuredPace: measuredPace(), failed, health: { unread: healthUnread }, pulledAt: params.pulledAt, ...(stop && remainingNow ? { remaining: remainingNow() } : {}), ...(bookkeepingLeft.length ? { bookkeepingLeft: [...bookkeepingLeft] } : {}), ...extra };
     // status.json is DATA (the reduce reads it and refuses a run without it), so it keeps the must-succeed write.
     writeFileAtomicSync(join(runDir, "status.json"), JSON.stringify({ status, phase, failed, health: { unread: healthUnread }, calls: counts }, null, 2));
     return summary;
   };
 
   // Phase A: the token, the program list, the schemas, the cheap base call.
-  const who = runUnit({ family: "whoami" });
+  const who = await runUnit({ family: "whoami" });
   if (!who.length) return conclude({});
   const whoami = parseWhoami(load(who[0]));
   if (whoami.tokenState !== "valid") {
@@ -2818,7 +2978,7 @@ export function fetchEngagement(ctx) {
   }
   // The deadline counts from when whoami was READ, so a resumed run re-reads it.
   if (records.get(who[0].id) && counts.made === 0) {
-    const fresh = execute({ family: "whoami" }, who[0].id, ["whoami"]);
+    const fresh = await execute({ family: "whoami" }, who[0].id, ["whoami"]);
     if (!fresh) return conclude({ whoami });
     Object.assign(whoami, parseWhoami(load(fresh)));
     if (whoami.tokenState !== "valid") {
@@ -2841,7 +3001,7 @@ export function fetchEngagement(ctx) {
   const pages = [];
   for (let page = 1; !stop; page++) {
     if (page > MAX_LIST_PAGES) throw new EngagementRefusal(`jo p list was still returning rows after ${MAX_LIST_PAGES} pages — its paging envelope (lastPage / totalPages) is not being read; refusing to page on`);
-    const got = runUnit({ family: "programs", page });
+    const got = await runUnit({ family: "programs", page });
     if (!got.length) break;
     const payload = load(got[0]);
     pages.push(payload);
@@ -2850,7 +3010,7 @@ export function fetchEngagement(ctx) {
   // An account-history pull reads the delivery log and the company object only (ACC-1).
   const objects = params.kind === "account-history" ? [LOG, COMPANY] : [LOG, SURVEY, ...(params.stepDetail ? [JO_LOG] : []), ...(params.accounts.pull && params.accounts.names ? [COMPANY] : [])];
   for (const object of objects) {
-    const got = runUnit({ family: "schema", object });
+    const got = await runUnit({ family: "schema", object });
     if (got.length) readSchema(object, load(got[0]));
   }
   // The two objects only health reads: one that is missing, or whose schema call fails, costs that part and nothing else.
@@ -2858,7 +3018,7 @@ export function fetchEngagement(ctx) {
   const healthObjects = {};
   if (params.health.pull && !stop && !failed.length) {
     for (const [part, object] of Object.entries(HEALTH_OBJECTS)) {
-      const got = forHealth(part, () => runUnit({ family: "schema", object }));
+      const got = await forHealth(part, { family: "schema", object });
       if (got.length) readSchema(object, load(got[0]));
       healthObjects[part] = !!types.get(object);
     }
@@ -2868,23 +3028,24 @@ export function fetchEngagement(ctx) {
   if (params.stepDetail && !types.get(JO_LOG)) throw new EngagementRefusal(`${JO_LOG} has no schema on this tenant — step detail cannot be pulled`);
   // The account timeline (ACC-1) shares this first phase (the token, the tenant check, the program list, the schemas)
   // and the one call runner; its own calls follow.
-  if (params.kind === "account-history") return accountHistoryCalls({ params, runDir, kbDir, whoami, pages, runUnit, rowsOf, load, conclude, stopped: () => !!stop || failed.length > 0, now, onCall });
+  if (params.kind === "account-history") return accountHistoryCalls({ params, runDir, kbDir, whoami, pages, runUnit, runUnits, rowsOf, load, conclude, stopped: () => !!stop || failed.length > 0, now, onCall });
   const surveyAvailable = !!types.get(SURVEY);
 
   const whole = monthWindow(params.window.from, params.window.to);
   // The cheap tenant-wide calls, the count-first read among them (S3b): sends, accounts reached and clicked
   // sends per program × month, from which every family that reads rows is priced before it is read.
-  const baseUnits = [
-    ...rowsOf(runUnit({ family: "totals", cls: "all", window: whole })),
-    ...(stop ? [] : rowsOf(runUnit({ family: "uniques-month", cls: "all", of: "accounts", window: whole }))),
-    ...(stop ? [] : rowsOf(runUnit({ family: "count-clicks", cls: "all", window: whole }))),
-    ...(stop ? [] : rowsOf(runUnit({ family: "count-bounces", cls: "all", window: whole }))),
+  // None of the five waits on another's answer, so they run side by side where the transport allows.
+  const baseUnits = rowsOf((await runUnits([
+    { family: "totals", cls: "all", window: whole },
+    { family: "uniques-month", cls: "all", of: "accounts", window: whole },
+    { family: "count-clicks", cls: "all", window: whole },
+    { family: "count-bounces", cls: "all", window: whole },
     // The templates the sends reference (TPL-1): the plan's template gap is read from this, before any fact call.
-    ...(stop ? [] : rowsOf(runUnit({ family: "template-months", cls: "all", window: whole }))),
-  ];
+    { family: "template-months", cls: "all", window: whole },
+  ])).flat());
   let sentSinceIds = new Set();
   if (params.selector.sentSince && !stop) {
-    const since = rowsOf(runUnit({ family: "sent-since", cls: "all", window: { start: params.selector.sentSince.date, end: addDays(params.today, 1) } }));
+    const since = rowsOf(await runUnit({ family: "sent-since", cls: "all", window: { start: params.selector.sentSince.date, end: addDays(params.today, 1) } }));
     sentSinceIds = new Set(since.flatMap((u) => u.rows.map((row) => ROW_READERS["sent-since"](row).programId)).filter(Boolean));
   }
   if (stop || failed.length) return conclude({ whoami });
@@ -2896,7 +3057,7 @@ export function fetchEngagement(ctx) {
   const describes = new Map();
   let decision = decidePrograms({ listed, base, describes, selector: params.selector, sentSinceIds });
   for (const id of decision.pendingDescribes) {
-    const got = runUnit({ family: "describe", programId: id });
+    const got = await runUnit({ family: "describe", programId: id });
     if (!got.length) break;
     describes.set(id, got[0].notFound ? null : describedProgram(load(got[0])));
   }
@@ -2912,9 +3073,11 @@ export function fetchEngagement(ctx) {
   // refusals per month (F-491) are read beside it: the plan prices the per-program samples from them.
   const unitOf = (family) => units.find((u) => u.family === family);
   if (health?.objects.participantFailures && !stop) {
-    forHealth("participantFailures", () => runUnit(unitOf("health-reasons-total")));
-    if (!stop) forHealth("entryFailures", () => runUnit(unitOf("health-entry-month")));
-    if (!stop) forHealth("entryFailures", () => runUnit(unitOf("health-entry-window")));
+    await runHealthUnits([
+      { part: "participantFailures", d: unitOf("health-reasons-total") },
+      { part: "entryFailures", d: unitOf("health-entry-month") },
+      { part: "entryFailures", d: unitOf("health-entry-window") },
+    ]);
   }
   const okUnits = (family) => rowsOf([...records.values()].filter((r) => r.family === family && r.status === "ok" && !r.truncated));
   const failedRows = (() => {
@@ -3195,32 +3358,26 @@ export function fetchEngagement(ctx) {
   // The pull's own clock starts here (F-575): what the progress line counts is the facts (its pace is every call this
   // invocation answered, the plan's reads included where they ran here).
   progress = { at: now(), made: counts.made, nextTickAt: 1, lastTickAt: now() };
-  const accountRecs = [];
-  for (const d of units) {
-    if (isHealth(d)) continue; // Phase E
-    const got = runUnit(d);
-    if (d.family === "account" && d.cls === "all") accountRecs.push(...got);
-    if (stop) break;
-  }
+  // The fact units do not wait on each other: side by side, as many as the transport holds in flight (health is Phase E).
+  const factUnits = units.filter((d) => !isHealth(d));
+  const factRecs = await runUnits(factUnits);
+  const accountRecs = factUnits.flatMap((d, i) => (d.family === "account" && d.cls === "all" ? factRecs[i] : []));
   if (stop || failed.length) return conclude({ whoami, estimate, programs });
 
   // Phase D: names for the accounts the selection keeps, and no others.
   if (params.accounts.names && types.get(COMPANY)) {
     const keys = selectedAccountKeys({ params, units: rowsOf(accountRecs), selected: decision.selected, refresh, carry: carriedAccountCells(previousStore, refresh, decision.selected) });
-    const nameFailures = failed.length;
-    for (const b of batches(keys, NAME_BATCH)) {
-      runUnit({ family: "account-names", cls: "all", keys: b, ...(params.accounts.fields?.length ? { fields: params.accounts.fields } : {}) });
-      if (stop) break;
-    }
-    // A name that could not be read is a blank name, never a failed pull.
-    failed.splice(nameFailures);
+    // A name that could not be read is a blank name, never a failed pull: each batch's failures go to a list nobody reads.
+    await overlapped(batches(keys, NAME_BATCH), (b) => runUnit({ family: "account-names", cls: "all", keys: b, ...(params.accounts.fields?.length ? { fields: params.accounts.fields } : {}) }, []));
   }
 
   // Phase E: health, after every fact call. A token that runs out here stops the run like anywhere else (resumable; nothing made is made again).
   // A part whose count-first read says it exceeds the row budget is not read at all (reason too-large).
+  // Which units are read is settled from the count-first reads before any is made, so they can run side by side.
   const refusedParts = new Set();
-  for (const d of units) {
-    if (stop) break;
+  /** @type {Array<{part: string, d: *}>} */
+  const healthReads = [];
+  for (const d of stop ? [] : units) {
     if (!isHealth(d)) continue;
     const part = FAMILIES[d.family].health;
     if (refusedParts.has(part)) continue;
@@ -3229,8 +3386,9 @@ export function fetchEngagement(ctx) {
       (healthUnread[part] ??= []).push({ family: d.family, kind: "too-large" });
       continue;
     }
-    forHealth(part, () => runUnit(d));
+    healthReads.push({ part, d });
   }
+  await runHealthUnits(healthReads);
   // The per-program samples (F-484), after the counts they are picked from: one small page of the most repeated
   // refusals still happening in the day window per program with such refusals, and one of the uncategorised
   // bounce text per program with uncategorised bounces in the pull's window — most first, at most the cap each,
@@ -3241,16 +3399,10 @@ export function fetchEngagement(ctx) {
   if (health && !stop && !refusedParts.has("failureSamples")) {
     const picks = (part) => sampleTargets({ counts: part === "participantFailures" ? entryCountsFrom(okUnits("health-entry-window"), selectedSet) : otherBounceCountsOverWindow([...okUnits("health-bounce-total"), ...okUnits("health-bounce-cat")], selectedSet, refresh, previous), previousCounts: carryFrom ? previousSampleCounts(carryFrom, part, sampleWindowOf(sampleWindows[part])) : null, previousSampled: previousSampledPrograms(carryFrom, part), cap: params.health.samplePrograms });
     if (health.objects.participantFailures) {
-      for (const id of picks("participantFailures").sample) {
-        forHealth("failureSamples", () => runUnit({ family: "health-reasons-sample", cls: "all", programs: [id], window: sampleWindows.participantFailures }));
-        if (stop) break;
-      }
+      await runHealthUnits(picks("participantFailures").sample.map((id) => ({ part: "failureSamples", d: { family: "health-reasons-sample", cls: "all", programs: [id], window: sampleWindows.participantFailures } })));
     }
     const cats = params.health.categories?.bounceReasons ?? [];
-    for (const id of stop ? [] : picks("bounceReasons").sample) {
-      forHealth("failureSamples", () => runUnit({ family: "health-bounce-sample", cls: "all", programs: [id], window: sampleWindows.bounceReasons, excludePatterns: cats.map((c) => c.pattern) }));
-      if (stop) break;
-    }
+    await runHealthUnits((stop ? [] : picks("bounceReasons").sample).map((id) => ({ part: "failureSamples", d: { family: "health-bounce-sample", cls: "all", programs: [id], window: sampleWindows.bounceReasons, excludePatterns: cats.map((c) => c.pattern) } })));
   }
   return conclude({ whoami, estimate, programs });
 }
@@ -3267,23 +3419,23 @@ export function fetchEngagement(ctx) {
  * nothing more is pulled. A name is never guessed.
  * @param {*} ctx the fetch loop's runner and what its first phase read
  */
-function accountHistoryCalls({ params, runDir, kbDir, whoami, pages, runUnit, rowsOf, load, conclude, stopped, now }) {
+async function accountHistoryCalls({ params, runDir, kbDir, whoami, pages, runUnit, runUnits, rowsOf, load, conclude, stopped, now }) {
   const window = { start: params.window.start, end: params.window.endExclusive };
   const fields = params.fields ?? [];
   const asked = params.account.id ?? params.account.name;
   const by = params.account.id ? "id" : "name";
   /** One page of the company search: the accounts it found, and whether there were more than a pick list shows. */
-  const lookup = (match, value) => {
-    const recs = runUnit({ family: "account-lookup", by, match, value, fields });
+  const lookup = async (match, value) => {
+    const recs = await runUnit({ family: "account-lookup", by, match, value, fields });
     if (!recs.length) return null;
     return { rows: load(recs[0]).map((row) => ROW_READERS["account-lookup"](row, fields)).filter((a) => a.key), more: (recs[0].rows ?? 0) > ACCOUNT_PICK_MAX };
   };
   const notFound = (match) => conclude({ whoami, resolution: { status: "not-found", by, asked, match, more: false, candidates: [] } });
-  let found = lookup(by === "id" ? "IN" : "EQ", asked);
+  let found = await lookup(by === "id" ? "IN" : "EQ", asked);
   if (!found) return conclude({ whoami });
   let match = by === "id" ? "IN" : "EQ";
   if (by === "name" && !found.rows.length) {
-    found = lookup("CONTAINS", asked);
+    found = await lookup("CONTAINS", asked);
     if (!found) return conclude({ whoami });
     match = "CONTAINS";
   }
@@ -3292,7 +3444,7 @@ function accountHistoryCalls({ params, runDir, kbDir, whoami, pages, runUnit, ro
     // Several accounts, or none named exactly so: a pick list, never a guess.
     const shown = [...found.rows].sort((a, b) => cmpKey(String(a.name ?? "").toLowerCase(), String(b.name ?? "").toLowerCase()) || cmpKey(a.key, b.key)).slice(0, ACCOUNT_PICK_MAX);
     const sends = new Map();
-    for (const u of rowsOf(runUnit({ family: "account-pick", cls: "all", window, keys: shown.map((a) => a.key) }))) {
+    for (const u of rowsOf(await runUnit({ family: "account-pick", cls: "all", window, keys: shown.map((a) => a.key) }))) {
       for (const row of u.rows) {
         const r = ROW_READERS["account-pick"](row);
         if (r.key != null) sends.set(r.key, (sends.get(r.key) ?? 0) + (r.n ?? 0));
@@ -3309,8 +3461,8 @@ function accountHistoryCalls({ params, runDir, kbDir, whoami, pages, runUnit, ro
 
   // The account's sends by program, email and day; the internal class by domain (an account named as a test account
   // is internal whole, so it needs no domain call).
-  const dayUnits = rowsOf(runUnit({ family: "account-days", cls: "all", window, account: account.key }));
-  if (!testAccount) for (const domain of params.internalDomains) if (!stopped()) dayUnits.push(...rowsOf(runUnit({ family: "account-days", cls: "internal", domain, window, account: account.key })));
+  const dayUnits = rowsOf(await runUnit({ family: "account-days", cls: "all", window, account: account.key }));
+  if (!testAccount) for (const domain of params.internalDomains) if (!stopped()) dayUnits.push(...rowsOf(await runUnit({ family: "account-days", cls: "internal", domain, window, account: account.key })));
   if (stopped()) return conclude({ whoami, resolution: resolved });
 
   // The programs that sent to it: a program the list lacks is described before it is called deleted.
@@ -3320,7 +3472,7 @@ function accountHistoryCalls({ params, runDir, kbDir, whoami, pages, runUnit, ro
   const kept = [];
   for (const id of programIds) {
     if (listed.has(id)) { kept.push(id); continue; }
-    const got = runUnit({ family: "describe", programId: id });
+    const got = await runUnit({ family: "describe", programId: id });
     if (!got.length) return conclude({ whoami, resolution: resolved });
     if (!got[0].notFound) kept.push(id);
   }
@@ -3332,9 +3484,16 @@ function accountHistoryCalls({ params, runDir, kbDir, whoami, pages, runUnit, ro
     ...params.internalDomains.flatMap((domain) => tenant("internal", { domain })),
     ...(params.testAccounts.length ? [...tenant("test", { testAccounts: params.testAccounts }), ...params.internalDomains.flatMap((domain) => tenant("test-internal", { domain, testAccounts: params.testAccounts }))] : []),
   ];
-  for (const u of tenantUnits) {
-    if (stopped()) break;
-    runUnit(u);
+  // The comparison's reads do not wait on each other: side by side where the transport allows. As one after another
+  // did, nothing more is asked for once one of them has failed.
+  let oneFailed = false;
+  if (!stopped()) {
+    await runUnits(tenantUnits, async (u, sink) => {
+      if (oneFailed || stopped()) return [];
+      const got = await runUnit(u, sink);
+      if (sink.length) oneFailed = true;
+      return got;
+    });
   }
   // The emails' subjects and step names, from the knowledge base (kept with the run: reduce reads the file).
   if (kbDir && !stopped()) {
@@ -5280,18 +5439,21 @@ async function main() {
     const kbDir = opt("--kb") ? resolve(opt("--kb")) : null;
     if (kbDir && !existsSync(kbDir)) fail(`--kb ${opt("--kb")}: directory not found`);
     let summary;
+    const accountTransport = pullTransportFromEnv({ cliArgv: resolveCliArgv({ binOpt: opt("--bin"), fail }), catalog, fail });
     try {
-      summary = fetchEngagement({
+      summary = await fetchEngagement({
         params: aparams, runDir, kbDir, phase: "all",
-        transport: cliTransport({ cliArgv: resolveCliArgv({ binOpt: opt("--bin"), fail }) }),
+        transport: accountTransport,
         gate: makeGate({ catalog, hooksDir: join(here, "..", "hooks") }),
         onCall: (line) => console.error(`engagement.mjs: ${line}`),
       onProgress: (p, line) => console.error(`engagement.mjs: ${line}`),
       });
     } catch (e) {
+      await accountTransport.close();
       if (e instanceof EngagementRefusal) fail(e.message);
       throw e;
     }
+    await accountTransport.close();
     const head = { mode, runDir, status: summary.status, calls: summary.calls, failed: summary.failed, ...(summary.stopped ? { stopped: summary.stopped } : {}), resolution: summary.resolution ?? null };
     if (summary.status !== "ok") await finish({ ok: false, ...head }, EXIT[summary.status] ?? EXIT.failed);
     const said = accountResolutionText(summary.resolution);
@@ -5355,7 +5517,8 @@ async function main() {
   if (kbDir && !existsSync(kbDir)) fail(`--kb ${opt("--kb")}: directory not found`);
 
   // The transport first: a --bin that cannot be resolved fails here (fail exits), before any lock is taken.
-  const transport = cliTransport({ cliArgv: resolveCliArgv({ binOpt: opt("--bin"), fail }) });
+  // The route switch and the overlap setting are read here too, so a value neither takes is refused before any lock.
+  const transport = pullTransportFromEnv({ cliArgv: resolveCliArgv({ binOpt: opt("--bin"), fail }), catalog, fail });
   // A pull over a knowledge base takes its pull lock (one pull at a time over it) and releases it once its pace is
   // merged; a plan takes it when free and otherwise merges no pace (said, never a refusal: a plan is a read); a lock
   // the release cannot remove is said, never swallowed — synchronously, since fail exits at once.
@@ -5368,7 +5531,7 @@ async function main() {
   const releaseKb = () => (kbLock?.taken ? kbLock.release() : null);
   let summary;
   try {
-    summary = fetchEngagement({
+    summary = await fetchEngagement({
       params, runDir, kbDir, previous, previousStore, phase: mode === "plan" ? "plan" : "all",
       transport,
       gate: makeGate({ catalog, hooksDir: join(here, "..", "hooks") }),
@@ -5379,11 +5542,14 @@ async function main() {
       onNote: (line) => console.error(`engagement.mjs: ${line}`),
     });
   } catch (e) {
+    await transport.close();
     const left = releaseKb();
     if (left) sayLineSync(`engagement.mjs: ${kbLockLeftOf(left).text}`);
     if (e instanceof EngagementRefusal) fail(e.message);
     throw e;
   }
+  // The long-lived CLI process is ended before anything else is said or released.
+  await transport.close();
   const bookkeepingLeft = [...(summary.bookkeepingLeft ?? [])];
   if (kbDir && summary.measuredPace && kbLock?.taken) {
     const paced = writePaceFile(kbPacePath(kbDir), basename(runDir), summary.measuredPace);

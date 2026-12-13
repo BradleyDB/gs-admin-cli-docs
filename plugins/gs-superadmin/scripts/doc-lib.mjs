@@ -2851,15 +2851,17 @@ function firstCallDifference(viaSpawn, viaProcess) {
 }
 
 /**
- * @param {{cliArgv: string[] | (() => string[]), catalog: *, route?: CliRoute, env?: NodeJS.ProcessEnv, startTimeoutMs?: number, closeGraceMs?: number, concurrency?: number}} args
+ * @param {{cliArgv: string[] | (() => string[]), catalog: *, route?: CliRoute, env?: NodeJS.ProcessEnv, startTimeoutMs?: number, closeGraceMs?: number, concurrency?: number, spawnMaxBuffer?: number}} args
  *   cliArgv: resolveCliArgv's prefix, or a thunk for it (resolution stays lazy,
  *   F-192: nothing resolves until the first call); catalog: the SAME loaded
  *   object the caller's gate resolved against; route: resolveCliRoute's answer;
  *   concurrency: how many calls the long-lived process may hold in flight (1
- *   unless given; a caller that overlaps passes resolveCliOverlap's answer)
+ *   unless given; a caller that overlaps passes resolveCliOverlap's answer);
+ *   spawnMaxBuffer: the most bytes a spawned call may print (a caller whose
+ *   answers are large pages passes more)
  * @returns {CliTransport}
  */
-export function makeCliTransport({ cliArgv, catalog, route = "process", env, startTimeoutMs = 30_000, closeGraceMs = 2_000, concurrency = 1 }) {
+export function makeCliTransport({ cliArgv, catalog, route = "process", env, startTimeoutMs = 30_000, closeGraceMs = 2_000, concurrency = 1, spawnMaxBuffer = 64 * 1024 * 1024 }) {
   const plan = makeCliCallPlanner(catalog);
   const resolveArgv = typeof cliArgv === "function" ? cliArgv : () => cliArgv;
   const limit = Number.isInteger(concurrency) && concurrency >= 1 ? Math.min(concurrency, CLI_OVERLAP_MAX) : 1;
@@ -3023,7 +3025,7 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
     const t0 = Date.now();
     calls.spawn++;
     const a = resolveArgv();
-    const res = spawnSync(a[0], [...a.slice(1), ...argv], { encoding: "utf8", timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, env: env ?? process.env });
+    const res = spawnSync(a[0], [...a.slice(1), ...argv], { encoding: "utf8", timeout: timeoutMs, maxBuffer: spawnMaxBuffer, env: env ?? process.env });
     const timedOut = /** @type {NodeJS.ErrnoException | undefined} */ (res.error)?.code === "ETIMEDOUT";
     const stdout = res.stdout ?? "";
     const stderr = res.stderr ?? "";

@@ -128,7 +128,7 @@ import {
   accountLists, accountFields, kbSettings, windowOf, presetPanels, PUBLISH_TARGET_NAME_RE, defaultPublish, problemsText,
 } from "./dashboard-spec.mjs";
 import {
-  resolveParams, prepareRun, runParamsMoved, fetchEngagement, reduceEngagement, loadRun, cliTransport, makeGate, parseWhoami, addMonths, monthsBetween, pickSchedule, describedProgram, EngagementRefusal, ROW_READERS, rpRunArgv, buildQuery,
+  resolveParams, prepareRun, runParamsMoved, fetchEngagement, reduceEngagement, loadRun, cliTransport, pullTransportFromEnv, makeGate, parseWhoami, addMonths, monthsBetween, pickSchedule, describedProgram, EngagementRefusal, ROW_READERS, rpRunArgv, buildQuery,
   resolveAccountParams, reduceAccountTimeline, loadAccountRun, accountResolutionText, timelineSummary,
   reduceWithStore, rankFromStore, readAccountStore, accountStorePath, accountStoreFits, isAccountStoreFile, writeSnapshotAndStore, copySnapshotWithStore, readAccountStoreHead,
   PROGRESS_FILE, PACE_FILE, kbPacePath, readPaceFiles, writePaceFile, engagementRunsRoot, takeKbPullLock, kbLockLeftOf, repriceEstimate,
@@ -846,11 +846,20 @@ function openContext(argv, opt) {
     return transport;
   };
   const gate = makeGate({ catalog, hooksDir: join(here, "..", "hooks") });
+  // A pull's calls go through the shared CLI transport (the long-lived CLI process, several report runs in flight;
+  // the route switch and the overlap setting are read from the environment). Each pull, and each plan, has its own
+  // for exactly as long as it runs: nothing of it is alive while the knowledge base is re-documented by a child
+  // process or while `live()` above makes a single read, so no two CLI processes of this script ever work at once.
+  /** @template R @param {(transport: ReturnType<typeof pullTransportFromEnv>) => Promise<R>} work @returns {Promise<R>} */
+  const pulling = async (work) => {
+    const t = pullTransportFromEnv({ cliArgv: () => resolveCliArgv({ binOpt, fail: (m) => refuse(m) }), catalog, fail: (m) => refuse(m) });
+    try { return await work(t); } finally { await t.close(); }
+  };
   // The native-report verbs' reads (NAT-2): their own command set, every create and update refused (A-5).
   const nativeGate = makeGate({ catalog, hooksDir: join(here, "..", "hooks"), readPaths: NATIVE_READ_PATHS, shapeNoun: "one of the native-report verbs' reads", runsNoun: "read-only calls only (a report is created or updated by its own visible command, which the guard asks about)" });
   const identity = readKbIdentity(kbDir, []);
   return {
-    wsDir, kbDir, store, catalog, today, todayGiven: opt("--today") !== undefined, nowMs, pluginVersion, binOpt, gate, nativeGate, live, identity,
+    wsDir, kbDir, store, catalog, today, todayGiven: opt("--today") !== undefined, nowMs, pluginVersion, binOpt, gate, nativeGate, live, pulling, identity,
     by: holderName(opt("--by") ?? null), takeOver: argv.includes("--take-over"),
     log: (line) => console.error(`dashboard.mjs: ${line}`),
   };
@@ -1071,7 +1080,7 @@ function categoriesFor(ctx) {
   return { file: path, categories: c };
 }
 // ── The plan and the pull, through the adapter ───────────────────────────────
-function runAdapter(ctx, { spec, runId, phase, previousPath, forceFull = false, healthOnly = false, preview = false, lookbackDays = null, previousStore = undefined }) {
+async function runAdapter(ctx, { spec, runId, phase, previousPath, forceFull = false, healthOnly = false, preview = false, lookbackDays = null, previousStore = undefined }) {
   const { categories, file: categoriesFile } = categoriesFor(ctx);
   const paramsOn = (today) => resolveParams(adapterParams(spec, { today, forceFull, healthOnly, lookbackDays, categories, preview }));
   const previous = previousPath ? openSnapshotFile(previousPath) : null;
@@ -1082,14 +1091,14 @@ function runAdapter(ctx, { spec, runId, phase, previousPath, forceFull = false, 
   // A resumed run keeps the day it was planned on unless --today was given (F-483), as the adapter's own CLI does.
   const { runDir, params, resumed } = prepareRun({ wsDir: ctx.wsDir, runId, params: paramsOn(ctx.today), previousPath, cliVersion: ctx.catalog.meta?.cliVersion ?? null, todayGiven: ctx.todayGiven, reparams: paramsOn });
   // The dashboard's measured pace prices every plan (F-575); the pull's progress is said as the engine words it.
-  const summary = fetchEngagement({ params, runDir, kbDir: ctx.kbDir, previous, previousStore, phase, transport: ctx.live(), gate: ctx.gate, pace: readPace(ctx, spec.slug), onCall: (line) => ctx.log(`${phase === "plan" ? "plan" : "pull"} ${line}`), onProgress: (p, line) => ctx.log(`pull ${line}`), onNote: (line) => ctx.log(`pull ${line}`) });
+  const summary = await ctx.pulling((transport) => fetchEngagement({ params, runDir, kbDir: ctx.kbDir, previous, previousStore, phase, transport, gate: ctx.gate, pace: readPace(ctx, spec.slug), onCall: (line) => ctx.log(`${phase === "plan" ? "plan" : "pull"} ${line}`), onProgress: (p, line) => ctx.log(`pull ${line}`), onNote: (line) => ctx.log(`pull ${line}`) }));
   return { runDir, params, resumed, summary, previous, previousStore, categoriesFile };
 }
 /** The plan twice when the derived lookback moves (ENG-2 item 3): the second plan is the one the pull resumes. */
-function planWithLookback(ctx, args) {
+async function planWithLookback(ctx, args) {
   // The previous snapshot's store read once for both plans (F-555); a caller that read it already passes it.
   if (args.previousStore === undefined) args = { ...args, previousStore: args.previousPath ? readAccountStore(accountStorePath(args.previousPath)) : null };
-  const first = runAdapter(ctx, { ...args, phase: "plan" });
+  const first = await runAdapter(ctx, { ...args, phase: "plan" });
   if (first.summary.status !== "ok") return first;
   const longest = first.summary.estimate?.health?.lookback?.longestPeriodDays ?? null;
   const derived = Math.max(args.spec.health.silentDays, longest ?? 0);
@@ -1098,7 +1107,7 @@ function planWithLookback(ctx, args) {
   // it reached the floor, else null (the spec's silentDays stands on its own).
   const derivedFrom = longest != null && longest >= args.spec.health.silentDays ? longest : null;
   if (!first.params.health.pull || derived === first.params.health.lookbackDays) return { ...first, lookbackDays: first.params.health.lookbackDays, lookbackDerivedFrom: first.params.health.pull ? derivedFrom : null };
-  const second = runAdapter(ctx, { ...args, phase: "plan", lookbackDays: derived, runId: `${args.runId}-lb${derived}` });
+  const second = await runAdapter(ctx, { ...args, phase: "plan", lookbackDays: derived, runId: `${args.runId}-lb${derived}` });
   return { ...second, lookbackDays: second.params.health.lookbackDays, lookbackDerivedFrom: derivedFrom };
 }
 // The tenant's failure categories reach the pull (runAdapter passes them), so they are in the key (F-543): a category
@@ -1681,12 +1690,12 @@ function interviewContext(ctx, slug, { draft }) {
   };
 }
 /** The plan for the interview (cheap calls only), kept until the pull-affecting answers move; writes the programs list and the group-suggestion input. */
-function ensurePlan(ctx, slug, ictx, { exact = false } = {}) {
+async function ensurePlan(ctx, slug, ictx, { exact = false } = {}) {
   if (exact ? ictx.planExact : ictx.plan) return ictx;
   const spec = ictx.spec;
   preflight(ctx, spec);
   const runId = stableRunId(ctx, spec, "plan");
-  const r = runAdapter(ctx, { spec, runId, phase: "plan", previousPath: null });
+  const r = await runAdapter(ctx, { spec, runId, phase: "plan", previousPath: null });
   if (r.summary.status !== "ok") refuse(`the plan did not finish: ${r.summary.stopped ?? r.summary.status} — ${r.summary.status === "token-expired" ? `run gs-admin login, then ask for the next question again: \`${entryLine(ctx, "next", slug)}\`` : `ask for the next question again (\`${entryLine(ctx, "next", slug)}\`); if it fails again, the failed list is in the run directory`}`, r.summary.status === "token-expired" ? "token-expired" : "partial", remedyOf(entryLine(ctx, "next", slug), r.summary.status === "token-expired"));
   // The program list and the sends per program, from the plan's own reads: what the grouping proposal is made from.
   // The traits are the ones the rules resolve over at the pull (F-515 b): the same schedule reading and the same
@@ -1773,7 +1782,7 @@ function nextQuestionId(ctx, slug) {
   // The tenant pre-flight is never asked: next makes it on its way to the first question.
   return QUESTIONS.find((q) => q.kind !== "preflight" && !draft.answered.includes(q.id) && !(q.skip && q.skip(ictx)))?.id ?? null;
 }
-function verbNext(ctx, slug, { questionId = null } = {}) {
+async function verbNext(ctx, slug, { questionId = null } = {}) {
   const draft = ctx.store.readDraft(slug);
   if (!draft) refuse(ctx.store.readSaved(slug) ? `"${slug}" is saved; to change it use change, or start an edit with new ${slug}` : `no draft "${slug}" — start one with new ${slug}`);
   // Another holder's draft is refused here too (ruled 2026-10-05, DSH-1 item 8): startDraft claims it or refuses.
@@ -1783,7 +1792,7 @@ function verbNext(ctx, slug, { questionId = null } = {}) {
     // One settled question again, with its options as they stand (the closing step's "go back"): nothing is changed.
     const q = questionById(questionId);
     if (q.kind === "preflight" || q.kind === "action") refuse(`"${q.id}" is not a question to go back to (${QUESTIONS.filter((x) => !["preflight", "action"].includes(x.kind)).map((x) => x.id).join(", ")})`);
-    if (q.needsPlan) ictx = ensurePlan(ctx, slug, ictx);
+    if (q.needsPlan) ictx = await ensurePlan(ctx, slug, ictx);
     return { ok: true, mode: "next", slug, question: { id: q.id, ask: askText(q, ictx), kind: q.kind, judgment: q.judgment, path: q.path, options: q.options(ictx), ...(q.input ? { input: q.input(ictx) } : {}) }, again: true };
   }
   const skipped = [];
@@ -1803,7 +1812,7 @@ function verbNext(ctx, slug, { questionId = null } = {}) {
     // The closing step is priced on the exact settings; every other question reads the one loose plan. An edit that
     // needs no pull (a rebuild, a re-selection, nothing changed) is not planned: there is no pull to price.
     const noPullEdit = ictx.edit && ictx.edit.consequence !== "pull";
-    if (q.needsPlan && !(q.kind === "action" && noPullEdit)) ictx = ensurePlan(ctx, slug, ictx, { exact: q.kind === "action" });
+    if (q.needsPlan && !(q.kind === "action" && noPullEdit)) ictx = await ensurePlan(ctx, slug, ictx, { exact: q.kind === "action" });
     if (ictx.fastPath && q.kind !== "action") {
       // The fast path: this question's own default, through its own apply (F-512).
       applyAnswer(ctx, slug, q, defaultAnswer(q, ictx), ictx);
@@ -1843,7 +1852,7 @@ function applyAnswer(ctx, slug, q, value, ictx) {
   }
   return { set: sets.map(([p]) => p), notes: [...(r.notes ?? []), ...(d.notes ?? [])], ...(r.replaced ? { replaced: r.replaced } : {}), ...(target ? { publishTarget: target } : {}) };
 }
-function verbAnswer(ctx, slug, id, value) {
+async function verbAnswer(ctx, slug, id, value) {
   const q = questionById(id);
   if (q.kind === "preflight") refuse("the tenant is checked by next, not answered");
   const draft = ctx.store.readDraft(slug);
@@ -1851,11 +1860,11 @@ function verbAnswer(ctx, slug, id, value) {
   ctx.store.startDraft(slug, { by: ctx.by, takeOver: ctx.takeOver });
   let ictx = interviewContext(ctx, slug, { draft: ctx.store.readDraft(slug) });
   if (q.kind === "action") return verbAction(ctx, slug, q, value, ictx);
-  if (q.id === "grouping" && !ictx.plan) ictx = ensurePlan(ctx, slug, ictx);
+  if (q.id === "grouping" && !ictx.plan) ictx = await ensurePlan(ctx, slug, ictx);
   const r = applyAnswer(ctx, slug, q, value, ictx);
   return { ok: true, mode: "answer", slug, question: q.id, ...r, next: nextQuestionId(ctx, slug) };
 }
-function verbAction(ctx, slug, q, value, ictx) {
+async function verbAction(ctx, slug, q, value, ictx) {
   const yes = String(value).trim().toLowerCase();
   const mark = (extra = {}) => { const d = ctx.store.setDraft(slug, { answered: [q.id], by: ctx.by, takeOver: ctx.takeOver }); return { ok: true, mode: "answer", slug, question: q.id, answered: d.answered, next: nextQuestionId(ctx, slug), ...extra }; };
   if (q.id === "dry-run") {
@@ -1878,7 +1887,7 @@ function verbAction(ctx, slug, q, value, ictx) {
     }
     preflight(ctx, spec);
     const runId = stableRunId(ctx, spec, "preview");
-    const r = runAdapter(ctx, { spec, runId, phase: "all", previousPath: null, preview: true });
+    const r = await runAdapter(ctx, { spec, runId, phase: "all", previousPath: null, preview: true });
     if (r.summary.status !== "ok") refuse(`the dry run did not finish: ${r.summary.stopped ?? r.summary.status}; answer dry-run yes again to resume it: \`${entryLine(ctx, "answer", slug, "dry-run", "yes")}\``, r.summary.status === "token-expired" ? "token-expired" : "partial", remedyOf(entryLine(ctx, "answer", slug, "dry-run", "yes"), r.summary.status === "token-expired"));
     const pulled = reduceEngagement(loadRun(r.runDir, { cliVersion: ctx.catalog.meta?.cliVersion ?? null, pluginVersion: ctx.pluginVersion }));
     const previewDir = join(dirOf(ctx, slug), PREVIEW_DIR);
@@ -1893,7 +1902,7 @@ function verbAction(ctx, slug, q, value, ictx) {
   if (q.id === "estimate") {
     // An edit that needs no pull has no pull to price: confirmed as it stands (F-516).
     if (ictx.edit && ictx.edit.consequence !== "pull") return yes === "yes" ? mark({ confirmed: true, estimate: null, edit: { changed: ictx.edit.changed, consequence: ictx.edit.consequence } }) : { ok: true, mode: "answer", slug, question: q.id, confirmed: false, estimate: null, next: nextQuestionId(ctx, slug), hint: "answer the setting to change (next --question <id>), then estimate again" };
-    const withPlan = ensurePlan(ctx, slug, ictx, { exact: true });
+    const withPlan = await ensurePlan(ctx, slug, ictx, { exact: true });
     if (yes !== "yes") return { ok: true, mode: "answer", slug, question: q.id, confirmed: false, estimate: withPlan.plan.estimate, next: nextQuestionId(ctx, slug), hint: "answer the setting to change, then estimate again" };
     // The login's remaining life as read NOW, and the logins a pull of this size takes (F-511 instance 25; F-513).
     const left = preflight(ctx, ictx.spec).expiresInSeconds;
@@ -1910,10 +1919,10 @@ function verbAction(ctx, slug, q, value, ictx) {
     // An edit DOES its consequence (F-516): the pull, a re-selection of the lists, or a rebuild; nothing when nothing changed.
     if (edit) {
       const spec = savedSpec(ctx, slug);
-      const done = edit.consequence == null ? { kind: "nothing", done: false, why: "nothing changed" } : doConsequence(ctx, slug, spec, edit.consequence);
+      const done = edit.consequence == null ? { kind: "nothing", done: false, why: "nothing changed" } : await doConsequence(ctx, slug, spec, edit.consequence);
       return { ...saved, mode: "answer", question: q.id, edit: { changed: edit.changed, consequence: edit.consequence }, done, refresh: done.kind === "refresh" ? done : null };
     }
-    return { ...saved, mode: "answer", question: q.id, refresh: verbRefresh(ctx, slug, { full: false, healthOnly: false, planRun }) };
+    return { ...saved, mode: "answer", question: q.id, refresh: await verbRefresh(ctx, slug, { full: false, healthOnly: false, planRun }) };
   } catch (e) {
     // The dashboard IS saved; only its first refresh stopped. The refusal says so and keeps its exit code.
     if (e instanceof DashboardRefusal) throw new DashboardRefusal(`the dashboard "${slug}" is saved; its ${edit ? "refresh" : "first refresh"} stopped: ${e.message}`, e.code, e.details);
@@ -1921,8 +1930,8 @@ function verbAction(ctx, slug, q, value, ictx) {
   }
 }
 /** What a saved change needs, done: the pull, a re-selection of the customer lists from the account store, or a rebuild. */
-function doConsequence(ctx, slug, spec, consequence) {
-  if (consequence === "pull") return { kind: "refresh", ...verbRefresh(ctx, slug, { full: false, healthOnly: false }) };
+async function doConsequence(ctx, slug, spec, consequence) {
+  if (consequence === "pull") return { kind: "refresh", ...(await verbRefresh(ctx, slug, { full: false, healthOnly: false })) };
   if (consequence === "reselect") return { kind: "reselect", ...underLock(ctx, slug, "change", () => reselectFromStore(ctx, slug, spec)) };
   // The snapshot is looked for INSIDE the lock (F-558): during the dashboard's first refresh the lock's own refusal
   // comes first ("already running"), never "no snapshot yet: run the refresh" about the refresh that is running.
@@ -1982,7 +1991,7 @@ function verbStatus(ctx, slug) {
     progress: state ? readJsonOr(join(runsRootOf(ctx), state.pullRun ?? state.run, PROGRESS_FILE), null) : null,
   };
 }
-function verbRefresh(ctx, slug, { full, healthOnly, planRun = null }) {
+async function verbRefresh(ctx, slug, { full, healthOnly, planRun = null }) {
   const spec = savedSpec(ctx, slug);
   const dir = dirOf(ctx, slug);
   // The lock first (F-545): before the state file is read, before any call. Then the tenant and the token, before
@@ -2004,7 +2013,7 @@ function verbRefresh(ctx, slug, { full, healthOnly, planRun = null }) {
   // The release at the end says what it could not remove (F-557): on the summary as lockLeft, on a refusal appended.
   let out;
   try {
-  out = (() => {
+  out = await (async () => {
   kbLock = takeKbPullLock(ctx.kbDir, { owner: { by: ctx.by, dashboard: slug }, nowMs: ctx.nowMs });
   if (!kbLock.taken) refuse(kbLock.text ?? "another pull is running over the knowledge base");
   if (kbLock.takenOver) ctx.log(`took over a stale pull lock of the knowledge base held by ${kbLock.takenOver.by ?? "unknown"} since ${kbLock.takenOver.at}`);
@@ -2055,7 +2064,7 @@ function verbRefresh(ctx, slug, { full, healthOnly, planRun = null }) {
     // as the token allows, the adapter stops it cleanly when the next call would outlast the token, and the next run
     // after a login continues it. What is said is how many logins a pull of this size takes.
     const previousStore = previousPath ? readAccountStore(accountStorePath(previousPath)) : null;
-    const planned = planWithLookback(ctx, { spec, runId, previousPath, forceFull: full, healthOnly, previousStore });
+    const planned = await planWithLookback(ctx, { spec, runId, previousPath, forceFull: full, healthOnly, previousStore });
     // A resume whose derived lookback MOVED since the run was planned (re-documentation moved the knowledge base, so
     // the longest schedule period changed) plans and pulls in a fresh `-lb<days>` directory where nothing is reused
     // (F-542): said as a restart, with why, never as "the calls already made are reused". The planned lookback is
@@ -2117,7 +2126,7 @@ function verbRefresh(ctx, slug, { full, healthOnly, planRun = null }) {
       refuse(`the refresh stopped during re-documentation (${plural(redocumented.calls, "describe")} made): the login expired — run gs-admin login, then run \`${again}\` again: it continues where it stopped; the last good pages are untouched${lock.takenOver ? `; a stale lock held by ${lock.takenOver.by ?? "unknown"} since ${lock.takenOver.at} was taken over` : ""}`, "token-expired", { ...takenOver, ...kbTakenOver, ...(abandoned ? { abandoned } : {}), redocumented, ...remedyOf(again, true) });
     }
     // The pull.
-    const pulledRun = runAdapter(ctx, { spec, runId: basename(planned.runDir), phase: "all", previousPath, forceFull: full, healthOnly, lookbackDays: planned.lookbackDays, previousStore });
+    const pulledRun = await runAdapter(ctx, { spec, runId: basename(planned.runDir), phase: "all", previousPath, forceFull: full, healthOnly, lookbackDays: planned.lookbackDays, previousStore });
     // The pace this pull measured becomes the price of this dashboard's next plan (F-575): kept beside the spec — a
     // stopped pull's too, since its resume and the logins it still needs are priced from it. Bookkeeping (F-563): a
     // pace file that cannot be written is said once here and on the summary, and the refresh goes on to its snapshot
@@ -2158,7 +2167,9 @@ function verbRefresh(ctx, slug, { full, healthOnly, planRun = null }) {
     const published = publishLeaders(ctx, { spec, snapshot });
     return {
       ok: true, mode: "refresh", slug, status: "ok", run: basename(pulledRun.runDir), resumed: !!resuming && !restarted, ...(restarted ? { restarted } : {}), full, healthOnly, budget, ...(abandoned ? { abandoned } : {}),
-      pull: { mode: snapshot.meta.refresh.mode, why: snapshot.meta.refresh.why, pulledAt: snapshot.meta.pulledAt, programs: snapshot.dimensions.programs.length, calls: pulledRun.summary.calls, reconciled: snapshot.reconciliation.ok, health: engine.healthAvailability(snapshot).pulled, accounts: engine.accountAvailability(snapshot).pulled, lookbackDays: planned.lookbackDays, lookbackDerivedFrom: planned.lookbackDerivedFrom ?? null },
+      // `cliRoute`: the route the pull's calls ran on, as the pull's own summary names it (asked, ran, fell back and why,
+      // how many calls it held in flight) — beside the re-documentation's, which `redocumented.cliRoute` carries.
+      pull: { mode: snapshot.meta.refresh.mode, why: snapshot.meta.refresh.why, pulledAt: snapshot.meta.pulledAt, programs: snapshot.dimensions.programs.length, calls: pulledRun.summary.calls, ...(pulledRun.summary.cliRoute ? { cliRoute: pulledRun.summary.cliRoute } : {}), reconciled: snapshot.reconciliation.ok, health: engine.healthAvailability(snapshot).pulled, accounts: engine.accountAvailability(snapshot).pulled, lookbackDays: planned.lookbackDays, lookbackDerivedFrom: planned.lookbackDerivedFrom ?? null },
       redocumented, snapshot: snapshotPath, accountStore, pruned, pace: paced.written ? { file: pacePath(ctx, slug), kbFile: kbPacePath(ctx.kbDir), families: Object.keys(paced.written.families).length } : null, ...bookkeeping, ungrouped: resolution.line, kbBehind: snapshot.honesty?.kb ?? null,
       delta: delta ? { previousPulledAt: delta.previousPulledAt, closedMonths: delta.closedMonths.length, programs: delta.programs, metrics: Object.fromEntries(Object.entries(delta.metrics).map(([k, v]) => [k, v.change])) } : null,
       pages: pages.map((p) => ({ page: p.page, path: p.path, megabytes: p.megabytes, warning: p.warning })),
@@ -2298,7 +2309,7 @@ export function changeValue(path, raw) {
   try { return JSON.parse(raw); } catch { /* a bare value: the text, judged by the writer against the field */ }
   return raw;
 }
-function verbChange(ctx, slug, pairs, dryRun) {
+async function verbChange(ctx, slug, pairs, dryRun) {
   // The saved spec, opened leniently (F-541): one this version's validator refuses is still changed through the writer
   // (the repair path) — the save names what is still wrong, never a stack here.
   const { spec: saved, problems: savedProblems } = savedSpecLenient(ctx, slug);
@@ -2359,7 +2370,7 @@ function verbChange(ctx, slug, pairs, dryRun) {
   const spec = openSpec(savedNow.spec);
   let done;
   try {
-    done = doConsequence(ctx, slug, spec, consequence);
+    done = await doConsequence(ctx, slug, spec, consequence);
   } catch (e) {
     // The change IS saved; a rebuild refused under the lock (a refresh is running, F-552) says so and keeps its code.
     if (e instanceof DashboardRefusal && consequence !== "pull") throw new DashboardRefusal(`the change of "${slug}" is saved; its rebuild did not run: ${e.message}`, e.code, e.details);
@@ -2513,7 +2524,7 @@ function verbHealth(ctx, slug, opt) {
  * tenant is checked before any call; the pull is the adapter's, one call at a time, resumable after a login. A name
  * that matches several accounts, or none exactly, is a pick list (exit 6): nothing is pulled and nothing guessed.
  */
-function verbAccount(ctx, slug, opt, argv) {
+async function verbAccount(ctx, slug, opt, argv) {
   const spec = slug ? savedSpec(ctx, slug) : null;
   const given = ["--internal-domain", "--test-account", "--account-field"].filter((f) => argv.includes(f));
   if (spec && given.length) refuse(`${given.join(", ")}: the dashboard "${slug}" decides who is internal and which company fields are read; leave the flags out, or name no dashboard`);
@@ -2535,7 +2546,7 @@ function verbAccount(ctx, slug, opt, argv) {
   // The same line run again (after a login) continues the same run; another account, lookback or day is a new one.
   const runId = `${slug ? `dash-${slug}` : "adhoc"}-account-${sha({ account: params.account, last: params.lastSpec, internalDomains: params.internalDomains, testAccounts: params.testAccounts, fields: params.fields, today: params.today })}`;
   const prepared = prepareRun({ wsDir: ctx.wsDir, runId, params, previousPath: null, cliVersion: ctx.catalog.meta?.cliVersion ?? null, todayGiven: ctx.todayGiven, reparams: (today) => resolveAccountParams(raw(today)) });
-  const summary = fetchEngagement({ params: prepared.params, runDir: prepared.runDir, kbDir: ctx.kbDir, phase: "all", transport: ctx.live(), gate: ctx.gate, onCall: (line) => ctx.log(`account ${line}`) });
+  const summary = await ctx.pulling((transport) => fetchEngagement({ params: prepared.params, runDir: prepared.runDir, kbDir: ctx.kbDir, phase: "all", transport, gate: ctx.gate, onCall: (line) => ctx.log(`account ${line}`) }));
   if (summary.status === "token-expired") refuse(`the login ran out before the pull did (${summary.stopped ?? "the token expired"}): run gs-admin login, then run the same line again; it continues where it stopped`, "token-expired", { calls: summary.calls });
   if (summary.status !== "ok") refuse(`${failedText(summary.failed)}: run the same line again; it retries the call and continues`, "partial", { calls: summary.calls, failed: summary.failed });
   const said = accountResolutionText(summary.resolution);
@@ -2589,13 +2600,13 @@ async function main() {
     let out;
     switch (verb) {
       case "new": out = verbNew(ctx, needSlug(), opt, rest); break;
-      case "next": out = verbNext(ctx, needSlug(), { questionId: opt("--question") ?? null }); break;
-      case "answer": { needSlug(); if (!positional[1]) refuse(`answer needs <slug> <question id> <value>`); out = verbAnswer(ctx, slug, positional[1], positional.slice(2).join(" ")); break; }
-      case "change": out = verbChange(ctx, needSlug(), positional.slice(1), rest.includes("--dry-run")); break;
+      case "next": out = await verbNext(ctx, needSlug(), { questionId: opt("--question") ?? null }); break;
+      case "answer": { needSlug(); if (!positional[1]) refuse(`answer needs <slug> <question id> <value>`); out = await verbAnswer(ctx, slug, positional[1], positional.slice(2).join(" ")); break; }
+      case "change": out = await verbChange(ctx, needSlug(), positional.slice(1), rest.includes("--dry-run")); break;
       case "save": out = verbSave(ctx, needSlug()); break;
       case "list": out = verbList(ctx); break;
       case "status": out = verbStatus(ctx, needSlug()); break;
-      case "refresh": out = verbRefresh(ctx, needSlug(), { full: rest.includes("--full"), healthOnly: rest.includes("--health-only") }); break;
+      case "refresh": out = await verbRefresh(ctx, needSlug(), { full: rest.includes("--full"), healthOnly: rest.includes("--health-only") }); break;
       case "rebuild": out = verbRebuild(ctx, needSlug()); break;
       case "publish": out = verbPublish(ctx, needSlug()); break;
       case "publish-target": out = verbPublishTarget(ctx, positional); break;
@@ -2603,7 +2614,7 @@ async function main() {
       case "export": out = verbExport(ctx, needSlug(), opt, rest); break;
       case "import": out = verbImport(ctx, opt, rest); break;
       case "health": out = verbHealth(ctx, needSlug(), opt); break;
-      case "account": out = verbAccount(ctx, slug ?? null, opt, rest); break;
+      case "account": out = await verbAccount(ctx, slug ?? null, opt, rest); break;
       case "native-plan": out = verbNativePlan(ctx, needSlug(), rest); break;
       case "native-record": out = verbNativeRecord(ctx, needSlug(), opt); break;
       case "native-verify": out = verbNativeVerify(ctx, needSlug(), opt); break;
