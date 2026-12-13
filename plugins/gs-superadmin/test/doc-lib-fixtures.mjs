@@ -511,6 +511,90 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
       dup.status === 1 && /--limit requires a value/.test(dup.stderr), dup);
     const okRun = runNode(join(dir, "driver.mjs"), ["--limit", "5"]);
     check("makeCliHelpers: normal valued spelling succeeds", okRun.status === 0 && okRun.stdout.includes('"got":"5"'), okRun);
+    // F-620: the repeat rule (F-608's, moved out of manifest.mjs) lives in the bag, so every script that reads its
+    // flags through it refuses a flag given twice before it does anything. The driver prints only after the bag is
+    // made, so an empty stdout proves the refusal came first. Its rules arrive as JSON in GV_RULES.
+    writeFiles(dir, {
+      "rules-driver.mjs":
+        `import { makeCliHelpers } from ${JSON.stringify(docLibUrl)};\n` +
+        `const { opt } = makeCliHelpers("driver", process.argv.slice(2), JSON.parse(process.env.GV_RULES || "{}"));\n` +
+        `console.log(JSON.stringify({ ran: true, limit: opt("--limit", "default") }));\n`,
+    });
+    const rules = (r, args) => runNode(join(dir, "rules-driver.mjs"), args, { env: { ...process.env, GV_RULES: JSON.stringify(r) } });
+    let x = rules({}, ["--limit", "1", "--limit", "5"]);
+    check("makeCliHelpers F-620: a valued flag given twice is refused (exit 1, the flag named) before the script runs: the F-620 repro, first value silently used",
+      x.status === 1 && x.stderr.includes("driver: --limit is given more than once") && !x.stdout.includes("ran"), x);
+    x = rules({}, ["--json", "--limit", "2", "--json"]);
+    check("makeCliHelpers F-620: a boolean given twice is refused too (booleans never pass through opt), with the last-token clause when the repeat stands last",
+      x.status === 1 && x.stderr.includes("--json is given more than once") && x.stderr.includes("--json requires a value if it takes one") && !x.stdout.includes("ran"), x);
+    x = rules({}, ["--limit", "1", "--limit"]);
+    check("makeCliHelpers F-620: a valued repeat standing last carries F-171's wording (\"requires a value\")",
+      x.status === 1 && /--limit requires a value/.test(x.stderr) && x.stderr.includes("is given more than once"), x);
+    x = rules({ repeatable: ["--set"] }, ["--set", "a", "--set", "b", "--limit", "3"]);
+    check("makeCliHelpers F-620: a flag the script declares repeatable is not refused", x.status === 0 && x.stdout.includes('"limit":"3"'), x);
+    x = rules({ repeatable: ["--set"] }, ["--set", "a", "--set", "b", "--limit", "1", "--limit", "2"]);
+    check("makeCliHelpers F-620: declaring one flag repeatable exempts that flag alone", x.status === 1 && x.stderr.includes("--limit is given more than once"), x);
+    x = rules({ freeText: ["--error"] }, ["--json", "--error", "--json", "--limit", "4"]);
+    check("makeCliHelpers F-620: the value of a free-text flag is never counted, even when it reads like a flag already given", x.status === 0 && x.stdout.includes('"limit":"4"'), x);
+    x = rules({}, ["--json", "--error", "--json"]);
+    check("makeCliHelpers F-620: undeclared, the same value IS read as a repeat (the stated limit, on the loud side)", x.status === 1 && x.stderr.includes("--json is given more than once"), x);
+    x = rules({}, ["--id-field", "id", "--name-field", "id", "--limit", "6"]);
+    check("makeCliHelpers F-620: one VALUE given to two flags is no repeat (only tokens that begin with -- count)", x.status === 0 && x.stdout.includes('"limit":"6"'), x);
+    x = rules({ repeatHints: { "--key": "Pass --keys-file <file> for several." } }, ["--key", "a", "--key", "b"]);
+    check("makeCliHelpers F-620: a script's hint for the flag is added to the refusal",
+      x.status === 1 && x.stderr.includes("--key is given more than once") && x.stderr.includes("Pass --keys-file <file> for several."), x);
+    x = rules({ repeatHints: { "--key": "Pass --keys-file <file> for several." } }, ["--limit", "1", "--limit", "2"]);
+    check("makeCliHelpers F-620: a hint is said for its own flag only", x.status === 1 && !x.stderr.includes("--keys-file"), x);
+
+    // F-620 census, through each script's REAL process: every plugin script that builds the bag refuses a repeat
+    // under its own name (a control flag given twice), and never refuses a flag its own usage text marks repeatable
+    // ("[--x <v>]...", "--x <v>...", "--x … (repeatable)", "[--x "<v>" …]"). The usage text is the independent
+    // source: a repeatable flag the script's call forgot to declare fails here. A leading placeholder stands where
+    // a verb or mode goes, so the flags land in the bag's argv either way. jo-report.mjs's bag reads no argv (its
+    // importers would otherwise meet its rule under its name: the control's prefix catches that).
+    const scriptsDir = dirname(DOC_LIB_ABS);
+    const callers = readdirSync(scriptsDir).filter((f) => f.endsWith(".mjs") && f !== "doc-lib.mjs" && f !== "jo-report.mjs" &&
+      /makeCliHelpers\(/.test(readFileSync(join(scriptsDir, f), "utf8")));
+    const repeatableInUsage = (src) => {
+      const found = new Set();
+      for (const m of src.matchAll(/--[a-z][a-z0-9-]*/g)) {
+        let j = m.index + m[0].length;
+        const skipGroup = () => {
+          let depth = 0;
+          for (; j < src.length; j++) {
+            if (src[j] === "<" || src[j] === "[") depth++;
+            else if (src[j] === ">" || src[j] === "]") { depth--; if (depth === 0) { j++; return; } }
+          }
+        };
+        // A usage marker always has a placeholder (<v>) or a closing bracket before its ellipsis; prose such as
+        // "--json … > file" elides a value and has neither, so it is never read as one.
+        let shaped = false;
+        if (src[j] === " " && (src[j + 1] === "<" || (src[j + 1] === '"' && src[j + 2] === "<"))) {
+          shaped = true;
+          j++;
+          if (src[j] === '"') j++;
+          skipGroup();
+          while (src[j] === "[" || src[j] === "<" || src[j] === "=") { if (src[j] === "=") j++; else skipGroup(); }
+          if (src[j] === '"') j++;
+        }
+        while (src[j] === "]") { shaped = true; j++; }
+        if (shaped && /^ ?(\.\.\.|…)|^ \(repeatable\)/.test(src.slice(j, j + 14))) found.add(m[0]);
+      }
+      return [...found];
+    };
+    const runScript = (f, args) => spawnSync(process.execPath, [join(scriptsDir, f), "zz-mode", ...args], { encoding: "utf8", input: "", timeout: 30000, env: { ...process.env, GS_SUPERADMIN_CLI_ROUTE: "spawn" } });
+    const census = callers.map((f) => {
+      const control = runScript(f, ["--zz-repeat-probe", "a", "--zz-repeat-probe", "b"]);
+      const refusedOwn = control.stderr.includes(`${f}: --zz-repeat-probe is given more than once`);
+      const marked = repeatableInUsage(readFileSync(join(scriptsDir, f), "utf8"));
+      const wronglyRefused = marked.filter((flag) => runScript(f, [flag, "a", flag, "b"]).stderr.includes(`${flag} is given more than once`));
+      return { f, refusedOwn, marked, wronglyRefused };
+    });
+    check(`makeCliHelpers F-620 census: every script that builds the bag (${callers.length}) refuses a repeat under its own name, through its real process`,
+      callers.length >= 17 && census.every((c) => c.refusedOwn), census.filter((c) => !c.refusedOwn).map((c) => c.f));
+    check("makeCliHelpers F-620 census: no flag a script's usage text marks repeatable is refused for a repeat (the call declares it)",
+      census.every((c) => c.wronglyRefused.length === 0) && census.some((c) => c.marked.includes("--account-list")) && census.some((c) => c.marked.includes("--asset")),
+      census.filter((c) => c.wronglyRefused.length || c.marked.length).map((c) => ({ f: c.f, marked: c.marked, wronglyRefused: c.wronglyRefused })));
   } finally {
     removeTempDir(dir);
   }

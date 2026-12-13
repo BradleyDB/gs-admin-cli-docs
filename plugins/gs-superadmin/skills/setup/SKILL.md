@@ -327,8 +327,9 @@ node .gs-superadmin/plugin/scripts/manifest.mjs upsert-batch --manifest <slug>/_
 The script keys entries as `<domain>/<id>`, adds new assets as `pending`, flips entries
 with a newer modified date to `stale`, leaves the rest untouched, and saves atomically
 (dot paths for nested field names; `--items-path <dot.path>` if the items array needs
-locating). Four recordings are made at index time, stored in `domains_indexed` and
-reused by every later run; the script GUARDS the id-field and date-field recordings —
+locating). Five recordings are made at index time, stored in `domains_indexed` and
+reused by every later run (the `--name-field` passed here is one: refresh reads it back
+as `nameField`); the script GUARDS the id-field and date-field recordings —
 a re-index that contradicts one hard-fails with the remedy in its message (deliberate
 rekey/redate flows and orphan cleanup included): read the message and follow it;
 never hand-edit `_manifest.json`. The judgment per recording: **`--list-command`** is

@@ -471,7 +471,16 @@ try {
       refresh.json.redocumented.templates.documented > 0 && Object.entries(inv).filter(([k, e]) => k.startsWith(`${TEMPLATES_DOMAIN}/`) && e.status === "documented" && e.last_verified > TODAY).length === refresh.json.redocumented.templates.documented && refresh.json.kbBehind?.behind?.length === 0 && refresh.json.redocumented.programs.stillBehind.length === 0 &&
       argvLines().slice(callsBeforeRefresh).filter((a) => a.includes("jo p describe --id p-undoc")).length === 1 && argvLines().slice(callsBeforeRefresh).filter((a) => a.includes("jo email template --id")).length === refresh.json.redocumented.templates.documented,
     [refresh.json?.redocumented, refresh.json?.kbBehind, inv["journey/p-undoc"], invBefore["journey/p-behind"]?.last_verified, inv["journey/p-behind"]?.last_verified]);
-  const snapshot1 = openSnapshot(readJson(join(dash(), SNAPSHOTS_DIR, snap1[0])));
+  {
+    // F-619: the re-documentation block names the route each child ran. The stand-in CLI of this suite answers a
+    // CLI start and has no stdio server, so the child asks for the process, cannot start it, and falls back: the
+    // one case a user could not tell from the counts.
+    const route = refresh.json?.redocumented?.cliRoute;
+    const fell = (c) => c?.requested === "process" && c.ran === "spawn" && c.fellBack === true && typeof c.fallbackWhy === "string" && c.fallbackWhy.length > 0 && c.calls?.spawn > 0;
+    check("F-619 the refresh summary's re-documentation block carries each child's cliRoute as describe-batch printed it: asked for the process, ran one CLI start per describe, and says why (programs and templates)",
+      fell(route?.programs) && fell(route?.templates), route);
+  }
+  const snapshot1 =openSnapshot(readJson(join(dash(), SNAPSHOTS_DIR, snap1[0])));
   check("the snapshot carries the spec's settings: the internal domain, the unsubscribe link, the test accounts as company ids, the customer lists with the per-segment one over the company field, the groups resolved; the page carries the theme and the data-pulled header with the age's region, and no stale banner",
     snapshot1.meta.params.internalDomains.join() === "acme.com" && snapshot1.meta.params.unsubscribeLinks.length === 1 && isDeepStrictEqual(snapshot1.meta.params.testAccounts, ["co-03", "co-09"]) && snapshot1.honesty.accountSelection.lists.some((l) => l.per === "Industry") && snapshot1.dimensions.accounts.every((a) => a.attrs?.Industry) &&
       snapshot1.dimensions.programs.every((x) => x.supergroup != null) && pageText("admin").includes("--accent:#0b57d0") && !pageText("exec").includes("co-03") && pageText("admin").includes(`<span data-region="age"></span>`) && pageText("admin").includes("These pages are not live") && !/gs-banner-stale|data-banner="stale"/.test(pageText("admin")), snapshot1.honesty.accountSelection);

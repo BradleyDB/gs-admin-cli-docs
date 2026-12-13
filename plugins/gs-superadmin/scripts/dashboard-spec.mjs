@@ -1209,7 +1209,8 @@ const USAGE =
 
 async function main() {
   const [mode, ...argv] = process.argv.slice(2);
-  const helpers = makeCliHelpers("dashboard-spec.mjs", argv);
+  // --set and --answered are read with all() below; any other flag given twice is refused by the bag (F-620).
+  const helpers = makeCliHelpers("dashboard-spec.mjs", argv, { repeatable: ["--set", "--answered"] });
   const { opt, finish } = helpers;
   /** @type {import("./doc-lib.mjs").FailFn} */
   const fail = helpers.fail;

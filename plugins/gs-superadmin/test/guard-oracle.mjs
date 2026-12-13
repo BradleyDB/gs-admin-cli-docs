@@ -697,6 +697,33 @@ add("bash matrix: name in a variable × eval payload", "x=eval; $x 'gs-admin jo 
     `iex "Get-Date\`n${M}"`, `{ps} -NoProfile -ep Bypass "${M}"`, `{ps} /c "${M}"`, `cmd /s/c "${M}"`, `cmd /c gs-admin,jo,p,save`, `& ([scriptblock]::Create('${M}'))`, `$x=$y=${M}`, `$c='gs-admin'; . $c jo p save`,
     `$x = "a"#it's\n${M} #it's\n$x`, `$x = $(1)#it's\n${M} #it's\n$x`, `cmd --% /c "${M}"`, `Start-Process cmd -ArgumentList '/c ${M}' -Wait -NoNewWindow`,
   ]) add(`PS review candidate ${JSON.stringify(line)}`, line, "ps");
+
+  // A global flag's value of more than one word (F-610): every way this block knows to spell such a value, before a
+  // command whose words do not stand in a row, bare and inside quotes. The shell decides what runs; a row it runs must
+  // be guarded. The value shapes are the generator's, not the hook's: the hook locates no value's end.
+  const BASH_VALUES = [
+    "--fields a,b", "--fields=a,b", "--fields 'a b'", "--fields \"a b\"", "--fields a\\ b", "--base-url \"$(cat in.txt)\"", "--base-url $(cat in.txt)", "--base-url=\"$(cat in.txt)\"", "--base-url `cat in.txt`",
+    "--format \"$(echo json)\"", "--format \"${F:-json}\"", "--base-url \"$(cat in.txt | head -1)\"", "--base-url \"$(cat in.txt; echo)\"", "--fields \"x rp list\"", "--fields 'jo p list'", "--base-url \"$(printf '%s' \"it's\")\"",
+    // the review's shapes: a quote or a backtick joined onto a plain value; a plain value, and plain flags, past 400 characters
+    "--fields a,b' c'", "--fields a\"b c\"", "--fields=a'x y'", "--fields \"a\"'b c'", "--fields $F\"x y\"", "--fields a,b`echo x`", "--fields " + "a,".repeat(225) + "b", "--fields " + "a,".repeat(195) + "b --base-url \"$(cat in.txt)\"",
+    "--base-url \"$(cat in.txt)\" --fields a,b","--fields a,b --base-url \"$(cat in.txt)\"", "--json --fields \"a b\"", "--base-url \"$(cat <<'E'\nx )\nE\n)\"", "--base-url \"" + "a ".repeat(300) + "\"",
+  ];
+  const BASH_VERBS = ["$v", "\"$v\"", "${v}", "$(echo save)", ">f save", "2>f $v"];
+  for (const val of BASH_VALUES) for (const verb of BASH_VERBS) for (const quoted of [false, true]) {
+    const call = `gs-admin ${val} jo p ${verb}`;
+    add(`F-610 value ${JSON.stringify(val.slice(0, 40))} × verb ${verb}${quoted ? " × in quotes" : ""}`, `v=save; ${quoted ? `x="$(${call})"` : call}`, "bash", null, { bash4: /<<'E'/.test(val) });
+  }
+  add("F-610 control: a flag's value of several words before a command in pieces runs it", "v=save; x=\"$(gs-admin --fields 'a b' jo p $v)\"", "bash", null, { mustExecute: true });
+  add("F-610 control: …and a substituted value", "v=save; x=\"$(gs-admin --base-url \"$(cat in.txt)\" jo p >f save)\"", "bash", null, { mustExecute: true });
+  // The other cause, which no reader of the line closes: the NAME is in a variable and the verb is too (the plugin
+  // README's "A command in pieces"). Held silent, so the README cannot go on claiming a gap that closed.
+  add("the name and the verb each in a variable, inside quotes (README: a command in pieces)", "v=save; GS=gs-admin; x=\"$($GS jo p $v)\"", "bash", "name:in-pieces");
+  const PS_VALUES = ["--fields a,b", "--base-url (Get-Content in.txt)", "--base-url \"$(Get-Content in.txt)\"", "--base-url $(Get-Content in.txt)", "--fields ('id','name' -join ',')", "--fields 'a b'", "--fields \"x rp list\"", "--base-url (Get-Content in.txt | Select-Object -First 1)", "--format \"$('json')\""];
+  for (const val of PS_VALUES) for (const verb of ["$v", "\"$v\"", "$($v)", "('save')"]) for (const quoted of [false, true]) {
+    const call = `gs-admin ${val} jo p ${verb}`;
+    add(`PS F-610 value ${JSON.stringify(val)} × verb ${verb}${quoted ? " × in quotes" : ""}`, `$v='save'; ${quoted ? `$x = "$(${call})"` : call}`, "ps");
+  }
+  add("PS F-610 control: a bracketed value before a verb in a variable runs it", "$v='save'; gs-admin --base-url (Get-Content in.txt) jo p $v", "ps", null, { mustExecute: true, on: "powershell" });
 }
 
 // ── the pipe lint's scope (F-466) ─────────────────────────────────────────────

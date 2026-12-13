@@ -125,7 +125,10 @@ Mutating actions are guarded on both surfaces, and both **prompt** rather than b
   CLI start per describe.
 
 The explicit-override path is the approval prompt itself: state the intended write, run the
-command, and let the user approve or reject it there.
+command, and let the user approve or reject it there. An approval card shown somewhere other
+than the desktop session (the mobile app driving it, for one) may show the command without the
+guard's reason, so before a write say which command will run and which tenant is active, and
+the user reads both before approving.
 
 **Limits of the safeguards.** The guard and the permission rules reduce risk at the
 command-parsing layer; they are not a guarantee and cannot be exhaustive. The CLI itself

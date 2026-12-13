@@ -121,11 +121,13 @@ Skip `query` (no list command) and `runtime` (CLI-hidden). Include **list-only d
 Run `upsert-batch` even when a list comes back empty (`--allow-empty` if the payload has
 no items array) so the domain's coverage stamp stays current.
 
-Then read each domain's recorded `idField` and `dateField` back from `report`'s
+Then read each domain's recorded `idField`, `nameField` and `dateField` back from `report`'s
 `domains_indexed` — **never re-derive them by eyeballing list items**: the index-time
 recording is authoritative, and a re-derived mismatch flips the whole domain falsely
 stale. The upsert invocation **omits `--date-field`** (the script applies the recording;
-`"dateFieldSource": "recorded"` — or `"recorded-none"` — in its output confirms), one
+`"dateFieldSource": "recorded"` — or `"recorded-none"` — in its output confirms) and
+**passes `--name-field` with the recorded `nameField`** (the script records that field
+but does not apply it: an upsert without the flag writes no names), one
 call per page file, and the script does the comparison deterministically (new →
 `pending`, newer `modified_date` → `stale`, unchanged → untouched):
 ```
@@ -136,6 +138,17 @@ node .gs-superadmin/plugin/scripts/manifest.mjs upsert-batch --manifest <slug>/_
 existed this backfills it — setup's candidate gate cannot compute its diff without it —
 and on an already-recorded domain it is harmless (omitting the flag would equally keep
 the recording, which carries forward like `describeCommand`).
+
+**A stamp with no `nameField` key** was written before the name field was recorded (or
+its domain was indexed without one). Derive the field once from one list row, as setup
+Phase 4 does, and pass it: this upsert records it, its summary's `nameField` confirms,
+and later refreshes read it back. A field no row carries is refused with the first row's
+keys (nothing is written), so a wrong guess costs one re-run. For a domain whose rows
+carry no name at all, omit `--name-field`. The same refusal on a RECORDED `nameField`
+means the list's rows changed shape since it was recorded (a CLI upgrade renamed the
+key): this is the one case where the name field is derived again from a row; pass the
+new field and the upsert records it. A domain whose list was empty when it was indexed
+has no recording until a list with rows passes one.
 
 **Legacy manifests** (indexed before the date field was recorded): a `domains_indexed`
 stamp with no `dateField` key — or a bare-timestamp stamp — predates the recording.

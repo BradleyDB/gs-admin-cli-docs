@@ -1337,10 +1337,13 @@ export async function run(argv) {
   // tenant-deps.mjs's own name — doc-lib's makeCliHelpers is the one
   // implementation — never borrowed from jo-report.mjs, whose instance
   // prefixes its own name.
-  const { fail } = makeCliHelpers("tenant-deps.mjs", argv);
+  // The repeatable flags are named once and handed to both readers: the bag's
+  // repeat rule (F-620) and parseFlags.
+  const REPEATABLE = ["object", "field", "connection", "live-deps"];
+  const { fail } = makeCliHelpers("tenant-deps.mjs", argv, { repeatable: REPEATABLE.map((n) => `--${n}`) });
   let flags;
   try {
-    flags = parseFlags(argv, { repeatable: ["object", "field", "connection", "live-deps"], boolean: [] });
+    flags = parseFlags(argv, { repeatable: REPEATABLE, boolean: [] });
   } catch (e) {
     fail(`${e.message}\n${USAGE}`);
   }

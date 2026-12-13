@@ -676,7 +676,11 @@ the knowledge base is priced from the plan's own figures.
 By exit code:
 
 - `0` — relay the summary: `pull.mode` and `pull.why`, `pull.programs`, `redocumented`
-  (how many programs and templates the knowledge base gained, and what is still behind),
+  (how many programs and templates the knowledge base gained, and what is still behind;
+  when `redocumented.cliRoute.programs.fellBack` or `redocumented.cliRoute.templates.fellBack`
+  is true, say once, in a sentence after the block below, that the re-documentation started
+  the CLI once per describe instead of using its long-lived process, which is slower and
+  writes the same docs, and relay that entry's `fallbackWhy`),
   `delta` (the change since the last pull, or null on a first one), the pages' paths and
   sizes, `lockTakenOver` when a stale lock was taken over, `lockLeft` when the pull's lock
   could not be removed at its end (relay its `text` as written: the next pull takes it over

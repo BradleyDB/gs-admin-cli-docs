@@ -788,6 +788,14 @@ check(
   // ── review-gate F-171: duplicated flag with a bare trailing repeat fails ────
   r = batch(["--domain", "journey-email-templates", "--command", "noop", "--out-dir", ROOT, "--limit", "1", "--limit"]);
   check("valued --limit with a bare trailing repeat rejected (F-171)", r.code === 1 && /--limit requires a value/.test(r.stderr), r);
+
+  // ── F-620: the bag's repeat rule reaches this script through its real process ─
+  // The finding's own repro: --limit 1 --limit 5 used the first value and said nothing. Refused before the batch
+  // selects or describes anything: the manifest is byte-equal afterwards and no summary is printed.
+  const before = readFileSync(M, "utf8");
+  r = batch(["--domain", "journey-email-templates", "--command", "gs-admin --json jo email template --id {id}", "--out-dir", ROOT, "--bin", FAKE, "--limit", "1", "--limit", "5"]);
+  check("F-620 a flag given twice is refused through describe-batch's own process (exit 1, the flag named), before any selection or describe",
+    r.code === 1 && r.stderr.includes("describe-batch.mjs: --limit is given more than once") && r.json === null && readFileSync(M, "utf8") === before, r);
 }
 
 // ── F-192: CLI resolution is lazy — a bounded no-op exits 0 on EVERY OS ──────

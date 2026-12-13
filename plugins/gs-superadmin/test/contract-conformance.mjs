@@ -123,6 +123,7 @@ try {
   check("T-2: describeCommand ALWAYS PRESENT, null until recorded", "describeCommand" in stamp && stamp.describeCommand === null);
   check("T-2: listCommand ALWAYS PRESENT, null until recorded", "listCommand" in stamp && stamp.listCommand === null);
   check("T-2: dateField ABSENT when unknown — never null-for-unknown", !("dateField" in stamp), stamp);
+  check("T-2: nameField recorded as a string once --name-field is passed (F-613; ABSENT before that, never null — manifest-ops holds the absent arm)", stamp?.nameField === "title", stamp);
 
   // Inventory entries: required keys present, every key inside the typedef.
   const T2_ENTRY_KEYS = new Set(["id", "name", "domain", "modified_date", "status", "depth", "last_verified", "doc_path", "fingerprint", "error"]);

@@ -5,6 +5,41 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.63.1 — 2026-12-12
+
+- **The mutation guard asks on a command hidden behind a flag's value.** A global flag
+  whose value is more than one word (`--base-url "$(cat u)"`, PowerShell's `--base-url
+  (Get-Content u)`, `--fields 'a b'`, `--fields a,b` inside quotes) made the guard take
+  part of the value for the command, so a mutating command after it whose words were not
+  in a row (`jo p $verb`, a redirection between the words) ran with no prompt and no
+  journal row. The guard no longer looks for where such a value ends: past it, every word
+  that begins a command is read as a command standing there, and one that is not a
+  read-only command spelled out asks. The cost is a prompt on a read-only line that has a
+  value of several words and a bare command word later on the line (`gs-admin --fields
+  'id name' rp list | grep report`). What still runs unasked is in the README's parsing
+  boundary: the name `gs-admin` itself in a variable together with the verb.
+- **`manifest.mjs` refuses a flag given twice.** `mark --key A --key B` marked A, dropped B
+  without a word and exited 0; `remove` did the same. Any repeated flag on any verb now
+  exits 1 before anything is written, and the message for `--key` points at `--keys-file`.
+  The same refusal now holds in every plugin script that reads its flags through the
+  shared helper (`describe-batch.mjs --limit 1 --limit 5` used the first value and said
+  nothing); a flag a script reads more than once by design (`--internal-domain`, `--set`,
+  `--object` and the others its usage marks with `...`) is still taken every time.
+- **The name field is recorded.** A full `upsert-batch` that passes `--name-field` records
+  it in the domain's stamp beside the id and date fields, and a refresh reads it back from
+  `report` and passes it again, where each session used to work it out from a list row. A
+  stamp written before this has no `nameField` key; the first refresh derives it once.
+- **A refresh says which route its re-documentation ran.** `dashboard.mjs refresh` now
+  carries each `describe-batch` child's `cliRoute` in the summary's re-documentation block
+  (`redocumented.cliRoute.programs`, `.templates`), so a refresh that fell back to one CLI
+  start per describe is told apart from one that did not, and the skill says so once.
+- **email-report's gap-fill no longer runs one long describe.** Step 4c sizes its
+  `describe-batch` invocations as setup does (about 100 describes each, 25 after a
+  fallback) where one invocation for the whole budget could outrun the shell timeout.
+- **Approving from a phone.** The operating model and the README now say that an approval
+  card shown away from the desktop session may show the command without the guard's
+  reason, so read the command and check the active tenant before approving there.
+
 ## 0.63.0 — 2026-12-11
 
 - **Documenting a tenant is about five times faster.** `describe-batch.mjs` now runs

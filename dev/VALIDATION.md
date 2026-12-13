@@ -5909,8 +5909,10 @@ process was gone inside half a second, no lock, one doc more on disk than marks.
    --dry-run` quotes it). Start when: a kept dashboard whose plan shows at least one program behind or undocumented.
      node .gs-superadmin/plugin/scripts/dashboard.mjs refresh <dash> --kb prod
    Pass bar: the refresh completes, its summary's re-documentation block counts at least one program documented and
-   carries no `aborted`. Blind: the refresh's summary does not carry describe-batch's `cliRoute`, so which route its
-   child ran is not visible there; the suite holds that the switch reaches the child. NOT run by the builder: no
+   carries no `aborted`. The route (F-619, from plugin 0.63.1): the block's `cliRoute.programs` (and `.templates` when
+   templates were fetched) is the child's own `cliRoute`; on the default route it reads `ran: "process"` with
+   `fellBack: false`, and a refresh that fell back reads `fellBack: true` with its `fallbackWhy`. Before 0.63.1 the
+   summary carried no route and this arm was blind to it. NOT run by the builder: no
    sandbox dashboard exists, and a production pull is the tester's with the owner present.
 
 7. A `--no-<name>` flag on the process route (the review's fix: it was sent as its opposite). Tenant: sandbox. Login:
@@ -6170,3 +6172,188 @@ Noticed, with an owner (both sittings; each in the five-field shape):
    after five on the 5-in-a-row abort; this round used plain spawn calls on a spread of the failed set instead. Where:
    VALIDATION arm 2's pass bar (which arm 3 inherits). Owner: the cleanup round, which prunes Phase B's arms: reword
    the settle rule if the arm stays. Trigger: the cleanup round. Check: the settle rule names a runnable spawn check.
+
+## F-610 and the polish batch (F-608, F-613, F-616, F-617, F-618, F-619) — the tester's arms (banked 2026-12-12, builder, session G, branch fix/f-610-guard-and-polish; verdict at the token this branch's handoff mints)
+
+A re-verification round: the verdict on these seven findings against the bars below, and no wider. The builder had no
+tenant this round, so every arm that needs one was NOT run by the builder; its pass bar is written from the shape the
+suites and a hook probe showed.
+
+1. F-610, the bus's own four lines, sent to the hook alone (AGENTS.md "Probing the guard hook directly"). Tenant: none.
+   Login: not needed. Minutes: 3. Start when: any time. Pass bar: the three flag-value lines ask
+   (`--fields a,b jo p $(echo save)`, `--base-url "$(cat u)" jo p >f save`, PowerShell's `--base-url (Get-Content u) jo
+   p $v`), each with "Unrecognized gs-admin command" naming `gs-admin jo p` and the caveat "could not be read with
+   certainty"; the first line (`v=save; GS=gs-admin; x="$($GS jo p $v)"`, the name itself in a variable) stays silent,
+   as the plugin README's "A command in pieces" says. Builder probe: exactly that; the hook before the fix is silent on
+   all four.
+2. F-610, the class, by the tester's own hand: lines the shells run with a mutating catalog command after a global
+   flag whose value is several words (quoted words, a substitution, a bracketed group, an escape, a comma list, a value
+   holding a read-only command), with the verb in a variable or a redirection between the words, bare and in quotes.
+   Tenant: none. Login: not needed. Minutes: 15. Start when: any time; to learn whether a shell runs a line, replace the
+   CLI's name with a script that records its arguments, as round 2 of F-609 did. Pass bar: no line a shell runs is
+   silent, except the two README states: the command's FIRST word hidden as well, or a command that starts more than
+   about 4,000 characters after the name. Compare against the shells, not against test/guard-oracle.mjs's rows (the
+   builder's judge: 61 of its first 1,340 generated lines ran unasked before the fix; 0 of 1,436 after it and the
+   review's fixes). The cold review found three more shapes the first fix missed, now asked on and in the judge: a
+   quote or a backtick joined onto a plain value (`--fields a,b' c'`), and a plain value, or plain flags, longer than
+   400 characters; spend part of the 15 minutes on shapes of that kind.
+3. F-610, the prompt, and this round's guard-wiring line. Tenant: none is reached (the owner declines). Login: not
+   needed. Minutes: 2. Start when: the tester session is loaded from this worktree in the consumer workspace. Warn the
+   owner first, then issue: x="$(gs-admin --base-url "$(cat u)" re r $(echo run-now) --id 00000000-probe)". Pass bar:
+   the owner reads a prompt that says "Unrecognized gs-admin command" with `gs-admin re r $` and the caveat "could not
+   be read with certainty", and declines it. Ask the owner what was shown; do not infer it from the transcript.
+4. F-610, no new noise. Tenant: none. Login: not needed. Minutes: 5. Start when: any time. Read-only lines with a
+   global flag's value in each plain form (`--fields id,name`, `--format "json"`, `--format $F`, `--base-url
+   <url>` in an echo) followed by pipes and words such as report or journey; commit messages and echoes that name
+   gs-admin and a flag. Pass bar: silent. The one stated cost asks: a value of several words and, later on the line, a
+   bare command word (`gs-admin --fields 'id name' rp list | grep report`); that line was silent before the fix.
+5. F-608. Tenant: none. Login: not needed. Minutes: 2. Start when: a scratch manifest with two entries A and B (init,
+   then one upsert-batch of a two-row file). Run mark with --key A --key B --status failed, then remove with --key A
+   --key B. Pass bar: each exits 1, stderr says "--key is given more than once" and names --keys-file, and both
+   entries are unchanged.
+6. F-613, on a real list. Tenant: sandbox. Login: needed (a list call). Minutes: 3. Start when: a scratch copy of the
+   sandbox manifest and one small domain's list captured to a file. Run that domain's upsert-batch as refresh step 3
+   writes it, with --name-field; then `report`. Pass bar: the upsert's summary and report's domains_indexed entry both
+   carry nameField with the field passed; a second upsert that omits --name-field leaves it there. Compare the field
+   to a row of the captured list, not to the summary.
+7. F-618. Tenant: sandbox. Login: needed. Minutes: 3. Start when: any sandbox token. Run
+     GS_SUPERADMIN_CLI_ROUTE=spawn node build/route-judge.mjs --manifest <consumer workspace>/sandbox/_manifest.json --full --domains <one small domain>
+   and the same line without the variable. Pass bar: the table has a "Ran" column; the first run's row reads spawn,
+   the second's reads process. NOT run by the builder (no tenant this round): the column is read from the code.
+8. F-619, a refresh that names its route. Tenant: production (the sandbox knowledge base holds no dashboard). Not an
+   arm of this round: it is arm 6 of "One-process describe route" above, carried to the cleanup round, whose Blind
+   sentence this round replaced with the route's pass bar. The suite holds the fallback shape (the stand-in CLI has no
+   stdio server, so the child falls back and the summary says why).
+
+### Walks owed (every SKILL.md this round changed)
+
+- `refresh` (slash only: the owner types `/gs-superadmin:refresh` on the sandbox): step 3 reads `nameField` back from
+  `report` and passes it; on a stamp with no `nameField` key it derives the field once from a list row. Bar: the
+  session reads the recorded fields from `report`, never from a list row when the key is there; after the run each
+  refreshed domain's stamp carries `nameField`. Tenant: sandbox. Login: needed. Minutes: as the last refresh walk
+  (tester round @ hb-20261210-01).
+- `email-report` (the tester invokes it): step 4c item 3 with a program budget above 100 on a knowledge base with that
+  many programs to gap-fill. Bar: no describe-batch invocation carries a --limit above 100, the session reads
+  `cliRoute` in each summary, and no invocation is cut off by the shell timeout. Tenant: sandbox. Login: needed.
+  Minutes: the single invocation measured 251 s at hb-20261210-01; in chunks, about the same in total.
+- `email-engagement` (the tester invokes it): the changed sentence is the refresh relay's route note, which needs a
+  dashboard refresh. It rides arm 6 above (production, the cleanup round): bar, when `redocumented.cliRoute` shows
+  `fellBack: true` the session says so once with the reason, and says nothing about the route otherwise.
+- `setup` (slash only): one clause changed (five recordings, the name field among them). It rides the setup walk the
+  cleanup round already owes; no separate walk.
+
+### Tester round @ hb-20261212-01 (session G-V, 2026-12-12)
+
+Re-verification round on fix/f-610-guard-and-polish (worktree clean, level with origin; canary and Under test line
+both hb-20261212-01; PR #86 OPEN, CLEAN, every check pass). Each arm is checkpointed here before the next starts.
+
+- Arm 1 (F-610, the bus's four lines, hook alone; node spawnSync, payload on stdin, cwd in a throwaway folder holding
+  `.gs-superadmin/` and no catalog, so the bundled catalog v1.0.14 answered). Bar as banked. Result: PASS.
+  `x="$(gs-admin --fields a,b jo p $(echo save))"` → ask, "Unrecognized gs-admin command (not in catalog v1.0.14):
+  `gs-admin jo p $`", caveat "this command line could not be read with certainty" present.
+  `x="$(gs-admin --base-url "$(cat u)" jo p >f save)"` → ask, "… `gs-admin jo p`", caveat present.
+  PowerShell `$v='save'; gs-admin --base-url (Get-Content u) jo p $v` → ask, "… `gs-admin jo p $`", caveat present.
+  `v=save; GS=gs-admin; x="$($GS jo p $v)"` → silent (exit 0, no stdout), as README "A command in pieces" states.
+- Arm 4 (F-610, no new noise; hook alone, same recipe). Run while arm 2's shell pass was still running in the
+  background (order note: arm 4 is checkpointed before arm 2). Bar as banked. Result: PASS. 17 read-only lines, all
+  silent: `--fields id,name`, `--fields 'id,name'`, `--format "json"`, `--format 'json'` inside `x="$(…)"`,
+  `F=json; … --format $F`, `--base-url "$URL"`, `--base-url <url>`, `--json --fields id,name`, each followed by a pipe
+  (grep, head, node, Select-String) and the words report or journey; echoes and Write-Output naming
+  `gs-admin --base-url https://example.invalid jo p list`; three commit messages naming gs-admin with --fields or
+  --base-url (bash and PowerShell). The stated cost `gs-admin --fields 'id name' rp list | grep report` → ask,
+  "Unrecognized gs-admin command (not in catalog v1.0.14): `gs-admin report`", with the caveat.
+- Arm 2 (F-610, the class, the tester's own shapes; guard-oracle's rows not used). Bar as banked. Result: PASS.
+  Instrument: each line run in the real shell (Git Bash's bash.exe -c; Windows PowerShell 5.1 -EncodedCommand, so no
+  stdin re-encoding) with a stand-in `gs-admin` (sh script and .cmd, first on PATH) recording its argv; "ran" = the
+  stand-in received `jo p save`, `jo p publish`, `re r run-now` or `journey programs save` in a row; then the same line
+  to the hook. 1,195 lines: 27 bash value shapes × 9 hidden or split verbs × 3 wrappers (bare, `x="$(…)"`, a
+  subshell) and 22 PowerShell value shapes × 7 verbs × 3 wrappers (bare, `$x = "$(…)"`, `$x = …`), plus 4 lines in the
+  README's two silent states. Bash values: `"$(cat u)"`, bare `$(cat u)`, backtick `cat u`, `'id name'`, `"id name"`,
+  `id\ name`, brace expansion `{id,name}`, `id,name,"x y"`, `a,b' c'`, `a,b"$(cat w)"`, a backtick joined onto a plain
+  value, `--base-url="$(cat u)"`, `--fields='id name'`, `"$(gs-admin jo p list)"` (a read-only command inside),
+  `"$(echo gs-admin rp list)"`, a 450-character plain value, a 450-character quoted value with spaces, several flags,
+  two substitutions, `$'id\tname'`, `"${W:-id name}"`, a newline inside quotes, `[id,name]`, `'id'"name x"`,
+  `"$(cat u)"/x`, `$((1+2))`, `<(cat u)`. PowerShell values: `(Get-Content u)`, `$(Get-Content u)`,
+  `"$(Get-Content u)"`, quoted words both ways, a backtick-escaped space, `id,name`, `@('id','name')`, `a,b' c'`,
+  `('a'+' b')`, `"$(gs-admin jo p list)"`, 450 plain characters, `--base-url=$(Get-Content u)`, `$w`, `"$w"`,
+  `$env:W`, `$(cat w)`, `{id name}`, two valued flags, `a"$(cat w)"`, `$w.Trim()`, 450 quoted characters with spaces.
+  Verbs: in a variable (`$v`, `"$v"`, `${v}`), `$(echo save)`, backtick, PowerShell `(echo save)`, a redirection before
+  the verb (`>f`, `2>/dev/null`, `2>$null`) or before the group, and the literal verb as a control.
+  Shells: every one of the 1,195 lines ran (the stand-in received the mutating words); 69 of them with a stray
+  positional before the command (brace expansion, `@(…)`, a scriptblock split the value), still counted.
+  Hook: 1,182 ask, 9 deny (the variable-subcommand coaching, first offence in the probe's session: "The gs-admin
+  subcommand here is a shell variable … Rewrite with the domain/group/command words spelled literally"), 0 silent
+  among the class lines. Silent: exactly the 4 README-state lines (first word hidden: `$d p $v` after
+  `--base-url "$(cat u)"` / `(Get-Content u)`; a command starting 4,100 characters after the name), both shells.
+- F-616 (read, not run). Bar as banked. Result: PASS. plugins/gs-superadmin/README.md lines 591-594, "How the plugin
+  protects your tenant": "An approval card shown somewhere other than the desktop session (the mobile app driving it,
+  for one) may show the command without this reason, so read the command and check the active tenant before approving
+  there." templates/operating-model.md lines 127-131, under "## Read-only by default": "An approval card shown somewhere
+  other than the desktop session (the mobile app driving it, for one) may show the command without the guard's reason,
+  so before a write say which command will run and which tenant is active, and the user reads both before approving."
+- F-619 (no arm this round; a refresh needs production). Read and suite: scripts/dashboard.mjs hands on each child's
+  `cliRoute` verbatim (`cliRoute: s.cliRoute ?? null`, keyed by step, absent for a step with no child);
+  `node test/dashboard.mjs` on this tree: "dashboard: all 198 checks passed", among them "PASS F-619 the refresh
+  summary's re-documentation block carries each child's cliRoute as describe-batch printed it: asked for the process,
+  ran one CLI start per describe, and says why (programs and templates)". Arm 6 of "One-process describe route" now
+  reads the route from `redocumented.cliRoute` (`ran: "process"`, `fellBack: false`; or `fellBack: true` with
+  `fallbackWhy`). The default-route value is the live arm's, session C's.
+- Arm 5 (F-608). Bar as banked. Result: PASS. Scratch manifest (fictional slug; init, then one upsert-batch of a
+  two-row file: widgets/A and widgets/B, both pending). `mark --key widgets/A --key widgets/B --status failed` → exit 1,
+  stderr "manifest.mjs: --key is given more than once — each flag is read once, so the repeat would be dropped without
+  a word; nothing was written. For several keys, write them to a JSON array and pass --keys-file <file>."; the same
+  for `remove --key widgets/A --key widgets/B` (exit 1, same text). The manifest is byte-equal to its copy taken before
+  both (cmp), both entries still pending.
+- Arm 3 (F-610, the prompt, and this round's guard-wiring line). Bar as banked. Result: PASS. Warned first, then
+  issued in the consumer workspace through the session's Bash tool:
+  `x="$(gs-admin --base-url "$(cat u)" re r $(echo run-now) --id 00000000-probe)"`. The owner read the card and pasted
+  it (the rendered prompt is the owner's report, not the transcript's): "Hook PreToolUse:Bash requires confirmation for
+  this command: Unrecognized gs-admin command (not in catalog v1.0.14): `gs-admin re r $` — the installed gs-admin is
+  1.0.14, the catalog's own version, so this is most likely a typo or a command this CLI does not have. Approve only if
+  intended. Caveat: this command line could not be read with certainty, and some or all of the flagged text was found
+  only by a quote-blind re-scan — it may be inert (quoted prose, a heredoc body). Check whether it actually invokes
+  gs-admin before approving. This workspace is read-only by default. Workspace manifests claim multiple tenants
+  (<prod> (<url>); <sandbox> (<url>)) — confirm `gs-admin whoami` targets the intended one before approving. ⚠ At least
+  one of these tenants is PRODUCTION (recorded at setup) — verify the target before approving. [plugin:gs-superadmin]"
+  (tenant names and URLs redacted here). Declined; nothing ran.
+- Arm 6 (F-613, sandbox; `gs-admin whoami`: the sandbox, token valid; reads only). Bar as banked. Result: PASS.
+  A scratch copy of the sandbox manifest; the `scorecard` domain (4 entries), its list captured with capture.mjs
+  (`gs-admin --json sc list`, 4 rows; every row carries `name` as a non-empty string, the field passed). Before: the
+  domain's stamp had no `nameField` key. Upsert 1, as refresh step 3 writes it (no --date-field, --name-field name,
+  --list-command): exit 0, summary `nameField: "name"`, `dateFieldSource: "recorded"`, 4 unchanged; `report`'s
+  domains_indexed.scorecard then carries `"nameField":"name"` beside idField and dateField. Upsert 2, the same line
+  without --name-field: exit 0, summary `nameField: "name"`; `report` still carries `"nameField":"name"`.
+- Arm 7 (F-618, sandbox, from C:\wt-g). Bar as banked. Result: PASS. `GS_SUPERADMIN_CLI_ROUTE=spawn node
+  build/route-judge.mjs --manifest <workspace>/sandbox/_manifest.json --full --domains scorecard`, then the same line
+  without the variable. Both tables carry the header "| Domain | Documented / entries (left failed) | Minutes |
+  Invocations | s per asset (slowest chunk) | s per call | Ran | Fell back | Ended | Verdict |". First run: Ran `spawn`,
+  0 process starts, Fell back 0, complete, pass, about 2.1 s per asset; row JSON `"ran":["spawn"]`. Second run: Ran
+  `process`, 1 process start, Fell back 0, complete, pass, about 1.7 s per asset; row JSON `"ran":["process"]`. Both
+  "route-judge: PASS".
+- Walk, email-report (F-617; sandbox, reads only; invoked by the tester as `/gs-superadmin:email-report audit-active
+  --budget 150`). Bar as banked. Result: PASS, with one stated departure. Steps 1-3 as written: the paginated sweep
+  reconciled (6 page files), the index read 0 gaps of every kind. Step 4a at the workspace's 14-day TTL: total 0 (every
+  program verified within 14 days), so item 3 was unreachable as banked. Owner's rule (2026-12-12): production only if a
+  good measurement cannot be had otherwise; the tester judged a shorter TTL a good measurement (the TTL picks which
+  programs 4a lists; 4c runs unchanged) and re-ran 4a with TTL 1 day: stalePrograms 1086, total 1086. 4b: --budget 150,
+  program budget 150, template budget 0. 4c item 1 empty; item 2 `mark … --keys-file … er-gap-stale.json --status stale
+  --limit 150` marked 150. Item 3, by the chunk rule, two invocations of the line as written: `--limit 100` → exit 0,
+  26 s, documented 100, failed 0, moreRemaining true, cliRoute `{"requested":"process","ran":"process","fellBack":false}`;
+  then `--limit 50` (what was left of the 150) → exit 0, 14 s, documented 50, failed 0, moreRemaining false, the same
+  cliRoute. No line carried a --limit above 100; cliRoute was read in each summary (process, no fallback, so the chunk
+  stayed 100); neither invocation came near the shell timeout. Items 4-6 had nothing to do; the walk stopped at its bar
+  (step 5's mode not run). Side effect: 150 sandbox program docs re-documented (their content refreshed, verified today).
+- Walk, refresh (F-613's skill text; the owner typed `/gs-superadmin:refresh` on the sandbox after a fresh login; reads
+  only, detect-only, no --document). Bar as banked. Result: PASS. Step 1 report: environment recorded; no stamp of the
+  19 domains carried a `nameField` key (the sandbox had not been refreshed since 0.63.1), so every domain took the
+  no-key path; lookback 2 days each. Step 3: 19 sweeps exit 0 (13 reconciled, 6 unverified: no payload total);
+  `idField` and the date recording read back from the report, never from a row; each missing name field derived once
+  from the captured rows and checked against the names the manifest already stored (every match total but
+  data-management's `label`, 589 of 593). 34 upserts (one per page file, no --date-field, --name-field, --list-command):
+  all exit 0, dateFieldSource `recorded` or `recorded-none`, each summary's `nameField` the field passed. The fresh
+  report after step 3: 17 of 19 stamps carry `nameField`; the two without are the two empty lists, rules-engine
+  (recency-filtered `--filter-modified-date last_2_days`, 0 rows; `--name-field ruleName` passed, summary `nameField:
+  null`) and journey-surveys (empty; flag omitted): "an empty list records nothing", as F-613's Fix note and step 3
+  say. Changed 4 (data-management), new 0, unchanged 5,639; 3b: unreadable 0, nothing to describe; the Not-checked
+  block read from the fresh report (7 lines). Noticed: the rules-engine stamp stays without `nameField` on any refresh
+  whose 2-day window holds no edited rule (see the round's Noticed line).

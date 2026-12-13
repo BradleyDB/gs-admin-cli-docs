@@ -588,7 +588,10 @@ PowerShell tools) checks every `gs-admin` command against the catalog's `mutatin
 silently. Reads pass through untouched, and the hook is inert outside gs-superadmin
 workspaces. The approval prompt names the tenant your login targets and flags it when it
 is **production** or unknown to the workspace; when it cannot be sure which tenant a
-command reaches, it names every tenant in the workspace instead. A small hand-maintained override list (`hooks/ask-overrides.json`) can
+command reaches, it names every tenant in the workspace instead. An approval card shown
+somewhere other than the desktop session (the mobile app driving it, for one) may show the
+command without this reason, so read the command and check the active tenant before
+approving there. A small hand-maintained override list (`hooks/ask-overrides.json`) can
 additionally force the prompt on commands whose catalog flag is a verified upstream
 mislabel. The list is **empty as of CLI 1.0.8**: upstream fixed the entire verified
 class (`re r run-now`, the scheduling-surface writers, `re r set-source-template` among
@@ -682,8 +685,15 @@ the decision record, including for the retired entries.
 >   its body and asks, with the operand-position caveat.
 > - *A command in pieces.* A listed command whose words do not stand in a row (a word in a
 >   variable, a redirection between them), when the text after `gs-admin` does not lead to it
->   either: the name is in a variable too (`$GS jo p $verb`), or a global flag's value has
->   several words (`gs-admin --base-url (Get-Content u) jo p $verb`).
+>   either, because the name is in a variable too: `GS=gs-admin; x="$($GS jo p $verb)"`.
+>   There is no end of ways to spell that, so it is listed here and not chased. A global
+>   flag's value of several words no longer hides one (`gs-admin --base-url "$(cat u)" jo p
+>   $verb` and PowerShell's `--base-url (Get-Content u)` ask): past such a value the guard
+>   reads every word that begins a command as a command standing there. What stays silent
+>   after such a value is a command whose FIRST word is hidden as well (`--base-url "$(cat
+>   u)" $domain p $verb`), or one that starts more than about 4,000 characters after the
+>   name. The cost is a prompt on a read-only line that has a value of several words and,
+>   later, a bare command word (`gs-admin --fields 'id name' rp list | grep report`).
 > - *Commands from a file or another program's output.* `bash script.sh`, `bash < script.sh`,
 >   `cat script.sh | bash`, `curl … | sh`: the line names a file or an upstream program, not
 >   the commands, so there is nothing to re-scan. The readable stdin shapes are covered — a
