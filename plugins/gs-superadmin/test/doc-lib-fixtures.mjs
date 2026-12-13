@@ -43,7 +43,7 @@ import {
 // List-page envelope docs and the indexer payload live in the shared reader
 // payload corpus (test/fixtures/reader-payloads.mjs) — the tracer scans the same docs.
 import { INDEXER_PAYLOAD, LIST_PAGE_ROWS, LIST_PAGE_TOTALS, LIST_PAGE_PAGEINFO } from "./fixtures/reader-payloads.mjs";
-import { rulesEnvelope, reportEnvelope, dropdownEnvelope, journeyProgram, dmObject } from "./fixtures/describe-envelopes.mjs";
+import { rulesEnvelope, ruleDescribe, reportEnvelope, dropdownEnvelope, journeyProgram, dmObject } from "./fixtures/describe-envelopes.mjs";
 import { createHash } from "node:crypto";
 import { docJsonBody } from "../scripts/jo-report-deps.mjs";
 import { NON_CONTENT_LINK_RULES } from "../scripts/engagement-query.mjs";
@@ -427,6 +427,31 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
   check("fingerprint: a key spelled __proto__ is data — a change to it counts (null-prototype canonical objects)",
     fp(JSON.parse('{"data":{"__proto__":{"x":1}}}')) !== fp(JSON.parse('{"data":{"__proto__":{"x":2}}}')) &&
     fp(JSON.parse('{"data":{"objectStatsDto":{"allStats":[{"__proto__":1}]}}}')) !== fp(JSON.parse('{"data":{"objectStatsDto":{"allStats":[{"__proto__":2}]}}}')));
+  // F-614: a rule that only RAN is not a changed rule. Its two run dates are
+  // left out at their exact measured path (data.ruleDetails), and nowhere else.
+  check("fingerprint F-614: a rule's run dates are ignored — a rule that ran fingerprints as before it ran",
+    fp(ruleDescribe(1)) === fp(ruleDescribe(2, { ran: 1 })) && fp(ruleDescribe(1)) === fp(ruleDescribe(3, { ran: 40 })));
+  check("fingerprint F-614: a rule that never ran and the same rule after its first run fingerprint differently only through lastRunResult",
+    fp(ruleDescribe(1, { neverRan: true })) !== fp(ruleDescribe(2)) && fp(ruleDescribe(1, { neverRan: true })) === fp(ruleDescribe(2, { lastRunResult: null })));
+  check("fingerprint F-614: the last run's result still counts (a result is not a date)", fp(ruleDescribe(1)) !== fp(ruleDescribe(2, { ran: 1, lastRunResult: "FAILURE" })));
+  check("fingerprint F-614: an edit to a rule that also ran still counts", fp(ruleDescribe(1)) !== fp(ruleDescribe(2, { ran: 1, active: false })));
+  const rd = (/** @type {unknown} */ v) => ({ data: { ruleDetails: v } });
+  check("fingerprint F-614 scope: the run dates off their measured path still count",
+    // a rule chain's same-named fields, directly under data (never measured differing)
+    fp({ data: { lastRunDate: "1" } }) !== fp({ data: { lastRunDate: "2" } }) &&
+    fp({ data: { nextScheduledRun: 1 } }) !== fp({ data: { nextScheduledRun: 2 } }) &&
+    // the top level, a deeper level, another parent, a list of rules
+    fp({ lastRunDate: "1" }) !== fp({ lastRunDate: "2" }) &&
+    fp(rd({ inner: { lastRunDate: "1" } })) !== fp(rd({ inner: { lastRunDate: "2" } })) &&
+    fp(rd({ inner: { nextScheduledRun: 1 } })) !== fp(rd({ inner: { nextScheduledRun: 2 } })) &&
+    fp({ ruleDetails: { lastRunDate: "1" } }) !== fp({ ruleDetails: { lastRunDate: "2" } }) &&
+    fp({ data: { other: { ruleDetails: { nextScheduledRun: 1 } } } }) !== fp({ data: { other: { ruleDetails: { nextScheduledRun: 2 } } } }) &&
+    fp({ data: [{ ruleDetails: { lastRunDate: "1" } }] }) !== fp({ data: [{ ruleDetails: { lastRunDate: "2" } }] }));
+  check("fingerprint F-614 scope: the other keys of ruleDetails still count, run-flavoured names included",
+    fp(rd({ lastRunResult: "SUCCESS" })) !== fp(rd({ lastRunResult: "FAILURE" })) &&
+    fp(rd({ lastRunStatus: "a" })) !== fp(rd({ lastRunStatus: "b" })) &&
+    fp(rd({ lastRunDateStr: "a" })) !== fp(rd({ lastRunDateStr: "b" })) &&
+    fp(rd({ ruleName: "a" })) !== fp(rd({ ruleName: "b" })));
   // Fingerprints recorded before F-611 stay valid where a payload carries none
   // of the measured paths (the five domains FP-1 found stable, Data Designer
   // composites included): the definition before the fix, kept here as the
@@ -463,6 +488,11 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
     dropdown: fp(dropdownEnvelope(1)) === "487f4439b9c053493381281e0c6c6f8953ccf1eb",
     journey: fp(journeyProgram(1)) === "6b69afadb0744a360bd679e96a7ec55cac6264b8",
     dm: fp(dmObject(1)) === "885e347abc2e5c6f72fecb6830dae6ceafb30284",
+    // Added with F-614 (the run dates left out): the five above did not move,
+    // because none of those payloads carries data.ruleDetails — only rules
+    // re-document once.
+    rule: fp(ruleDescribe(1)) === "055f5c3ebb030fa176dd2602b81508f3069e2cdc",
+    ruleNeverRan: fp(ruleDescribe(1, { neverRan: true })) === "40c07732dd5fb75882030ac749a24fde6a2815cb",
   };
   check("fingerprint C-4: the definition is unchanged (golden digests of the envelope fixtures)", Object.values(golden).every(Boolean), golden);
 }

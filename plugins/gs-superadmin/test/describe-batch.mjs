@@ -570,6 +570,45 @@ rmSync(join(FP_OUT, "fp-1.md"));
 r = batch(["--domain", "fp-rules", "--out-dir", FP_OUT, "--bin", FAKE, "--command", DESCRIBE, "--if-changed"], { FAKE_RULE_VERSION: "2" });
 check("if-changed: deleted doc regenerates despite an unchanged fingerprint", r.code === 0 && r.json?.documented === 1 && r.json?.skippedUnchanged === 0 && existsSync(join(FP_OUT, "fp-1.md")), r.json);
 
+// ── F-614: a rule that only RAN is not a changed rule ────────────────────────
+// The fake answers in the shape `re r describe` really returns (the rule under
+// data.ruleDetails, keys captured at the pin); FAKE_RULE_RUNS moves its two
+// run dates and nothing else. The rule is not re-documented and is listed as
+// unchanged; a result that flips, or an edit, still re-documents it.
+{
+  const one = (/** @type {Record<string, string>} */ env) => JSON.parse(spawnSync(process.execPath, [FAKE, "--json", "re", "r", "describe", "--id", "run-1"], { encoding: "utf8", env: { ...process.env, ...env } }).stdout);
+  const [d0, d3] = [one({ FAKE_RULE_RUNS: "0" }), one({ FAKE_RULE_RUNS: "3" })];
+  const moved = Object.keys(d0.data.ruleDetails).filter((k) => !isDeepStrictEqual(d0.data.ruleDetails[k], d3.data.ruleDetails[k]));
+  check(
+    "F-614 rig: a rule that ran differs from its earlier describe in its two run dates and nothing else in the rule",
+    isDeepStrictEqual(moved.sort(), ["lastRunDate", "nextScheduledRun"]) && isDeepStrictEqual({ ...d0.data, ruleDetails: null }, { ...d3.data, ruleDetails: null }),
+    { moved }
+  );
+  const runList = join(ROOT, "run-rules.json");
+  writeFileSync(runList, JSON.stringify({ data: [{ ruleId: "run-1", name: "Scheduled Rule" }] }));
+  manifest("upsert-batch", ["--file", runList, "--domain", "run-rules", "--id-field", "ruleId", "--name-field", "name"]);
+  const RUN_OUT = join(ROOT, "acme-sbx", "run-rules");
+  const runBatch = (/** @type {Record<string, string>} */ env) => batch(["--domain", "run-rules", "--out-dir", RUN_OUT, "--bin", FAKE, "--command", DESCRIBE, "--if-changed"], env);
+  r = runBatch({ FAKE_RULE_RUNS: "0" });
+  const runFp = JSON.parse(readFileSync(M, "utf8")).inventory["run-rules/run-1"].fingerprint;
+  check("F-614 setup: the rule is documented with a fingerprint and its doc shows the run dates", r.code === 0 && r.json?.documented === 1 && /^[0-9a-f]{40}$/.test(runFp ?? "") && /"lastRunDate": "1700003600000"/.test(readFileSync(join(RUN_OUT, "run-1.md"), "utf8")), r.json);
+  manifest("mark", ["--key", "run-rules/run-1", "--status", "stale"]);
+  writeFileSync(join(RUN_OUT, "run-1.md"), "# run sentinel — must survive a pass over a rule that only ran\n");
+  r = runBatch({ FAKE_RULE_RUNS: "3" });
+  check(
+    "F-614: a rule whose only difference is its run dates is not re-documented and is listed as unchanged",
+    r.code === 0 && r.json?.documented === 0 && r.json?.skippedUnchanged === 1 && isDeepStrictEqual(r.json?.unchangedKeys, ["run-rules/run-1"]) &&
+      readFileSync(join(RUN_OUT, "run-1.md"), "utf8").includes("run sentinel") && JSON.parse(readFileSync(M, "utf8")).inventory["run-rules/run-1"].fingerprint === runFp,
+    r.json
+  );
+  manifest("mark", ["--key", "run-rules/run-1", "--status", "stale"]);
+  r = runBatch({ FAKE_RULE_RUNS: "4", FAKE_RULE_RESULT: "FAILURE" });
+  check("F-614: a last run that ended differently still re-documents the rule (a result is not a date)", r.code === 0 && r.json?.documented === 1 && r.json?.skippedUnchanged === 0 && /"lastRunResult": "FAILURE"/.test(readFileSync(join(RUN_OUT, "run-1.md"), "utf8")), r.json);
+  manifest("mark", ["--key", "run-rules/run-1", "--status", "stale"]);
+  r = runBatch({ FAKE_RULE_RUNS: "4", FAKE_RULE_RESULT: "FAILURE", FAKE_RULE_ACTIVE: "0" });
+  check("F-614: an edit to the rule still re-documents it", r.code === 0 && r.json?.documented === 1 && r.json?.skippedUnchanged === 0, r.json);
+}
+
 // F-143 (mechanism as rewritten by F-156, comment corrected by F-209): a
 // SKIPPED-unchanged entry's doc stays on disk, and docNameClaimer's snapshot
 // of the files already in the output dir — taken before this pass's first

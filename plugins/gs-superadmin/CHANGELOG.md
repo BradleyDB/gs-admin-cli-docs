@@ -5,6 +5,22 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.63.2 — 2026-12-12
+
+- **A rule that only ran is no longer re-documented.** `refresh --document` compares a
+  fingerprint of each describe to decide whether an asset changed, and a rule's describe
+  carries the dates of its last run and its next scheduled run, so every rule that had
+  run since its doc was written read as changed. Those two dates are now left out of the
+  comparison, at the one place in the rule describe where they were measured; everything
+  else still counts, including the result of the last run (a rule that starts failing is
+  re-documented) and the same-named fields of a rule chain, which were not measured. The
+  dates stay in the doc. They are as old as the doc: for a current run date, read the
+  rule live.
+- **Expect every rule to re-document once.** The first `--if-changed` run after this
+  update re-documents every rule, because each rule's stored fingerprint was taken with
+  the run dates in it. No other domain is touched. Coming from 0.62.0 or earlier, this is
+  the same one-time pass 0.62.1 describes below, not a second one.
+
 ## 0.63.1 — 2026-12-12
 
 - **The mutation guard asks on a command hidden behind a flag's value.** A global flag
