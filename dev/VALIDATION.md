@@ -6486,3 +6486,89 @@ last day. The next refresh will skip these 5 while they're unchanged." The bar i
 walked the skill had read the changed passage (and banked the bar) before the walk, so this measures that the passage
 carries the reading, not that a cold session would find it unprompted; and the state was reached by a hand stale mark
 (the owner's ruling above), not by a rule edited on the tenant.
+
+## The engagement pull on the long-lived process, with calls in flight, and F-615: the tester's arms (banked 2026-12-13, builder, session P, branch feat/pull-on-process; verdict at the token this branch's handoff mints)
+
+An ACCEPTANCE round for a new mechanism (the pull through the shared CLI transport, several report runs in flight,
+the overlap setting, wall-clock pricing) and a re-verification of F-615 (which error text belongs to which call).
+Probe past the builder's list on the mechanism; F-615 against its own repro and no wider.
+
+Builder measurements of 2026-12-13 at CLI 1.0.14, each from a tree exported with `git checkout-index` before the
+run, with `node build/pull-route-judge.mjs --from <a closed twelve months> --to <its last month> --passes
+spawn,1,2,3,4 --progress -- --health` (the same pull once per pass through the shipped engine, no knowledge base,
+each snapshot compared with the first pass's):
+
+| Tenant | Calls per pass | One CLI start per call | Process, 1 at a time | 2 in flight | 3 in flight | 4 in flight |
+|---|---|---|---|---|---|---|
+| sandbox (111 programs) | 80 | 387.2 s | 232.2 s | 124.8 s | 111.1 s | 96.9 s |
+| production (172 programs) | 107 | 478.7 s | 324.9 s | 167.8 s | 119.1 s | 95.7 s |
+
+Every pass ran on the route asked for, with no fallback, no failed call and none sent again. On both tenants every
+fact of the snapshot was equal on all five passes EXCEPT the health samples and what is derived from them (the
+failure samples, the refusals grouped per program, the samples' bookkeeping, one caveat's detail): on the sandbox one
+sample row of 125 differed in its counts; on production most sample rows did. Two passes of ONE route differ there
+just as much (sandbox: `--passes 4,4`, 93.7 s and 101.3 s, the same one-row difference; production: every pair of
+process passes differed as the spawn pass did from them), so it is the tenant's live data (a sample is one page of
+the newest failures) and the judge now reports those parts instead of judging them. The sandbox's first two times
+may read slow: the builder ran test suites on the machine during them, and once ran `whoami` beside the pass at 2 in
+flight (a second CLI process, against the plan's own rule; nothing failed). The default, `CLI_OVERLAP_DEFAULT`, is 4
+on those figures (owner ruling 2026-12-13: the best of the measured passes, from production after a sandbox pass).
+
+The error wording, live on the sandbox on both routes: a describe of a program id that does not exist reads
+`not-found` to the pull's classifier on a CLI start (`Error: Advanced Outreach not found` and a request id line) and
+through the long-lived process (the same sentence without `Error: `); a report run naming a field that does not exist
+reads `shape-error` on both (`Field "…" not found on email_log_v2. List the object's fields with …`).
+
+One real refresh of a saved dashboard on production (owner's go, 2026-12-13; the tree at the default 4): exit 0, 578
+pull calls and 50 describes of programs and templates the knowledge base was behind on in 7 minutes 32 seconds; the
+pull and both re-documentation children ran on the long-lived process with no fallback (`pull.cliRoute`: ran process,
+overlap 4, resent 0, one process start; `redocumented.cliRoute`: process for programs and templates), reconciled
+true, 24 full pages split, the two pace files written. It also showed a defect of the round, FIXED after it and NOT
+seen live since (the login ran out): the plan said the refresh needed about 47 minutes and the progress line read
+"about 13 min left" with two minutes to go, because the plan and the families a run has not seen yet were priced from
+rates measured one call at a time. A pull now prices the report runs it asks for side by side at the one-at-a-time
+rate divided by its calls in flight (`sharedSecondsTable`), and a pace file's rate is read back one call at a time.
+
+1. The judge, on the sandbox. Tenant: sandbox. Login: needed. Minutes: 16 (the passes below took 14 for the
+   builder). Start when: a sandbox token with 25 minutes left, and nothing else running `gs-admin`. From this
+   worktree: `node build/pull-route-judge.mjs --from 2025-12 --to 2026-11 --passes spawn,1,2,4 --progress --
+   --health` (a window that has ended and holds sends there; `plan` it first if the tenant moved on). Pass bar: the
+   last line reads PASS; every later pass reads `equal` (the reference is the pass that starts the CLI once per
+   call: the old route's own answer, the independent source); the seconds fall from pass to pass; the samples line
+   says how many sample rows differ and nothing else differs. Then read the progress lines of the pass at 4: each
+   ends `, 4 calls at a time`, and from the line where no family is still priced from the plan, "left" is within a
+   minute of what the pass then took. The first lines' "left" is the plan's price for families not yet seen: say how
+   far it was from the truth (the builder's fix divides it by the calls in flight; it has not been seen live).
+2. The settings. Tenant: sandbox for (a) and (b), none for (c). Login: needed. Minutes: 6. Start when: arm 1's
+   token still has 10 minutes. (a) `GS_SUPERADMIN_CLI_ROUTE=spawn node plugins/gs-superadmin/scripts/engagement.mjs
+   plan --workspace <a scratch folder holding an empty .gs-superadmin> --from 2025-12 --to 2026-11`: `cliRoute.ran`
+   reads spawn, `overlap` 1, `calls.process` 0. (b) the same with `GS_SUPERADMIN_CLI_OVERLAP=1` and no route
+   variable: ran process, overlap 1. (c) `GS_SUPERADMIN_CLI_OVERLAP=5` (and `0`, and `two`): exit 1 before any call,
+   the message names the variable and the range 1 to 4. Pass bar: as written; the independent source is the
+   summary's `calls` per route against the progress lines on stderr.
+3. F-615, no tenant. Tenant: none. Login: not needed (the stand-in CLI). Minutes: 5. `node
+   plugins/gs-superadmin/test/cli-transport.mjs` passes, and read its three F-615 arms; then one sibling the builder
+   did not list, built by the tester against the same stand-in (for example the re-login sentence written beside
+   the run's FIRST answered call, or beside two answered calls, with the exit several calls later): the crashed
+   call's `stderr` is empty, `isAuthDeath` is false, `processStderr` holds the sentence. Pass bar: the bus repro and
+   the sibling both hold without another line of code.
+4. A refresh on production: the walk below.
+
+### Walks owed (every SKILL.md this round changed)
+
+- `email-engagement` (the refresh step and the ground rule about one command at a time; slash only: the owner types
+  `/gs-superadmin:email-engagement refresh <the saved dashboard>` in a session launched from the workspace with
+  `--plugin-dir` at this worktree). Tenant: PRODUCTION (the sandbox knowledge base holds no dashboard). Login:
+  needed. Minutes: about 10 (the builder's refresh of 2026-12-13 took seven and a half with 36 programs and 14
+  templates to re-document; a refresh the day after has less). Start when: a production token with 30 minutes left.
+  Ask with the page open for anything judged by looking. Bar: the session starts the refresh in the background and
+  runs nothing else with `gs-admin`; it relays the progress as the line stands, ending `, 4 calls at a time`, and
+  never divides or multiplies the minutes by 4; the opening "the refresh needs about N minutes" is within a factor
+  of two of what it took (this is the first live reading of the pricing fix); the summary's `pull.cliRoute` reads
+  ran process, fellBack false, overlap 4 and the session says nothing about a fallback; `pull.reconciled` is true.
+  Independent source for the figures: the page's closed months against the previous snapshot's (the summary's
+  `delta`), which a faster pull must not move.
+
+### Mutation proof (builder, 2026-12-13; predictions written before any mutant ran)
+
+Recorded under the bus's F-615 Fix note.

@@ -201,4 +201,5 @@ const compared = rows.filter((r) => r.equal !== null).length;
 if (!compared) console.error("pull-route-judge: nothing was compared");
 const pass = compared > 0 && rows.length === passes.length && rows.every((r) => r.ok);
 console.log(`pull-route-judge: ${pass ? "PASS" : "FAIL"}`);
-process.exit(pass ? 0 : 1);
+// The exit code, never process.exit: stdout is asynchronous on a pipe and the table above must reach it (F-356).
+process.exitCode = pass ? 0 : 1;
