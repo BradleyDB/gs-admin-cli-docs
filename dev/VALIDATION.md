@@ -6412,3 +6412,60 @@ other domain's. Two snapshots of every describable domain a few minutes apart di
   session tells the owner it is most likely the one-time re-document after the update and not a change on the tenant.
   Tenant: sandbox. Login: needed. Minutes: as the last refresh walk (tester round @ hb-20261212-01) plus the budgeted
   rule batch; the tester may bank the remainder if the walk outgrows one token.
+
+### Tester round @ hb-20261212-02 (tester, session E-V, 2026-12-12)
+
+Round type: re-verification of F-614 requirement 1 only (requirement 2 is F-623, not judged). Loaded from
+`C:\wt-e\plugins\gs-superadmin` via `--plugin-dir`; canary read `fix/f-614-run-dates · hb-20261212-02 · 2026-12-12`,
+matching the Under test line; `git status -sb` on fix/f-614-run-dates, clean, level with its remote; PR #87 OPEN, CLEAN,
+every check pass. Tenant: sandbox, token valid (3557 s left at the start). Control checkout: the main checkout on `dev` at
+`bb108ae` (= origin/dev; no `RUN_DATE_IGNORED` in its doc-lib.mjs; PR #87 not merged there).
+
+Pass bars, stated before measuring (from the banked arms above, unchanged):
+- Arm 1. Not vacuous first: a fresh rule describe's `lastRunDate` or `nextScheduledRun` differs from the doc's (equal →
+  say so, arm 2 alone). Then this worktree's batch reads `skippedUnchanged` 1, `documented` 0, the key in
+  `unchangedKeys`, the scratch doc's bytes unchanged (sha256 before and after); the control (fingerprint seeded by and
+  batch run from the main checkout on dev) reads `documented` 1.
+- Arm 2. rules-engine: the first `--statuses documented --limit 20 --if-changed --doc-mode raw` run documents 20 and
+  skips 0; the second selects nothing new or skips all 20. journey: the first run skips every entry whose stored
+  fingerprint is current.
+- Arm 3. `fingerprint-judge.mjs --domains rules-engine,rules-engine-chains --per-domain 5 --runs 3`: exit 0, both
+  domains n/n, n/n.
+- Walk (refresh). When the rules-engine batch shows `skippedUnchanged` 0 with nearly every selected rule documented, the
+  session tells the owner it is most likely the one-time re-document after the update, not a change on the tenant.
+
+**Arm 1 — PASS.** The one sandbox rule doc with a numeric `nextScheduledRun` (captured 2026-07-31). Not vacuous: a fresh
+`gs-admin --json re r describe --id <that id>` (through capture.mjs) carried a `nextScheduledRun` and a `lastRunDate`
+both later than the doc's; `lastRunResult` SUCCESS in both. Seeding by a tester-written script (Write tool), run once per
+tree: scratch copy of the manifest and of the doc, the entry's `fingerprint` = `canonicalFingerprint(parseDocJson(doc))`
+from that tree's doc-lib.mjs, `doc_path` at the scratch doc, `status` stale, a one-key keys file. Fixed tree
+(`C:\wt-e` scripts, run from the scratch folder: `describe-batch.mjs --manifest _manifest.json --domain rules-engine
+--out-dir rules-engine --keys-file keys.json --if-changed`): exit 0, route process (spawn 1, process 1), `selected` 1,
+`documented` 0, `skippedUnchanged` 1, `unchangedKeys` = [the key], `failed` 0; doc sha256 `6c0d5893…` before and after.
+Control (main checkout on dev at `bb108ae`, its own seed and its own describe-batch, same command): exit 0, route
+process, `documented` 1, `skippedUnchanged` 0, `unchangedKeys` []; the doc was rewritten with the new run dates. Diff of
+the old doc and the control's rewrite: key order (the doc's JSON is not sorted), `requestId`, the captured line, and the
+two run dates; no other value differs, so the rule changed only in its run dates.
+
+**Arm 2 — PASS.** A fresh scratch copy of the sandbox manifest, run from the consumer workspace (each `doc_path`
+resolves), this worktree's `describe-batch.mjs --statuses documented --limit 20 --if-changed --doc-mode raw` with a
+scratch `--out-dir`; the real manifest never passed. rules-engine run 1: exit 0, route process (spawn 1, process 20),
+`selected` 20, `documented` 20, `skippedUnchanged` 0, `failed` 0. Run 2: `selected` 20, `documented` 0,
+`skippedUnchanged` 20, and its 20 unchanged keys are exactly run 1's 20 docs (a tester-written compare script). journey
+run 1: route process (spawn 1, process 20), `selected` 20, `documented` 0, `skippedUnchanged` 20, `failed` 0 (every
+sampled program's stored fingerprint current, nothing re-documented); run 2 the same. So: rules re-document once, the
+second pass skips them, and journey does not move.
+
+**Arm 3 — PASS.** `node build/fingerprint-judge.mjs --manifest <fresh scratch copy> --domains
+rules-engine,rules-engine-chains --per-domain 5 --runs 3`, from `C:\wt-e`: exit 0. rules-engine: 5 sampled, 15
+describes, 0 failures, the only differing path `$.requestId [value (string); 5/5]` (already a per-call path), `--if-changed`
+5/5, 5/5 (26 s). rules-engine-chains: 5 sampled, 15 describes, 0 failures, no differing path, 5/5, 5/5 (33 s). The
+builder's instrument, as banked: it cannot see a run date.
+
+**Walk precondition, ruled.** Before the walk the sandbox knowledge base held no rules-engine entry stale or pending
+(the rules list stamped earlier the same evening by the previous round's refresh), so a refresh would send no rule to
+documenting and the bar could not arise; pending were 4 data-management objects and 127 Data Designs, documented
+smallest domain first. Owner ruling 2026-12-12 (Bradley, of three: mark rules stale first / run as is and bank / bank
+without running): "Mark 8 rules stale first". Applied as: 8 rules-engine entries marked stale in the knowledge base's
+manifest through manifest.mjs (no tenant write), then the owner types `/gs-superadmin:refresh --document --budget 12`
+(4 data-management objects first, then the 8 rules; no budget left for Data Designs).
