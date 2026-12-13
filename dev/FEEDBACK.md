@@ -3874,6 +3874,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-623 — OPEN
+Reported: 2026-12-12 (builder)
+Severity: polish — nothing written is wrong; a doc's last-run and next-run values are a past read with no label, as they have always been, and a session may quote them as current
+Source: F-614 requirement 2 (owner ruling 2026-12-11), split off by the owner's ruling of 2026-12-12 in session E of the one-process-describe program
+What: A rule doc's run dates carry no label saying when they were read, and the knowledge base captures no schedule, so a session cannot say when a rule was due to run
+Repro: Open a rules-engine doc of a workspace: the describe payload holds lastRunDate, lastRunResult and nextScheduledRun as raw values with no read date beside them and no frequency or cron anywhere. The CLI has a read-only command for a rule's schedules (re r schedules --id; kind, cron, time zone, start and end, whether the rule is part of a chain) that no plugin script calls: the deprecate skill records that it returned an empty list for every rule tested at CLI 1.0.9; at CLI 1.0.14 it returned a full time-based schedule for a scheduled sandbox rule (2026-12-12, one rule, one sandbox; not tried on a production tenant)
+Expected: Owner ruling 2026-12-12, one enhancement, built once: (1) capture each rule's schedule into the knowledge base with the schedules read, first step one production read to see what it returns there; (2) a structured snapshot in the doc: the run dates in readable form with the day they were read; (3) the operating model: asked when a rule last ran or runs next, a session says what is on file with its read date, says when the rule was due from the schedule, then offers a tenant read because the recorded dates are almost certainly out of date; (4) a change in a rule's schedule counts as an edit once the schedule is captured, tracked beside the rule's fingerprint and not inside it, so adding it does not re-document every rule again. A rule that runs only through a chain may have no schedule of its own: the chain's schedule needs the same treatment
+
 ## F-622 — OPEN
 Reported: 2026-12-12 (builder)
 Severity: polish — no wrong data; one field name is derived again per refresh, a few seconds of session work
