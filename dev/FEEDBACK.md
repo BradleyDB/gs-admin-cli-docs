@@ -3901,13 +3901,14 @@ What: A refresh whose list for a domain is empty records no name field, so the n
 Repro: On a workspace whose rules-engine stamp carries no nameField, run refresh while no rule was edited in the last 2 days, then manifest.mjs report: the rules-engine entry of domains_indexed still has no nameField, and the next refresh derives ruleName again
 Expected: Refresh records the name field for an empty list in some checked way (for example from the last full list or a one-row read), never unchecked as the round's code review refused; or an owner WONTFIX as a stated limit. No ruling yet: the owner asked not to decide now
 
-## F-621 — OPEN
+## F-621 — WONTFIX
 Reported: 2026-12-12 (builder)
 Severity: polish — the guard asks where it could stay silent, and never the other way; the same on dev's hook, so not from this round
 Source: G-V Noticed item 4 @ hb-20261212-01 (the tester's verdict report on PR 86)
 What: The guard's variable-subcommand coaching fires on a heredoc body that is only data for cat, and the excerpt it quotes is cut mid-token
 Repro: In a workspace, send the hook a Bash payload whose command is cat with a heredoc, the body holding a line that names gs-admin with the subcommand in a variable (for example a JSON probe payload). The ask quotes an excerpt that ends inside a token
 Expected: Either the quoted excerpt is a whole command as the guard read it, or an owner WONTFIX: a heredoc body can be a script, so asking is the safe side and silence is not the goal
+Ruling: 2026-12-12 (builder) — Owner ruling 2026-12-12 (Bradley), asked by session E because the finding had a trigger for an owner and no guard round is planned; of three options (WONTFIX, fix the excerpt in the pre-cut pull session, defer to the after-release session) he chose WONTFIX: asking on a heredoc body is the safe side (a body can be a script), the case is rare, the released hook already behaves this way, and the guard is not touched again before the cut. Known and accepted: in that case the prompt quotes an excerpt cut mid-word
 
 ## F-620 — VERIFIED
 Reported: 2026-12-12 (builder)
