@@ -675,12 +675,12 @@ re-documentation of what the knowledge base lacks run first (minutes, when it la
 "left" figure is an estimate; its `planSeconds` is the part still priced from the plan. The minutes a pull is priced at come from this dashboard's last finished
 pull on the knowledge base (`<kb>/engagement-pace.json`, which every pull over it writes)
 under the dashboard's own `pace.json` beside its spec; only the first pull ever made on
-the knowledge base is priced from the plan's own figures. A rate is kept apart by how the
-pull that measured it ran (calls in flight side by side, or one at a time): the first plan
-after that changes (the first pull on this plugin version, or after
-`GS_SUPERADMIN_CLI_OVERLAP` or `GS_SUPERADMIN_CLI_ROUTE` was set or unset) is still priced
-the old way and can read several times too long or too short, the pull's own progress
-line corrects itself as it runs, and the plan after that pull is priced the new way.
+the knowledge base is priced from the plan's own figures. A plan's minutes are clock
+time for the number of calls the pull holds in flight: the kept rates are divided by that
+number for the report runs a pull asks for side by side, which is a first estimate until
+a pull has run that way on the knowledge base (the first pull on this plugin version, or
+after `GS_SUPERADMIN_CLI_OVERLAP` or `GS_SUPERADMIN_CLI_ROUTE` was set or unset); the
+pull's own progress line prices from what it measures as it runs.
 
 By exit code:
 

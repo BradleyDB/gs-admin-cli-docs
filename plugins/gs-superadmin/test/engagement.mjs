@@ -590,6 +590,24 @@ try {
       three.progressLines.length >= 2 && three.progressLines.every((x) => x.p.atATime === 3 && x.line.endsWith(", 3 calls at a time") && /^progress: \d+ of about \d+ calls made this run · /.test(x.line)) &&
         one.progressLines.length >= 2 && one.progressLines.every((x) => !("atATime" in x.p) && !/calls at a time/.test(x.line) && / at this run's pace(?: \(.*\))?$|not yet seen\)$/.test(x.line)),
       [three.progressLines.at(-1)?.line, one.progressLines.at(-1)?.line]);
+    // The PLAN is priced for the calls the pull holds in flight: a family the pull asks for side by side at a third
+    // of its one-at-a-time price with three in flight; the reads that always run one after another, and what the
+    // plan proposes describe-batch should fetch (one after another too), at their own.
+    const planOne = (await pull({ kb: true, phase: "plan" })).summary.estimate;
+    const planThree = (await pull({ kb: true, phase: "plan", overlap: 3, delayMs: 5 })).summary.estimate;
+    const sideBySide = ["account", "template", "uniques-window", "click-json", "health-bounce-sample", "account-names"];
+    const oneAfterAnother = ["whoami", "programs", "schema", "describe", "sent-since", "account-lookup", "account-pick", "account-days"];
+    // A shared price is kept to the millisecond.
+    const near = (a, b) => Math.abs(a - b) < 0.001 * 600;
+    const third = (s) => Math.round((s / 3) * 1000) / 1000;
+    check("overlap plan: with three calls in flight the plan prices each family the pull asks for side by side at a third of its one-at-a-time seconds, the one-after-another reads and the proposed describes and template fetches at their own, and says so (atATime); one at a time nothing moves",
+      planThree.atATime === 3 && planOne.atATime === undefined && sideBySide.filter((f) => f in planOne.secondsPerCall).length >= 4 && sideBySide.every((f) => !(f in planOne.secondsPerCall) || planThree.secondsPerCall[f] === third(planOne.secondsPerCall[f])) &&
+        oneAfterAnother.every((f) => planThree.secondsPerCall[f] === planOne.secondsPerCall[f]) &&
+        // The plan's own figure sums back from its recorded table and its calls by family.
+        Object.keys(planThree.full.byFamily).every((f) => f in planThree.secondsPerCall) && near(Object.entries(planThree.full.byFamily).reduce((s, [f, n]) => s + n * planThree.secondsPerCall[f], 0), planThree.full.seconds) && isDeepStrictEqual(planThree.thisRun.byFamily, planOne.thisRun.byFamily) &&
+        planThree.thisRun.seconds < planOne.thisRun.seconds * 0.5 && planThree.thisRun.seconds > planOne.thisRun.seconds / 3 - 1 &&
+        planThree.kb.refreshSeconds === planOne.kb.refreshSeconds && planThree.templates.secondsEach === planOne.templates.secondsEach && planThree.templates.seconds === planOne.templates.seconds,
+      [planThree.atATime, planThree.thisRun.seconds, planOne.thisRun.seconds, planThree.kb.refreshSeconds, planOne.kb.refreshSeconds]);
     // Failures are listed in the plan's order, not in the order the answers landed. Two kinds of fact call fail (the
     // click detail, and every read of the survey object); the kind the plan makes FIRST is made to land last.
     const CLICK = '"LinkClickedJson"';
@@ -1359,7 +1377,7 @@ try {
       resumed.code === 0 && resumed.json?.ok === true && resumed.json.calls.reused >= 15 && lines.length - before === resumed.json.cliRoute.calls.spawn + resumed.json.cliRoute.calls.process &&
         lines.length - before === resumed.json.calls.made + (resumed.json.cliRoute.ran === "process" ? 1 : 0) && existsSync(out) && resumed.json.reconciled === true, resumed.json ?? resumed.stderr);
     check("gs-admin calls run one at a time: across both invocations no call started while another was in flight", lines.length >= 30 && lines.every((l) => l.overlap === false), [lines.length, lines.filter((l) => l.overlap).length]);
-    check("the summary a caller sees carries counts and verdicts, never rows: bulk JSON does not reach stdout (the bound grew by the per-family pace table, F-575: calls and seconds per call, counts again; and once more by the plan's full pull by family with the table it priced at — the re-pricing inputs, F-575's owed item — counts and seconds again, never rows)", JSON.stringify(resumed.json).length < 9500 && resumed.json.rows.byTemplate > 0 && !("facts" in resumed.json) && !JSON.stringify(resumed.json).includes("Welcome to Acme"), JSON.stringify(resumed.json).length);
+    check("the summary a caller sees carries counts and verdicts, never rows: bulk JSON does not reach stdout (the bound grew by the per-family pace table, F-575: calls and seconds per call, counts again; and once more by the plan's full pull by family with the table it priced at — the re-pricing inputs, F-575's owed item — counts and seconds again, never rows; and by the route the run's calls took, cliRoute: counts and one reason, never rows)", JSON.stringify(resumed.json).length < 10000 && resumed.json.rows.byTemplate > 0 && !("facts" in resumed.json) && !JSON.stringify(resumed.json).includes("Welcome to Acme"), JSON.stringify(resumed.json).length);
     const snap = JSON.parse(readFileSync(out, "utf8"));
     const golden = { ...snap, meta: { ...snap.meta, cliVersion: "fixture", pluginVersion: "fixture" } };
     check("the snapshot records the CLI and plugin versions it was pulled with", snap.meta.cliVersion === CATALOG.meta.cliVersion && snap.meta.pluginVersion === JSON.parse(readFileSync(join(PLUGIN, ".claude-plugin", "plugin.json"), "utf8")).version);

@@ -25,11 +25,19 @@ history when this file was introduced.
 - **The progress line says how many calls are in flight.** With more than one, it ends
   `, <N> calls at a time`; with one it reads as before. Elapsed and "left" are clock time
   either way.
-- **Expect the first plan after this update to price a pull too long, once.** A pull's
-  minutes are priced from what earlier pulls on the knowledge base measured, and those
-  were measured one call at a time. The pull's own progress line corrects itself as it
-  runs, and what it measures replaces the old rate, so the next plan is priced right. The
-  same happens once after either setting above is changed.
+- **A plan's minutes are for the calls the pull holds in flight.** The rates earlier pulls
+  measured on a knowledge base were measured one call at a time; a plan now divides them
+  by the number in flight for the report runs a pull asks for side by side, so the minutes
+  it quotes, and whether the pull fits the login, are clock time from the first plan after
+  the update. That division is a first estimate: once a pull has run with calls in flight
+  on the knowledge base, later plans are priced from what it measured.
+- **Measured.** One pull of about a hundred calls (twelve closed months, health figures
+  on), the same facts every time: on a production tenant 479 s with one CLI start per
+  call, 325 s on the long-lived process one call at a time, and 168 s, 119 s and 96 s with
+  2, 3 and 4 in flight; on a sandbox 387 s, 232 s, then 125 s, 111 s and 97 s. The default
+  is 4. One refresh of a saved dashboard on production (578 pull calls and 50 describes
+  of programs and templates the knowledge base was behind on) took seven and a half
+  minutes. Your tenant's figures will differ.
 - **A crashed CLI process is not read as an expired login.** When the long-lived process
   died, a call it took with it carried everything the process had written to its error
   stream since it started, so a re-login sentence printed earlier could have made an

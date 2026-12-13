@@ -101,6 +101,22 @@ const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 const argvLines = () => (existsSync(join(STATE, "argv.jsonl")) ? readFileSync(join(STATE, "argv.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).argv.join(" ")) : []);
 /** The stand-in's log as records: each call's argv and `route` ("spawn": a CLI start; "process": a tool call on the long-lived process; "server-refused": a server start a stand-in with FAKE_MCP=off refused). */
 const argvRecords = () => (existsSync(join(STATE, "argv.jsonl")) ? readFileSync(join(STATE, "argv.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+/**
+ * The seconds one more call of each family adds to a pull holding `n` calls in flight, summed up here apart from the
+ * engine: the fitted constants with the pace files laid over them (a rate kept with `atATime` is a call's share of the
+ * clock, so it is multiplied back to its one-at-a-time length), and every family a pull asks for side by side divided
+ * by `n`. The families it never asks for side by side are listed HERE, by hand, not read from the engine.
+ */
+const ONE_AFTER_ANOTHER = new Set(["whoami", "programs", "schema", "describe", "sent-since", "account-lookup", "account-pick", "account-days"]);
+const paceTableBy = (files, n) => {
+  const t = { ...CALL_SECONDS };
+  for (const f of files) if (existsSync(f)) for (const [fam, x] of Object.entries(readJson(f).families)) if (x.seconds > 0) t[fam] = Math.round(x.seconds * (x.atATime ?? 1) * 100) / 100;
+  const share = (/** @type {string} */ fam, /** @type {number} */ s) => (ONE_AFTER_ANOTHER.has(fam) ? s : Math.round((s / n) * 1000) / 1000);
+  /** @type {Record<string, number>} */
+  const shared = Object.fromEntries(Object.entries(t).map(([fam, s]) => [fam, share(fam, s)]));
+  // A family no table names is priced at 7 s one call at a time, shared like the rest.
+  return new Proxy(shared, { get: (o, fam) => { const k = String(fam); return k in o ? o[k] : share(k, 7); } });
+};
 /** What the stand-in was asked to fetch from line `from` on, as command lines — never the one call the long-lived process answers a second time (the run's first call, compared: the stand-in marks it `compare`). */
 const fetchedLines = (from = 0) => argvRecords().slice(from).filter((x) => !x.compare).map((x) => x.argv.join(" "));
 /** A template fetch, either spelling of its path: `jo email template` on a CLI start, `jo e template` on a tool call (the catalog's short path). */
@@ -364,7 +380,7 @@ try {
   check("a logo is never fetched from a URL: a URL is not a file and is refused", badLogo.code === 1 && /does not exist/.test(badLogo.json?.error ?? ""), badLogo.json);
   const tabsQ = run("next", [SLUG]);
   check("tabs (ruling 14): one bullet per tab with its default; Health's minutes from the plan with the categories' share and that the pull is shared by both pages; Templates adds no time; the change option carries one follow-up per page and tab",
-    tabsQ.json?.question?.id === "tabs" && /— Engagement and About are always on\. — Health shows/.test(tabsQ.json.question.ask) && /Health adds about \d+ minutes to each refresh on this tenant \((about \d+ minutes of that for the bounce categories|none of it for bounce categories yet: this tenant has no category file)\); it is one pull shared by both pages/.test(tabsQ.json.question.ask) && /Templates adds no time to the pull\. Do you want to change any of these\?$/.test(tabsQ.json.question.ask) &&
+    tabsQ.json?.question?.id === "tabs" && /— Engagement and About are always on\. — Health shows/.test(tabsQ.json.question.ask) && /Health adds about \d+ minutes? to each refresh on this tenant \((about \d+ minutes? of that for the bounce categories|none of it for bounce categories yet: this tenant has no category file)\); it is one pull shared by both pages/.test(tabsQ.json.question.ask) && /Templates adds no time to the pull\. Do you want to change any of these\?$/.test(tabsQ.json.question.ask) &&
       isDeepStrictEqual(tabsQ.json.question.options[1].followUps.map((f) => f.key), ["admin.health", "admin.templates", "exec.health", "exec.templates"]), tabsQ.json?.question);
   run("answer", [SLUG, "tabs", "default"]);
   const listsQ = run("next", [SLUG]);
@@ -373,7 +389,8 @@ try {
   const leaders = run("answer", [SLUG, "leader-names", "no"]);
   const detailQ = run("next", [SLUG]);
   check("customer lists first (ruling 15), with the first pull's minutes with and without them in the ask; then the leaders' names, asked only once the lists are on; then the lists' detail",
-    listsQ.json?.question?.id === "customer-lists" && /Adding the lists makes the first pull about \d+ minutes instead of about \d+ minutes on a tenant this size/.test(listsQ.json.question.ask) && lists.code === 0 && lists.json.next === "leader-names" && leadersQ.json?.question?.id === "leader-names" && leaders.code === 0 && readJson(draftFile()).spec.pages[1].accountNames === false && detailQ.json?.question?.id === "customer-list-detail", [listsQ.json?.question?.ask, lists.json?.next, leadersQ.json?.question?.id]);
+    listsQ.json?.question?.id === "customer-lists" && // Either ruled wording: the two prices differ, or (on this small tenant with calls in flight) round to the same minutes.
+    /Adding the lists (makes the first pull about \d+ minutes? instead of about \d+ minutes? on a tenant this size|adds little time to the first pull on a tenant this size: it takes about \d+ minutes? either way)/.test(listsQ.json.question.ask) && lists.code === 0 && lists.json.next === "leader-names" && leadersQ.json?.question?.id === "leader-names" && leaders.code === 0 && readJson(draftFile()).spec.pages[1].accountNames === false && detailQ.json?.question?.id === "customer-list-detail", [listsQ.json?.question?.ask, lists.json?.next, leadersQ.json?.question?.id]);
   const sized = run("answer", [SLUG, "customer-list-detail", composeAnswer(detailQ.json.question.options[1], { "most-engaged": "3 2", "least-engaged": "3 2", "most-bounced": "keep" })]);
   const afterSizes = readJson(draftFile()).spec.accounts;
   const segmented = run("answer", [SLUG, "customer-list-detail", composeAnswer(detailQ.json.question.options[2], { field: "Industry", lists: "least engaged" })]);
@@ -489,6 +506,16 @@ try {
       ways.d.seconds === 2 && ways.d.atATime === 2 && ways.d.run === "run-1" && ways.e.atATime === 3 &&
       back.a.seconds === 9 && back.a.calls === 4 && back.a.atATime === undefined && back.c.seconds === 5 && back.c.calls === 2 && back.c.atATime === 2,
     { ways, back });
+  // What a plan reads from the files is each family's rate ONE CALL AT A TIME: a rate kept with atATime is a call's
+  // share of the clock and is multiplied back; a later quote of a plan made with calls in flight divides the families
+  // a pull asks for side by side by that number again, and no other.
+  const readBack = readPaceFiles([join(overlayDir, "ways.json")]);
+  check("a pace file's rates are read back one call at a time: seconds times atATime for a rate measured with calls in flight, the seconds as they are otherwise",
+    readBack?.a === 9 && readBack.b === 7.8 && readBack.c === 10 && readBack.d === 4 && readBack.e === 3, readBack);
+  const estAt = (atATime) => ({ mode: "full", full: { calls: 12, seconds: 1, byFamily: { account: 10, programs: 2 } }, thisRun: { calls: 12, seconds: 1, byFamily: { account: 10, programs: 2 } }, secondsPerCall: {}, ...(atATime ? { atATime } : {}) });
+  check("a quote of a plan made with four calls in flight re-prices the families a pull asks for side by side at a quarter of the rate read (10 account calls at 8 s: 20 s) and the one-after-another reads at theirs (2 program lists at 3 s: 6 s); a plan made one at a time at the full rate (86 s)",
+    repriceEstimate(estAt(4), { account: 8, programs: 3 })?.full.seconds === 26 && repriceEstimate(estAt(0), { account: 8, programs: 3 })?.full.seconds === 86,
+    [repriceEstimate(estAt(4), { account: 8, programs: 3 })?.full, repriceEstimate(estAt(0), { account: 8, programs: 3 })?.full]);
   const unwritable = writePaceFile(join(overlayDir, "dir.json"), "run-3", { a: { calls: 1, seconds: 1 } });
   check("F-563 a pace file that cannot be written (a folder in its place) is handed back as `left` (what 'pace file', the path, the cause, the one sentence), never thrown, with what it would have held beside it", unwritable.written?.families.a.seconds === 1 && unwritable.left?.what === "pace file" && unwritable.left.path === join(overlayDir, "dir.json") && typeof unwritable.left.why === "string" && unwritable.left.why.length > 0 && /^the pace file could not be written at .* and the run went on without it: /.test(unwritable.left.text), unwritable.left);
   check("the lookback says what it came from, a tie included (the first sitting's note): derivedFrom is the longest schedule period when it reached the threshold, else null with the threshold standing",
@@ -543,7 +570,7 @@ try {
   // them): the plan's own calls by family (full.byFamily) at the constants with the two pace files laid over them (the
   // dashboard's over the knowledge base's, a positive seconds figure only), and what step detail adds scaled by the
   // same ratio — never the plan's figure as written.
-  const paceNow = (() => { const t = { ...CALL_SECONDS }; for (const f of [kbPace, join(dash(), PACE_FILE)]) for (const [fam, x] of Object.entries(readJson(f).families)) if (x.seconds > 0) t[fam] = x.seconds; return t; })();
+  const paceNow = paceTableBy([kbPace, join(dash(), PACE_FILE)], lastPlanBefore.estimate.atATime ?? 1);
   const pulled = run("change", [SLUG, "sources.0.params.stepDetail=true"]);
   const snap2 = snapshots();
   const fullNow = Math.round(Object.entries(lastPlanBefore.estimate.full.byFamily).reduce((s, [f, n]) => s + n * (paceNow[f] ?? 7), 0) * 100) / 100;
@@ -1242,7 +1269,7 @@ try {
     // The report quotes the plan's parts at TODAY's pace (F-575, the owed item): the refresh above wrote both pace
     // files after its plan, so the figure is the plan's calls by family at the files as they stand — summed here
     // independently of the engine, as the change check above does.
-    const pace534 = (() => { const t = { ...CALL_SECONDS }; for (const f of [join(KB, KB_PACE_FILE), join(dash(), PACE_FILE)]) if (existsSync(f)) for (const [fam, x] of Object.entries(readJson(f).families)) if (x.seconds > 0) t[fam] = x.seconds; return t; })();
+    const pace534 = paceTableBy([join(KB, KB_PACE_FILE), join(dash(), PACE_FILE)], plan534?.estimate?.atATime ?? 1);
     const priceNow = (byFamily) => Math.round(Object.entries(byFamily ?? {}).reduce((s, [f, n]) => s + n * (pace534[f] ?? 7), 0) * 100) / 100;
     check("F-534 the dashboard report after a routine refresh: refreshMinutes is that refresh's own price (its plan's thisRun, below the full pull's seconds; fullRefreshMinutes the full pull's) at today's pace (F-575: the plan's calls by family at the pace files, a straight sum here), held names the pull's window and selection and every program it holds with its statuses, `shown` agreeing with the report's own count of programs shown, and --csv-dir writes the CSVs",
       rep.code === 0 && plan534?.estimate?.mode === "selective" && plan534.estimate.thisRun.seconds < plan534.estimate.full.seconds && rep.json.refreshSeconds === priceNow(plan534.estimate.thisRun.byFamily) && rep.json.refreshMinutes === mins(priceNow(plan534.estimate.thisRun.byFamily)) && rep.json.fullRefreshMinutes === mins(priceNow(plan534.estimate.full.byFamily)) && rep.json.held.programs.length === repSnap.dimensions.programs.length && rep.json.held.window.from === repSnap.meta.window.from && rep.json.held.window.to === repSnap.meta.window.to && typeof rep.json.held.selection === "string" &&

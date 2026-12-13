@@ -2321,6 +2321,8 @@ function otherBounceCountsOverWindow(units, selected, refresh, previous) {
 // whose page held only null reasons stored no text and still counts), else the ones with stored text.
 const previousSampledPrograms = (previous, part) => new Set(previous?.meta?.health?.samples?.[part]?.programs ?? (previous?.facts?.health?.failureSamples ?? []).filter((r) => r.part === part).map((r) => r.programId));
 
+/** What a call of a family no table names is priced at, wherever a price is summed. */
+const UNPRICED_FAMILY_SECONDS = 7;
 // Seconds per call, by family: medians measured on CLI 1.0.10, rounded up. An
 // estimate, printed as one; the token check before each call is what decides.
 // health-bounce-cat: measured at V2 (F-504) — about 2.5 s a call over a 55-category file (330 calls), against the
@@ -2421,6 +2423,28 @@ export const estimateCalls = (units, base, pageSize) => priced(units, base, page
  * @returns {Object<string, number>}
  */
 export const callSecondsTable = (pace) => ({ ...CALL_SECONDS, ...Object.fromEntries(Object.entries(pace ?? {}).filter(([, s]) => typeof s === "number" && Number.isFinite(s) && s > 0)) });
+// The report-run families a pull never asks for side by side (each decides what is asked next): priced at their own
+// length whatever the pull holds in flight. Every other report-run family runs in the pull's lanes.
+const ONE_AT_A_TIME_FAMILIES = new Set(["sent-since", "account-lookup", "account-pick", "account-days"]);
+/**
+ * A table of seconds per call measured (or fitted) ONE CALL AT A TIME, as the price of a pull that holds `n` calls
+ * in flight: what one more call of a family adds to the pull's length. The families the pull asks for side by side
+ * are divided by `n`; the token read, the program list, the schemas and the describes, which always run one after
+ * another, keep their own length. A first-order price: measured 2026-12-13 on two tenants, a pull at 2, 3 and 4 in
+ * flight took 0.52, 0.37 and 0.29 of its one-at-a-time length on one, 0.54, 0.48 and 0.42 on the other. It prices the
+ * plan and the families a run has not seen yet; the progress line takes over each family's price from the run's own
+ * measurement, and the pull after it is priced from what this one measured at `n`.
+ * @param {Object<string, number>} table callSecondsTable's @param {number} n calls in flight (1: the table as it is)
+ * @returns {Object<string, number>}
+ */
+export const sharedSecondsTable = (table, n) => {
+  if (!(n > 1)) return table;
+  // A family the table does not name is priced at UNPRICED_FAMILY_SECONDS wherever a price is summed: it is named
+  // here, so that price is shared like the rest.
+  const all = { ...Object.fromEntries(Object.keys(FAMILIES).map((f) => [f, UNPRICED_FAMILY_SECONDS])), ...table };
+  // To the millisecond: a price, not a measurement, and the table is printed in every plan's summary.
+  return Object.fromEntries(Object.entries(all).map(([f, s]) => [f, f in FAMILIES && !ONE_AT_A_TIME_FAMILIES.has(f) ? Math.round((s / n) * 1000) / 1000 : s]));
+};
 /**
  * A plan's estimate at TODAY's pace (F-575, the owed item: "the last plan's price a change or report quotes"). A change
  * or a report quotes the plan the latest snapshot was pulled from, which priced each family at the pace known then;
@@ -2437,8 +2461,10 @@ export const callSecondsTable = (pace) => ({ ...CALL_SECONDS, ...Object.fromEntr
 export function repriceEstimate(estimate, pace) {
   if (!estimate?.full) return null;
   if (!pace || !estimate.full.byFamily) return { ...estimate, repriced: false, ratio: 1 };
-  const t = callSecondsTable(pace);
-  const price = (byFamily) => Math.round(Object.entries(byFamily ?? {}).reduce((s, [f, n]) => s + Number(n) * (t[f] ?? 7), 0) * 100) / 100;
+  // Priced the way the plan was: for the calls in flight it was made at (`atATime`; a plan from before that was
+  // recorded ran one call at a time).
+  const t = sharedSecondsTable(callSecondsTable(pace), estimate.atATime ?? 1);
+  const price = (byFamily) => Math.round(Object.entries(byFamily ?? {}).reduce((s, [f, n]) => s + Number(n) * (t[f] ?? UNPRICED_FAMILY_SECONDS), 0) * 100) / 100;
   const full = price(estimate.full.byFamily);
   const ratio = estimate.full.seconds > 0 ? full / estimate.full.seconds : 1;
   const scaled = (part) => (part && typeof part.addsSeconds === "number" ? { ...part, addsSeconds: Math.round(part.addsSeconds * ratio * 100) / 100 } : part);
@@ -2451,7 +2477,7 @@ export function repriceEstimate(estimate, pace) {
   };
 }
 /** @param {Object<string, number>} [table] the seconds per call by family, callSecondsTable's; the constants alone when absent */
-export const estimateSeconds = (units, base, pageSize, table = CALL_SECONDS) => priced(units, base, pageSize).reduce((s, u) => s + u.calls * (table[u.family] ?? 7), 0);
+export const estimateSeconds = (units, base, pageSize, table = CALL_SECONDS) => priced(units, base, pageSize).reduce((s, u) => s + u.calls * (table[u.family] ?? UNPRICED_FAMILY_SECONDS), 0);
 const familyCounts = (units, base, pageSize) => {
   const out = {};
   for (const u of priced(units, base, pageSize)) out[u.family] = (out[u.family] ?? 0) + u.calls;
@@ -2543,7 +2569,8 @@ export function takeKbPullLock(kbDir, { owner, nowMs = Date.now() }) {
 /** What a knowledge-base pull lock the release could not remove is said as: the same shape as the dashboard's lockLeft. @param {{ path: string, why: string }} left */
 export const kbLockLeftOf = (left) => ({ path: left.path, why: left.why, text: `the knowledge base's pull lock could not be removed at the end (${left.why}) and was left at ${left.path}: the next pull over it takes it over on its own, because this process is gone — nothing to do` });
 /**
- * The pace the files hold, overlaid in order (the later wins): per family the seconds per call. A file that cannot be
+ * The pace the files hold, overlaid in order (the later wins): per family the seconds per call, ONE CALL AT A TIME
+ * (a rate kept with `atATime` is multiplied back to that). A file that cannot be
  * read is said once through `log` and stands for nothing until the next pull rewrites it.
  * @param {string[]} paths @param {(line: string) => void} [log] @returns {?Object<string, number>}
  */
@@ -2554,7 +2581,10 @@ export function readPaceFiles(paths, log = () => {}) {
     if (!existsSync(path)) continue;
     let kept;
     try { kept = readJsonFile(path); } catch (e) { log(`the pace file ${path} cannot be read (${e instanceof Error ? e.message : String(e)}): it stands for nothing until the next pull rewrites it`); continue; }
-    for (const [f, x] of Object.entries(kept?.families ?? {})) if (typeof x?.seconds === "number" && x.seconds > 0) (out ??= {})[f] = x.seconds;
+    // What is handed on is the rate ONE CALL AT A TIME, the way the fitted constants are: a rate measured with
+    // `atATime` calls in flight is each call's share of the clock, so it is multiplied back. The pull that prices
+    // from it divides by its own number in flight (sharedSecondsTable), whatever number the measuring pull held.
+    for (const [f, x] of Object.entries(kept?.families ?? {})) if (typeof x?.seconds === "number" && x.seconds > 0) (out ??= {})[f] = Math.round(x.seconds * Math.max(1, Number(x.atATime) || 1) * 100) / 100;
   }
   return out;
 }
@@ -3137,7 +3167,13 @@ export async function fetchEngagement(ctx) {
   });
   // Calls and seconds include the splits a program-month too large for a page will force.
   // Every price this run quotes reads ONE table (F-575): the constants, overlaid with the caller's measured pace.
-  const table = callSecondsTable(pace);
+  // The constants and the caller's pace are rates one call at a time (`serialTable`): what a describe or a template
+  // fetch the plan proposes costs (they are made by describe-batch, one after another). The pull's own calls are
+  // priced for the calls it holds in flight (`table`), so the plan's minutes, the token's "fits" and a family the
+  // progress line has not seen yet are clock time (the route is decided by now: the program list was read).
+  const serialTable = callSecondsTable(pace);
+  const planAtATime = atATime();
+  const table = sharedSecondsTable(serialTable, planAtATime);
   const calls = (list) => estimateCalls(list, base, params.pageSize);
   const seconds = (list) => estimateSeconds(list, base, params.pageSize, table);
   // What this run still has to make (F-518, redesigned at its reopen): each planned unit's own price, less the calls
@@ -3237,7 +3273,7 @@ export async function fetchEngagement(ctx) {
   const refreshable = [...gap.undocumented.filter((id) => listed.has(id)), ...gap.behind.map((b) => b.programId)];
   const kbPlan = {
     source: gap.source, undocumented: gap.undocumented.length, behind: gap.behind.length, unlisted: gap.undocumented.filter((id) => !listed.has(id)).length,
-    programs: refreshable, refreshSeconds: refreshable.length * table.describe,
+    programs: refreshable, refreshSeconds: refreshable.length * serialTable.describe,
     keysFile: refreshable.length ? join(runDir, KB_GAP_KEYS_FILE) : null, listFile: refreshable.length ? join(runDir, KB_GAP_LIST_FILE) : null,
   };
   // The template gap (TPL-1): the templates the selected programs reference — their sends over the window, and
@@ -3258,7 +3294,7 @@ export async function fetchEngagement(ctx) {
   const templatesPlan = {
     source: kbSteps ? "kb" : "none", referenced: planReferenced.length, designOnly: planReferenced.length - tplRef.referenced.length, inKb: kbSteps ? planReferenced.length - tplGap.missing.length : 0,
     missing: tplGap.missing.length, behind: tplGap.behind.length, unread: tplGap.unread.length,
-    planned: tplKeys.length, seconds: tplKeys.length * table.template, secondsEach: table.template,
+    planned: tplKeys.length, seconds: tplKeys.length * serialTable.template, secondsEach: serialTable.template,
     domain: kbSteps?.templatesDomain?.folder ?? null, idField: kbSteps?.templatesDomain?.idField ?? null,
     listFile: tplGap.missing.length ? join(runDir, TEMPLATE_GAP_LIST_FILE) : null,
     staleKeysFile: tplStale.length ? join(runDir, TEMPLATE_GAP_STALE_FILE) : null,
@@ -3302,6 +3338,9 @@ export async function fetchEngagement(ctx) {
     // counts at the pace files as they stand when quoted (repriceEstimate), never from this figure alone (F-575).
     full: { calls: calls(fullUnits) + ownReads, seconds: seconds(fullUnits) + ownSampleSeconds, byFamily: { ...familyCounts(fullUnits, base, params.pageSize), ...(ownReads ? sampleFamilies : {}) } },
     secondsPerCall: table,
+    // How many calls the pull held in flight when this plan was priced (absent on a plan from before pulls could:
+    // one at a time). A later quote of this plan re-prices the same way (repriceEstimate).
+    ...(planAtATime > 1 ? { atATime: planAtATime } : {}),
     stepDetail: { on: params.stepDetail, addsCalls: calls(withStep) - calls(without), addsSeconds: seconds(withStep) - seconds(without) },
     // What the account grain costs, printed whether it is on or off (its name lookups are not counted: how many depends on the selection).
     accounts: { on: params.accounts.pull, addsCalls: calls(accountsOn) - calls(accountsOff), addsSeconds: seconds(accountsOn) - seconds(accountsOff) },
@@ -3342,6 +3381,9 @@ export async function fetchEngagement(ctx) {
     // sanctioned gap-fill commands over these files, so what it fetches lands in the KB (house rule 17).
     templates: templatesPlan,
   };
+  // The recorded table names the families the constants and the pace name, and every family this plan counts a call
+  // of (so the plan's own figure can be summed back from it), not every family there is.
+  estimate.secondsPerCall = Object.fromEntries(Object.entries(table).filter(([f]) => f in serialTable || f in estimate.full.byFamily || f in estimate.thisRun.byFamily));
   const programs = { listed: listed.size, selected: selectedIds.length, deleted: decision.deleted.size, unselected: decision.unselected.size };
   if (tplKeys.length) {
     const tplKey = (id) => `${templatesPlan.domain}/${id}`;
