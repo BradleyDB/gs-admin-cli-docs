@@ -9,7 +9,10 @@
 //   plan    the cheap tenant-wide calls, then an estimate of the rest (calls and
 //           seconds, full and selective, and what step detail and the account
 //           grain each add, whether on or off) against the token's remaining life
-//   fetch   every call, one at a time, one payload file per call; resumable
+//   fetch   every call, one payload file per call; resumable. The calls go
+//           through doc-lib's shared CLI transport: one long-lived CLI process
+//           with a few report runs in flight, or one CLI start per call behind
+//           GS_SUPERADMIN_CLI_ROUTE=spawn (fetchEngagement and pullTransport)
 //   reduce  fetched files → the snapshot; a pure function of the run directory
 //   run     plan, fetch and reduce in order
 //   account one account's sends by day over the last N days or months (ACC-1):
@@ -66,11 +69,15 @@
 //     (1.0.10 and earlier, where a JSON-typed field aggregated or grouped came
 //     back as an outage; 1.0.11 and later refuse such a field by name before
 //     any request).
-//   - Calls run one at a time (parallel calls produced false errors), and a
-//     not-found is re-checked once before it is believed.
-//   - Every command is checked against the catalog before it is spawned, and a
+//   - ONE CLI process works at a time (several started side by side produced
+//     false errors: some lose the stored token). Calls in flight side by side
+//     are tool calls on the one long-lived process, never a second process;
+//     a CLI start (whoami, the run's first call, every call on the spawn
+//     route) runs alone. A not-found is re-checked once before it is believed.
+//   - Every command is checked against the catalog before it is run, and a
 //     catalogued-mutating one is refused (the mutation guard cannot see inside
-//     this process). The adapter's whole command set is ENGAGEMENT_READ_PATHS.
+//     this process); the transport itself runs a command on either route only
+//     when that check admitted it (AGENTS.md tenet 8). The adapter's whole command set is ENGAGEMENT_READ_PATHS.
 //   - The default source is email_log_v2, filtered to Source = "Advanced
 //     Outreach" and AddressType = "To". ao_emails is read only with step detail.
 //   - Click detail is read per send from LinkClickedJson, classified at fetch

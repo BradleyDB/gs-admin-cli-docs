@@ -115,11 +115,11 @@ const mapSeq = async (list, f) => { const out = []; for (let i = 0; i < list.len
 const copyOf = (s) => withStore(JSON.parse(JSON.stringify(s)), storeOf(s));
 /**
  * One pull through the in-process transport. Returns everything a check may want.
- * @param {{variant?: *, raw?: *, faults?: Array<*>, previous?: *, previousStore?: *, kb?: boolean|string, phase?: "all"|"plan", runDir?: ?string, now?: () => number, gate?: (argv: string[]) => ?string, linkSettings?: *, overlap?: number, delayMs?: number}} [opts]
+ * @param {{variant?: *, raw?: *, faults?: Array<*>, previous?: *, previousStore?: *, kb?: boolean|string, phase?: "all"|"plan", runDir?: ?string, now?: () => number, gate?: (argv: string[]) => ?string, linkSettings?: *, overlap?: number, delayMs?: number, slow?: ?{match: string, ms: number}}} [opts]
  *   kb: true for the suite's KB, or a KB directory; overlap and delayMs: how many calls the transport holds in
  *   flight, and how long after it was asked for each answer lands (one at a time and at once, unless given)
  */
-async function pull({ variant = {}, raw = {}, faults = [], previous = null, previousStore = storeOf(previous), kb = false, phase = "all", runDir = null, now, gate = GATE, linkSettings = null, overlap = 1, delayMs = 0 } = {}) {
+async function pull({ variant = {}, raw = {}, faults = [], previous = null, previousStore = storeOf(previous), kb = false, phase = "all", runDir = null, now, gate = GATE, linkSettings = null, overlap = 1, delayMs = 0, slow = null } = {}) {
   const tenant = buildTenant(variant);
   const dir = runDir ?? join(ROOT, `run-${++runSeq}`);
   const argv = [];
@@ -145,7 +145,9 @@ async function pull({ variant = {}, raw = {}, faults = [], previous = null, prev
       if (!(delayMs > 0)) return answerOf(req);
       flight.most = Math.max(flight.most, ++flight.now);
       const r = answerOf(req);
-      return new Promise((done) => setTimeout(() => { flight.now--; done(r); }, delayMs));
+      // `slow`: the calls whose command line holds its `match` land that much later, so answers land out of the plan's order.
+      const ms = slow && req.argv.join(" ").includes(slow.match) ? slow.ms : delayMs;
+      return new Promise((done) => setTimeout(() => { flight.now--; done(r); }, ms));
     },
   };
   // Health facts are ON for the suite's pulls, like the account grain (the adapter's own default is off; its block is with the health checks).
@@ -588,14 +590,27 @@ try {
       three.progressLines.length >= 2 && three.progressLines.every((x) => x.p.atATime === 3 && x.line.endsWith(", 3 calls at a time") && /^progress: \d+ of about \d+ calls made this run · /.test(x.line)) &&
         one.progressLines.length >= 2 && one.progressLines.every((x) => !("atATime" in x.p) && !/calls at a time/.test(x.line) && / at this run's pace(?: \(.*\))?$|not yet seen\)$/.test(x.line)),
       [three.progressLines.at(-1)?.line, one.progressLines.at(-1)?.line]);
-    // Failures are listed in the plan's order, not in the order the answers landed.
-    const twoFaults = [{ match: '"LinkClickedJson"', kind: "generic", times: 99 }, { match: ["rp run", '"BouncedReason"'], kind: "generic", times: 99 }];
+    // Failures are listed in the plan's order, not in the order the answers landed. Two kinds of fact call fail (the
+    // click detail, and every read of the survey object); the kind the plan makes FIRST is made to land last.
+    const CLICK = '"LinkClickedJson"';
+    const SURVEY_OBJECT = "survey_participant";
+    const twoFaults = [{ match: CLICK, kind: "generic", times: 99 }, { match: ["rp run", SURVEY_OBJECT], kind: "generic", times: 99 }];
     const failedOne = (await pull({ kb: true, delayMs: 5, faults: twoFaults }));
-    const failedThree = (await pull({ kb: true, overlap: 3, delayMs: 5, faults: twoFaults }));
     const failIds = (run) => run.summary.failed.map((f) => f.id);
-    check("overlap failures: the failed calls, the health parts left unread and the status are the one-at-a-time pull's, in the same order",
-      failedOne.summary.failed.length >= 1 && isDeepStrictEqual(failIds(failedThree), failIds(failedOne)) && isDeepStrictEqual(failedThree.summary.health, failedOne.summary.health) && failedThree.summary.status === failedOne.summary.status,
-      [failedThree.summary.status, failIds(failedThree), failIds(failedOne), failedThree.summary.health, failedOne.summary.health]);
+    const firstIsClick = failedOne.summary.failed[0]?.family === "click-json";
+    const failedThree = (await pull({ kb: true, overlap: 3, delayMs: 5, faults: twoFaults, slow: { match: firstIsClick ? CLICK : SURVEY_OBJECT, ms: 150 } }));
+    const landed = failedThree.progress.filter((l) => / failed: /.test(l)).map((l) => l.split(" ")[0]);
+    check("overlap failures: the failed calls and the status are the one-at-a-time pull's, listed in the plan's order though they landed in another",
+      new Set(failedOne.summary.failed.map((f) => f.family)).size >= 2 && isDeepStrictEqual(failIds(failedThree), failIds(failedOne)) && !isDeepStrictEqual(landed, failIds(failedOne)) && isDeepStrictEqual([...landed].sort(), [...failIds(failedOne)].sort()) &&
+        failedThree.summary.status === "partial" && failedOne.summary.status === "partial",
+      [failedThree.summary.status, failIds(failedThree), failIds(failedOne), landed]);
+    // A health read that fails costs its part alone, in flight side by side as one at a time.
+    const healthFault = [{ match: ["rp run", '"BouncedReason"'], kind: "generic", times: 99 }];
+    const healthOne = (await pull({ kb: true, delayMs: 5, faults: healthFault }));
+    const healthThree = (await pull({ kb: true, overlap: 3, delayMs: 5, faults: healthFault }));
+    check("overlap health: a health read that fails is listed under its part and never among the pull's failures, the same parts and kinds as one at a time, and the snapshot is the same",
+      Object.keys(healthOne.summary.health.unread).length >= 1 && isDeepStrictEqual(healthThree.summary.health, healthOne.summary.health) && healthThree.summary.failed.length === 0 && healthThree.summary.status === "ok" && isDeepStrictEqual(healthThree.snapshot, healthOne.snapshot),
+      [healthThree.summary.status, healthThree.summary.health, healthOne.summary.health]);
     // The login dies under calls in flight: the run stops once, what landed is kept, and the next run finishes it.
     const stopDir = join(ROOT, "overlap-resume");
     const stoppedRun = (await pull({ kb: true, overlap: 3, delayMs: 5, runDir: stopDir, faults: [{ match: "rp run", kind: "auth", skip: 20, times: 9999 }] }));

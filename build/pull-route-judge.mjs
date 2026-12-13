@@ -20,9 +20,12 @@
 //
 // The VERDICT: every pass finished, ran on the route it was asked for with no
 // fallback and held the calls in flight it was asked for, and its snapshot
-// equals the reference's — the whole file, nothing left out: the pull stamp and
-// the day are given, so two pulls of an unchanged window are byte-for-byte the
-// same facts. A snapshot that differs is the tenant's data moving between two
+// equals the reference's — the whole file: the pull stamp and the day are
+// given, so two pulls of an unchanged window are the same facts. One part is
+// reported instead of judged row by row, the failure samples a `--health` pull
+// reads (why is said where `judged` is defined, below). The health counts read
+// a lookback that ends today, so with `--health` a busy tenant can move them
+// between passes too. A snapshot that differs is the tenant's data moving between two
 // passes (a closed window should not: run it again) or a route difference (it
 // stays). The table gives each pass's wall-clock seconds and calls; read the
 // times from a quiet machine, and run nothing else with `gs-admin` beside it.
@@ -103,6 +106,21 @@ function differingKeys(a, b, path, depth, out) {
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) differingKeys(a[k], b[k], path ? `${path}.${k}` : k, depth - 1, out);
 }
 
+// The failure samples (`--health`) are REPORTED, never judged row by row: a sample is one small page of a program's
+// newest failures, and rows that share a timestamp fall either side of the page's edge from one call to the next.
+// Measured 2026-12-13 on a sandbox: two passes of ONE route differed in the counts of 1 sample row of 125 and in
+// nothing else. What is judged of them is which programs have a sample of which part; everything else in the
+// snapshot is judged whole. To see the noise for a tenant, give one route twice (`--passes 4,4`).
+/** @param {*} snap @returns {Array<*>} */
+const sampleRowsOf = (snap) => (Array.isArray(snap?.facts?.health?.failureSamples) ? snap.facts.health.failureSamples : []);
+/** @param {*} snap the snapshot as judged: whole, with each sample row reduced to its part and program */
+const judged = (snap) => {
+  if (!sampleRowsOf(snap).length) return snap;
+  const sampled = [...new Set(sampleRowsOf(snap).map((/** @type {*} */ r) => JSON.stringify([r.part, r.programId])))].sort();
+  return { ...snap, facts: { ...snap.facts, health: { ...snap.facts.health, failureSamples: sampled } } };
+};
+/** @type {string[]} */
+const notes = [];
 /** @type {Array<{pass: string, ok: boolean, why: string, seconds: number, made: number, ran: string, inFlight: number, starts: number, resent: number, equal: ?boolean, differs: string[]}>} */
 const rows = [];
 /** @type {*} */
@@ -138,11 +156,17 @@ for (const [i, pass] of passes.entries()) {
   let equal = null;
   /** @type {string[]} */
   const differs = [];
+  let sampleRows = "";
   if (snap && reference === null) reference = snap;
   else if (snap) {
-    equal = isDeepStrictEqual(snap, reference);
-    if (!equal) { differingKeys(snap, reference, "", 3, differs); why = "the snapshot differs from the first pass's"; }
+    equal = isDeepStrictEqual(judged(snap), judged(reference));
+    if (!equal) { differingKeys(judged(snap), judged(reference), "", 3, differs); why = "the snapshot differs from the first pass's"; }
+    const a = sampleRowsOf(snap);
+    const b = sampleRowsOf(reference);
+    const moved = a.filter((row, k) => !isDeepStrictEqual(row, b[k])).length + Math.abs(a.length - b.length);
+    if (a.length || b.length) sampleRows = `${moved} of ${Math.max(a.length, b.length)} sample rows differ`;
   }
+  if (sampleRows) notes.push(`pass ${pass}: ${sampleRows}`);
   rows.push({ pass, ok: !why, why, seconds, made: summary?.calls?.made ?? 0, ran: cr.ran ?? "-", inFlight: cr.overlap ?? 0, starts: cr.processStarts ?? 0, resent: cr.resent ?? 0, equal, differs });
   console.log(`pull-route-judge: pass ${pass}: ${why || "ok"} · ${seconds} s · ${summary?.calls?.made ?? 0} calls`);
   // The pull's own progress lines (counts and times only), to read its "left" against what the pass then took.
@@ -158,6 +182,7 @@ for (const r of rows) {
 }
 const first = rows[0];
 if (first?.ok) for (const r of rows.slice(1)) if (r.ok && r.seconds > 0) console.log(`pull-route-judge: pass ${r.pass} took ${Math.round((r.seconds / first.seconds) * 100)}% of pass ${first.pass}'s time`);
+if (notes.length) console.log(`pull-route-judge: failure samples, reported and not judged (a page of the newest rows; ties move between any two calls): ${notes.join("; ")}`);
 if (tokenDied) console.log("pull-route-judge: the login ran out; the passes after the last row were not run");
 
 if (keep) console.error(`pull-route-judge: kept ${root}`);

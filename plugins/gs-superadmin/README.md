@@ -642,10 +642,12 @@ the decision record, including for the retired entries.
 >
 > **The plugin's own scripts are outside the guard, by design.** The guard reads shell
 > commands. A CLI call a script makes from node is not one, so the guard never sees it:
-> not when the script starts the CLI once per call, and not when `describe-batch.mjs`
-> speaks to one long-lived `gs-admin --mcp` process over stdio, which is its default
-> (the environment variable `GS_SUPERADMIN_CLI_ROUTE=spawn` puts it back to one CLI
-> start per describe). The control there is the script's own gate: it runs only a
+> not when the script starts the CLI once per call, and not when `describe-batch.mjs` or
+> an email engagement pull speaks to one long-lived `gs-admin --mcp` process over stdio,
+> which is the default for both (the environment variable `GS_SUPERADMIN_CLI_ROUTE=spawn`
+> puts them back to one CLI start per call; `GS_SUPERADMIN_CLI_OVERLAP`, 1 to 4, is how
+> many report runs a pull holds in flight on that process, 1 being one at a time). The
+> control there is the script's own gate: it runs only a
 > command its fail-closed read-only check against the catalog admitted, on either
 > route, and a command the catalog marks mutating is never sent to that process. A
 > `gs-admin --mcp` typed on a shell line is a shell command and the guard asks.

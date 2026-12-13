@@ -37,9 +37,11 @@ Each is a one-line reminder; the full rule lives where the pointer says.
 - **Read-only tenant.** The pull issues only catalogued non-mutating commands (`whoami`,
   `rp run`, `rp schema`, `jo p list`, `jo p describe`, `jo email template`) and its scripts
   refuse any other (rule canon: operating model, "Read-only by default").
-- **One `gs-admin` call at a time.** The scripts make their calls one after another;
-  never start a second `gs-admin` command while one is running (rule canon:
-  `/gs-superadmin:email-report`, Ground rules).
+- **One `gs-admin` command at a time.** Never start a second `gs-admin` command, or a
+  second script that makes CLI calls, while one is running (rule canon:
+  `/gs-superadmin:email-report`, Ground rules). What a script does inside its own run is
+  the script's: a pull sends its report runs to one long-lived CLI process it starts
+  itself, a few in flight at once, and that is still one command to you.
 - **Single-quote every name and value** you pass (rule canon: operating model, "How to
   drive gs-admin", shell quoting).
 - **Bulk JSON stays on disk.** Payloads, snapshots and specs are files; read only the
@@ -659,7 +661,9 @@ call and every tenth made call after, or after a minute with no line; the "left"
 prices each remaining call family at the pace this run has measured for it and the plan's
 price for a family not yet seen, and the line shows the split (`<measured> at this run's
 pace; the plan's <guess> for N families not yet seen`) — and keeps the same figures in the
-run's `progress.json`. On the first pull ever made on a knowledge base the plan's part is
+run's `progress.json`. When the pull holds more than one call in flight the line ends
+`, <N> calls at a time` (`atATime` in `progress.json`); elapsed and left are clock time
+either way, so quote them as they stand and never divide or multiply them by N. On the first pull ever made on a knowledge base the plan's part is
 the fitted constants and can read high; every later plan on that knowledge base, a new
 dashboard's first included, prices from the pulls already measured there. When the user asks how long is left, run
 `node .gs-superadmin/plugin/scripts/dashboard.mjs status <dash> --kb <slug>` and quote its
@@ -671,11 +675,20 @@ re-documentation of what the knowledge base lacks run first (minutes, when it la
 "left" figure is an estimate; its `planSeconds` is the part still priced from the plan. The minutes a pull is priced at come from this dashboard's last finished
 pull on the knowledge base (`<kb>/engagement-pace.json`, which every pull over it writes)
 under the dashboard's own `pace.json` beside its spec; only the first pull ever made on
-the knowledge base is priced from the plan's own figures.
+the knowledge base is priced from the plan's own figures. A rate is kept apart by how the
+pull that measured it ran (calls in flight side by side, or one at a time): the first plan
+after that changes (the first pull on this plugin version, or after
+`GS_SUPERADMIN_CLI_OVERLAP` or `GS_SUPERADMIN_CLI_ROUTE` was set or unset) is still priced
+the old way and can read several times too long or too short, the pull's own progress
+line corrects itself as it runs, and the plan after that pull is priced the new way.
 
 By exit code:
 
-- `0` — relay the summary: `pull.mode` and `pull.why`, `pull.programs`, `redocumented`
+- `0` — relay the summary: `pull.mode` and `pull.why`, `pull.programs`, `pull.cliRoute`
+  only when its `fellBack` is true (say once, in the same sentence as the re-documentation's
+  below when both fell back, that the pull started the CLI once per call instead of using
+  its long-lived process, which is slower and pulls the same figures, and relay its
+  `fallbackWhy`), `redocumented`
   (how many programs and templates the knowledge base gained, and what is still behind;
   when `redocumented.cliRoute.programs.fellBack` or `redocumented.cliRoute.templates.fellBack`
   is true, say once, in a sentence after the block below, that the re-documentation started

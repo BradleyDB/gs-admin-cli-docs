@@ -40,6 +40,7 @@ import {
   resolveCliOverlap, CLI_OVERLAP_ENV, CLI_OVERLAP_MAX, CLI_OVERLAP_DEFAULT,
   makeCommandResolver, assertReadOnlyCommand, isDescribeRead, isAuthDeath, canonicalFingerprint,
 } from "../scripts/doc-lib.mjs";
+import { pullTransport, classifyFailure } from "../scripts/engagement.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DOC_LIB = join(HERE, "..", "scripts", "doc-lib.mjs");
@@ -437,6 +438,31 @@ for (const [label, fakeEnv, opts, whyRe] of /** @type {Array<[string, Record<str
     { crashed, after: after.ok }
   );
 }
+// The same rule through the engagement pull's own adapter (engagement.mjs
+// pullTransport), whose classifier reads the adapter's `stderr`: the crash is
+// not a dead token there either, a tool error that IS the re-login sentence
+// still is, and the transport's reason reaches a person in `why` alone.
+{
+  const log = join(ROOT, "adapter-route.log");
+  const adapter = (fakeEnv) => pullTransport({ cliArgv: [process.execPath, FAKE], catalog: CATALOG, route: "process", overlap: 1, env: { ...process.env, FAKE_CATALOG: CATALOG_FILE, FAKE_ROUTE_LOG: `${log}.${++runN}`, FAKE_SPAWN_LOG: join(ROOT, `adapter-spawn-${runN}.log`), ...fakeEnv } });
+  const describe = (t, id) => t.run({ id, argv: [...DESCRIBE, "--id", id], timeoutMs: 20_000 });
+  const crashing = adapter({ FAKE_MCP_WARN_ON: "2", FAKE_MCP_EXIT_ON: "3" });
+  await describe(crashing, "r-1");
+  await describe(crashing, "r-2");
+  const crashed = await describe(crashing, "r-3");
+  await crashing.close();
+  check(
+    "F-615 through the pull's adapter: a crash after the re-login sentence was printed beside an answered call is not classified as an expired login; the exit is said in `why`, for a person",
+    crashed.ok === false && crashed.stderr === "" && /^the CLI process exited \(3\)/.test(crashed.why ?? "") && classifyFailure(crashed) === "other",
+    { crashed, verdict: classifyFailure(crashed) }
+  );
+  const expiring = adapter({ FAKE_AUTH_AFTER: "1", FAKE_AUTH_LITERAL: "1" });
+  await describe(expiring, "r-1");
+  const dead = await describe(expiring, "r-2");
+  const rep = expiring.report();
+  await expiring.close();
+  check("F-615 through the pull's adapter: a tool error that is the re-login sentence is still an expired login", dead.ok === false && classifyFailure(dead) === "auth-expired" && rep.route === "process", { dead, rep });
+}
 // The other half: a process that never finishes STARTING wrote about its
 // start, and that text is the call's (the fallback's reason reads it).
 {
@@ -482,6 +508,22 @@ const mostInFlight = (lines) => {
     { most: mostInFlight(three.lines()), rep3 }
   );
   check("overlap: every caller gets the answer to its own call", got3.every((r, k) => r.ok && r.route === "process" && dataOf(r)?.ruleId === ids[k]), got3.map((r) => dataOf(r)?.ruleId));
+  // close() with calls in flight waits for them: each still gets its answer, and only then does the process end.
+  // A call asked for but not yet sent when close() is called is refused, as it always was.
+  const closing = make({ FAKE_MCP_DELAY_MS: "400" }, { concurrency: 3 });
+  await closing.call("r-0");
+  const pendingAtClose = ["r-1", "r-2", "r-3"].map((id) => closing.call(id));
+  await new Promise((r) => setTimeout(r, 100)); // the three are sent, none is answered yet
+  const late = closing.call("r-4");
+  const closed = closing.t.close();
+  const gotClosing = await Promise.all(pendingAtClose);
+  const gotLate = await late;
+  await closed;
+  check(
+    "overlap: close() waits for the calls in flight, which all answer, before the process is ended; a call asked for after them is refused",
+    gotClosing.every((r) => r.ok && r.route === "process") && closing.count("mcp-end") === 1 && closing.t.report().resent === 0 && gotLate.ok === false && gotLate.route === null && /closed/.test(gotLate.why ?? ""),
+    [gotClosing.map((r) => r.why), gotLate.why]
+  );
   const capped = make({}, { concurrency: 64 });
   check("overlap: more than the cap is the cap", capped.t.concurrency === 4, capped.t.concurrency);
   await capped.t.close();

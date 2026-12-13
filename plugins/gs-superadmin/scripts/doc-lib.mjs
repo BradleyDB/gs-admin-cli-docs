@@ -3057,20 +3057,22 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
   // shares is read when its turn comes, not when it was asked for: the route
   // can only be decided by a call that is running alone. With `limit` 1 this
   // is the one-at-a-time queue it replaced, call for call.
+  // No flag marks "a call is running alone": while one is, nothing can share
+  // with it. A spawn is synchronous, so nothing is admitted during it; and
+  // the first call's comparison awaits with the route still undecided (or
+  // just decided spawn), so every waiting call reads as not sharing and waits
+  // for the count in flight to reach zero.
   let inFlight = 0;
-  let alone = false;
-  /** @type {Array<{shares: () => boolean, go: (shared: boolean) => void}>} */
+  /** @type {Array<{shares: () => boolean, go: () => void}>} */
   const waiting = [];
   /** @type {Array<() => void>} */
   let whenIdle = [];
   const admitNext = () => {
-    while (waiting.length && !alone) {
-      const shared = waiting[0].shares();
-      if (shared ? inFlight >= limit : inFlight > 0) break;
-      const next = /** @type {{shares: () => boolean, go: (shared: boolean) => void}} */ (waiting.shift());
+    while (waiting.length) {
+      if (waiting[0].shares() ? inFlight >= limit : inFlight > 0) break;
+      const next = /** @type {{shares: () => boolean, go: () => void}} */ (waiting.shift());
       inFlight++;
-      alone = !shared;
-      next.go(shared);
+      next.go();
     }
     if (!inFlight && !waiting.length) {
       const told = whenIdle;
@@ -3078,10 +3080,9 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
       for (const tell of told) tell();
     }
   };
-  /** @param {() => boolean} shares @returns {Promise<boolean>} resolves, with whether it shares, when the call may run */
-  const admitted = (shares) => new Promise((go) => { waiting.push({ shares, go }); admitNext(); });
-  /** @param {boolean} shared */
-  const done = (shared) => { inFlight--; if (!shared) alone = false; admitNext(); };
+  /** @param {() => boolean} shares @returns {Promise<void>} resolves when the call may run */
+  const admitted = (shares) => new Promise((go) => { waiting.push({ shares, go: () => go(undefined) }); admitNext(); });
+  const done = () => { inFlight--; admitNext(); };
 
   /** @param {{argv: string[], timeoutMs: number}} req @returns {Promise<CliTransportResult>} */
   const runOne = async ({ argv, timeoutMs }) => {
@@ -3090,7 +3091,7 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
     // Planned before its turn (pure, and the gate has already run): what the
     // command CAN use does not change; what the run decided may, while it waits.
     const p = plan(argv);
-    const shared = await admitted(() => decided === "process" && p.kind === "process");
+    await admitted(() => decided === "process" && p.kind === "process");
     try {
       if (closed) return refusal("refused: the CLI transport is closed");
       if (p.kind === "refused") return refusal(p.why);
@@ -3109,7 +3110,7 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
       }
       return viaSpawn;
     } finally {
-      done(shared);
+      done();
     }
   };
 
