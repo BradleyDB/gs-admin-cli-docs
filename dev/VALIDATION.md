@@ -6469,3 +6469,20 @@ smallest domain first. Owner ruling 2026-12-12 (Bradley, of three: mark rules st
 without running): "Mark 8 rules stale first". Applied as: 8 rules-engine entries marked stale in the knowledge base's
 manifest through manifest.mjs (no tenant write), then the owner types `/gs-superadmin:refresh --document --budget 12`
 (4 data-management objects first, then the 8 rules; no budget left for Data Designs).
+
+**Walk (refresh) — PASS.** The owner typed `/gs-superadmin:refresh --document --budget 12` in this session (sandbox,
+plugin link at `C:\wt-e`, a fresh token). Steps 1 to 4 as written: 19 lists swept (rules-engine through
+`--filter-modified-date last_1_days`: 0 rows, no rule modified on the tenant in the window), 34 upserts exit 0, nothing
+newly stale or new; candidate diff clean (two blocked, recheck not due). Step 3b counted 3 queued Power List rules: 3 of
+the 8 rules marked stale were Power Lists, so 3b documented them by its own command (no `--if-changed` there; a stale mark
+is the skill's stated way to re-capture a Power List). Phase 5 (deep crawl, run straight through on the owner's word):
+data-management 4 selected, 0 documented, 4 `skippedUnchanged`; rules-engine 5 selected, **5 documented,
+`skippedUnchanged` 0**; Data Designs 3 selected, 1 documented, the 30-call drilldown budget cut the second off (carried).
+What the session told the owner, verbatim from its report: "**About the rules: 0 skipped and all 5 documented.** That
+is most likely the one-time re-document after updating to plugin 0.63.2, not a change on the tenant. 0.63.2 stopped
+counting a rule's last-run and next-run dates toward its fingerprint. Every rule documented by an earlier version
+therefore re-documents once on its first `--if-changed` run. The tenant's own list agrees: no rule was modified in the
+last day. The next refresh will skip these 5 while they're unchanged." The bar is met. Limit, stated: the session that
+walked the skill had read the changed passage (and banked the bar) before the walk, so this measures that the passage
+carries the reading, not that a cold session would find it unprompted; and the state was reached by a hand stale mark
+(the owner's ruling above), not by a rule edited on the tenant.
