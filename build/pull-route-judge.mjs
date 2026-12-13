@@ -115,9 +115,19 @@ function differingKeys(a, b, path, depth, out) {
 const sampleRowsOf = (snap) => (Array.isArray(snap?.facts?.health?.failureSamples) ? snap.facts.health.failureSamples : []);
 /** @param {*} snap the snapshot as judged: whole, with each sample row reduced to its part and program */
 const judged = (snap) => {
-  if (!sampleRowsOf(snap).length) return snap;
+  const health = snap?.facts?.health;
+  if (!health || !sampleRowsOf(snap).length) return snap;
   const sampled = [...new Set(sampleRowsOf(snap).map((/** @type {*} */ r) => JSON.stringify([r.part, r.programId])))].sort();
-  return { ...snap, facts: { ...snap.facts, health: { ...snap.facts.health, failureSamples: sampled } } };
+  // What is DERIVED from the sample pages moves with them and is left out with them: the refusals grouped per
+  // program (`entrySamples`), the samples' own bookkeeping under honesty, and the detail of the one caveat that
+  // counts wordings no category matched. Measured 2026-12-13 on a production tenant: these differed between every
+  // two passes, two passes of the long-lived process included, and nothing else in the snapshot did.
+  return {
+    ...snap,
+    facts: { ...snap.facts, health: { ...health, failureSamples: sampled, ...("entrySamples" in health ? { entrySamples: null } : {}) } },
+    honesty: snap.honesty?.health ? { ...snap.honesty, health: { ...snap.honesty.health, samples: null } } : snap.honesty,
+    caveats: Array.isArray(snap.caveats) ? snap.caveats.map((/** @type {*} */ c) => (c?.id === "unclassified-wordings" ? { id: c.id } : c)) : snap.caveats,
+  };
 };
 /** @type {string[]} */
 const notes = [];

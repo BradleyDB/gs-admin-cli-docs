@@ -2638,11 +2638,17 @@ export function resolveCliRoute({ env = process.env, fail }) {
 // CLI_OVERLAP_MAX (owner ruling 2026-12-13: a setting, capped at 4 to start —
 // past a few the server was measured queueing report runs, each then waiting
 // several times its own length). The default is the best of 1 to 4 as
-// measured on the finished code. Read by the pull alone: describe-batch does
-// not overlap and does not read it.
+// measured on the finished code with build/pull-route-judge.mjs (owner ruling
+// 2026-12-13: from a production tenant, after a sandbox pass). Measured
+// 2026-12-13 at CLI 1.0.14, one pull of about a hundred calls over twelve
+// closed months with health, the same facts on every pass: on a production
+// tenant 479 s by one CLI start per call, then 325 s, 168 s, 119 s and 96 s
+// with 1, 2, 3 and 4 calls in flight; on a sandbox 387 s, then 232 s, 125 s,
+// 111 s and 97 s. No call failed or was sent again at any of them. Read by
+// the pull alone: describe-batch does not overlap and does not read it.
 export const CLI_OVERLAP_ENV = "GS_SUPERADMIN_CLI_OVERLAP";
 export const CLI_OVERLAP_MAX = 4;
-export const CLI_OVERLAP_DEFAULT = 2;
+export const CLI_OVERLAP_DEFAULT = 4;
 /**
  * @param {{env?: NodeJS.ProcessEnv, fail: FailFn}} args
  * @returns {number} 1 to CLI_OVERLAP_MAX
