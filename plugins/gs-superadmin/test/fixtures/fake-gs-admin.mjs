@@ -73,6 +73,15 @@
 //   FAKE_MCP_START=silent   never answer `initialize`.
 //   FAKE_MCP_HANG=2,5       swallow those tool calls forever (needs the route log).
 //   FAKE_MCP_EXIT_ON=3      exit without answering on those calls (same).
+//   FAKE_MCP_WARN_ON=2      on those calls, write the re-login sentence to
+//                    stderr AND answer the call (bus F-615: text a living
+//                    server wrote beside an answer is about no later call).
+//                    Not a captured CLI behaviour: the server was never seen
+//                    printing that sentence while it answered.
+//   FAKE_MCP_DELAY_MS=150   answer every tool call that long after it arrived
+//                    (the server stays free to take the next), logging
+//                    `mcp-done\t<n>` when it does: calls in flight overlap,
+//                    and the route log shows how many at once.
 //   FAKE_MCP_FORMAT=compact the result text unindented. The CLI pretty-prints
 //                    (JSON.stringify(data, null, 2), mcp-generator.js at
 //                    1.0.14), which is this fake's default: a FORMAT-only
@@ -93,6 +102,7 @@ import { appendFileSync, readFileSync, statSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { rulesEnvelope, ruleDescribe } from "./describe-envelopes.mjs";
 import { DESIGN_DEPS } from "./reader-payloads.mjs";
+import { serveStdio, toolCallToArgv } from "./fake-stdio-server.mjs";
 
 const E = process.env;
 const AUTH_LITERALS = [
@@ -280,53 +290,27 @@ if (!process.argv.includes("--mcp")) {
     const exitOn = listOf(E.FAKE_MCP_EXIT_ON);
     const callsSoFar = () => (E.FAKE_ROUTE_LOG && existsSync(E.FAKE_ROUTE_LOG)
       ? readFileSync(E.FAKE_ROUTE_LOG, "utf8").split("\n").filter((l) => l.startsWith("mcp-call\t")).length : 0);
-    const send = (obj) => process.stdout.write(JSON.stringify(obj) + "\n");
-
-    /** A tool call back to the argv of the same catalog action. */
-    const toArgv = (name, args) => {
-      const cmd = (catalog.commands ?? []).find((c) => c.mcpTool === name);
-      if (!cmd) return null;
-      const argv = ["--json", ...String(cmd.shortPath ?? cmd.path).split(" ")];
-      for (const [k, v] of Object.entries(args ?? {})) {
-        const f = (cmd.flags ?? []).find((x) => x.name === k);
-        if (!f) harnessFault(`tool ${name} was sent argument "${k}", which the catalog does not declare for it`, 96);
-        // The CLI's server validates each argument against the action's schema
-        // (options.js inputSchemaToZod): a string for an integer is refused
-        // there. Here a wrong type is a harness fault, so a transport that
-        // stops typing its arguments cannot pass.
-        const want = f.type === "integer" ? "number" : f.type === "boolean" ? "boolean" : "string";
-        if (typeof v !== want) harnessFault(`tool ${name} argument "${k}" arrived as ${typeof v}; the catalog types it ${f.type}`, 96);
-        // A default-true boolean spelled `--no-<name>` is on the command line
-        // when its argument is FALSE (the CLI's flag layer, oclif allowNo: read
-        // in oclif-flags.js at 1.0.14); every other boolean when it is true.
-        const negated = f.type === "boolean" && f.default === true && /^--no-/.test(String(f.flag));
-        if (f.type === "boolean") { if (negated ? v === false : v) argv.push(f.flag); } else argv.push(f.flag, String(v));
-      }
-      return argv;
-    };
-
+    const warnOn = listOf(E.FAKE_MCP_WARN_ON);
+    const delayMs = Number(E.FAKE_MCP_DELAY_MS ?? 0);
     let toolCallsHere = 0; // this server's own tool calls (the route log counts across restarts)
-    let buf = "";
-    process.stdin.setEncoding("utf8");
-    process.stdin.on("data", (chunk) => {
-      buf += chunk;
-      let nl;
-      while ((nl = buf.indexOf("\n")) >= 0) {
-        const line = buf.slice(0, nl); buf = buf.slice(nl + 1);
-        let m; try { m = JSON.parse(line); } catch { continue; }
-        if (m.method === "initialize") {
-          if (E.FAKE_MCP_START === "silent") continue;
-          if (E.FAKE_MCP_START === "refuse") { send({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: "fake: unsupported protocol version" } }); continue; }
-          send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params?.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "gs-admin", version: "1.0.0" } } });
-          continue;
-        }
-        if (m.method !== "tools/call") continue; // notifications/initialized and anything else: no answer owed
+    // The read loop and the tool-call-to-argv mapping are the shared stdio
+    // half (fake-stdio-server.mjs); what THIS fake does with a call is below.
+    serveStdio({
+      start: E.FAKE_MCP_START,
+      onEnd: () => routeLog("mcp-end"),
+      onToolCall(m, send) {
+        /** Answer tool call n: at once, or after FAKE_MCP_DELAY_MS (then `mcp-done` marks when, so a suite can count the calls in flight). */
+        const answerLater = (n, obj) => {
+          if (!(delayMs > 0)) { send(obj); return; }
+          setTimeout(() => { routeLog("mcp-done\t" + n); send(obj); }, delayMs);
+        };
         const n = callsSoFar() + 1;
         routeLog("mcp-call\t" + m.params?.name + "\t" + JSON.stringify(m.params?.arguments ?? {}));
-        if (exitOn.has(n)) { process.stderr.write("boom: simulated CLI crash\n", () => process.exit(3)); return; }
-        if (hangOn.has(n)) continue;
-        const argv = toArgv(m.params?.name, m.params?.arguments);
-        if (!argv) { send({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: `fake: tool ${m.params?.name} not found` } }); continue; }
+        if (exitOn.has(n)) { process.stderr.write("boom: simulated CLI crash\n", () => process.exit(3)); return "stop"; }
+        if (hangOn.has(n)) return;
+        if (warnOn.has(n)) process.stderr.write("Error: " + AUTH_LITERALS[0] + "\n");
+        const argv = toolCallToArgv(catalog, m.params?.name, m.params?.arguments, harnessFault);
+        if (!argv) { send({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: `fake: tool ${m.params?.name} not found` } }); return; }
         // The first-call comparison (header, FAKE_SPAWN_LOG): this server's
         // first tool call, carrying the flags of the call a spawn just logged.
         const last = ++toolCallsHere === 1 ? lastLoggedCall() : null;
@@ -335,19 +319,14 @@ if (!process.argv.includes("--mcp")) {
         const r = answer(argv, repeat);
         if (r.code !== 0) {
           const message = (r.said ?? r.err.trim()).replace(/^Error: /, "");
-          send({ jsonrpc: "2.0", id: m.id, result: { isError: true, content: [{ type: "text", text: JSON.stringify({ error: true, message }, null, 2) }] } });
-          continue;
+          answerLater(n, { jsonrpc: "2.0", id: m.id, result: { isError: true, content: [{ type: "text", text: JSON.stringify({ error: true, message }, null, 2) }] } });
+          return;
         }
         let data = JSON.parse(r.out);
         if (E.FAKE_MCP_DRIFT === "1" && data && typeof data === "object" && !Array.isArray(data)) data = { ...data, routeDrift: true };
         const text = E.FAKE_MCP_FORMAT === "compact" ? JSON.stringify(data) : JSON.stringify(data, null, 2);
-        send({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text }] } });
-      }
-    });
-    // The CLI's server exits when its stdin closes (StdioServerTransport).
-    process.stdin.on("end", () => {
-      routeLog("mcp-end");
-      process.exit(0);
+        answerLater(n, { jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text }] } });
+      },
     });
   }
 }

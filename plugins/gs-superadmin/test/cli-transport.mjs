@@ -37,6 +37,7 @@ import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import {
   makeCliTransport, makeCliCallPlanner, resolveCliRoute, CLI_ROUTE_ENV, CLI_ROUTES, CLI_STDIO_PROTOCOL,
+  resolveCliOverlap, CLI_OVERLAP_ENV, CLI_OVERLAP_MAX, CLI_OVERLAP_DEFAULT,
   makeCommandResolver, assertReadOnlyCommand, isDescribeRead, isAuthDeath, canonicalFingerprint,
 } from "../scripts/doc-lib.mjs";
 
@@ -73,6 +74,13 @@ const describeFlags = [
   { name: "noWrap", flag: "--no-wrap", char: null, type: "boolean", default: false },
   { name: "mode", flag: "--mode", char: null, type: "string", enum: ["full", "brief"] },
   { name: "areas", flag: "--areas", char: null, type: "array", csv: true },
+  // The shapes `report run` has in the pinned catalog: arrays that are not
+  // comma-split, and an object. `--shown-unsaid` is a catalog that does not say.
+  { name: "shown", flag: "--shown", char: null, type: "array", csv: false },
+  { name: "shownWords", flag: "--shown-words", char: null, type: "array", csv: false },
+  { name: "shownNone", flag: "--shown-none", char: null, type: "array", csv: false },
+  { name: "shownUnsaid", flag: "--shown-unsaid", char: null, type: "array" },
+  { name: "where", flag: "--where", char: null, type: "object" },
   { flag: "--unnamed", type: "string" },
 ];
 const CATALOG = {
@@ -161,8 +169,37 @@ gate(["--json", "re", "chains", "describe", "--id", "{id}"]);
   check("route: a flag the catalog does not list spawns", v === true, v);
   v = spawns([...DESCRIBE, "--id", "r-1", "--unnamed", "x"], /names no argument/);
   check("route: a flag with no argument name (a trimmed catalog) spawns", v === true, v);
-  v = spawns([...DESCRIBE, "--id", "r-1", "--areas", "a,b"], /array-typed/);
-  check("route: an array-typed flag spawns", v === true, v);
+  // Array- and object-typed flags (bus F-615's round, part 1): sent only as
+  // JSON the CLI's flag layer reads as that one value; every other spelling
+  // of a list is that layer's own and spawns.
+  const notJson = /is not JSON the CLI reads as one (array|object)/;
+  v = spawns([...DESCRIBE, "--id", "r-1", "--areas", "a,b"], notJson);
+  check("route: a comma-split array flag given a comma list spawns", v === true, v);
+  v = spawns([...DESCRIBE, "--id", "r-1", "--areas", '["a","b"]'], notJson);
+  check("route: a comma-split array flag spawns even when its value is JSON (the CLI splits on commas before any parse)", v === true, v);
+  v = spawns([...DESCRIBE, "--id", "r-1", "--shown", "a"], notJson);
+  check("route: an array flag given a bare word spawns", v === true, v);
+  v = spawns([...DESCRIBE, "--id", "r-1", "--shown", '{"name":"a"}'], notJson);
+  check("route: an array flag given JSON of another type spawns", v === true, v);
+  v = spawns([...DESCRIBE, "--id", "r-1", "--shown", '[{"name":"a"}'], notJson);
+  check("route: an array flag given JSON that does not parse spawns", v === true, v);
+  v = spawns([...DESCRIBE, "--id", "r-1", "--shown", '["{\\"name\\":\\"a\\"}"]'], notJson);
+  check("route: an array of strings that themselves look like JSON spawns (the CLI may parse the elements once more)", v === true, v);
+  v = spawns([...DESCRIBE, "--id", "r-1", "--shown-unsaid", '[{"name":"a"}]'], notJson);
+  check("route: an array flag the catalog does not say is comma-split or not spawns", v === true, v);
+  v = spawns([...DESCRIBE, "--id", "r-1", "--shown", '[{"name":"a"}]', "--shown", '[{"name":"b"}]'], /given twice/);
+  check("route: a repeated array flag spawns", v === true, v);
+  for (const bad of ['[{"conditions":[]}]', "null", '"x"', "3", "conditions"]) {
+    v = spawns([...DESCRIBE, "--id", "r-1", "--where", bad], notJson);
+    check(`route: an object flag given ${bad} spawns`, v === true, v);
+  }
+  p = plan([...DESCRIBE, "--id", "r-1", "--shown", ' [{"name":"a","n":1},{"name":"b,c"}] ', `--where={"conditions":[{"field":"x","op":"EQ","value":["y","{z}"]}]}`, "--shown-words", '["a","b"]', "--shown-none", "[]"]);
+  check(
+    "route: an array flag given one JSON array, and an object flag given one JSON object, are sent as those values",
+    p.kind === "process" &&
+      JSON.stringify(p.args) === '{"ruleId":"r-1","shown":[{"name":"a","n":1},{"name":"b,c"}],"where":{"conditions":[{"field":"x","op":"EQ","value":["y","{z}"]}]},"shownWords":["a","b"],"shownNone":[]}',
+    p
+  );
   v = spawns([...DESCRIBE, "--id", "r-1", "--id", "r-2"], /given twice/);
   check("route: a repeated flag spawns", v === true, v);
   v = spawns([...DESCRIBE, "--id", "-r-1"], /starts with a dash/);
@@ -278,6 +315,31 @@ const dataOf = (r) => { try { return JSON.parse(r.stdout).data; } catch { return
   check("differential: a format-only difference still passes the first-call comparison", viaProcess.t.report().route === "process" && viaProcess.count("mcp-call") === 3, viaProcess.t.report());
 }
 
+// An array and an object travel as JSON values and arrive as the same command
+// line a spawn carries (the fake refuses an argument of the wrong JSON type).
+{
+  const shown = '[{"name":"Gsid"},{"name":"a,b","aggregation":"COUNT"}]';
+  const where = '{"conditions":[{"field":"x","op":"IN","value":["y","z"]}]}';
+  const { t, lines, call } = make();
+  await call("r-1");
+  const viaProcess = await call("r-2", 20_000, ["--shown", shown, "--where", where]);
+  await t.close();
+  const viaSpawn = make({}, { route: "spawn" });
+  const spawned = await viaSpawn.call("r-2", 20_000, ["--shown", shown, "--where", where]);
+  await viaSpawn.t.close();
+  const sent = lines().filter((l) => l.startsWith("mcp-call\t")).map((l) => l.split("\t").slice(1))[1];
+  check(
+    "process: an array flag and an object flag are sent as JSON values, never as their text",
+    viaProcess.ok && viaProcess.route === "process" && sent?.[1] === `{"ruleId":"r-2","shown":${shown},"where":${where}}`,
+    { viaProcess, sent }
+  );
+  check(
+    "process: the command the server answers is the one a spawn of the same line answers",
+    spawned.ok && dataOf(viaProcess)?.argsSeen === dataOf(spawned)?.argsSeen && dataOf(spawned)?.argsSeen === `--json re r describe --id r-2 --shown ${shown} --where ${where}`,
+    { p: dataOf(viaProcess), s: dataOf(spawned) }
+  );
+}
+
 // The first call fails the comparison, or the process is not there: the whole
 // run spawns, and says why.
 for (const [label, fakeEnv, opts, whyRe] of /** @type {Array<[string, Record<string, string>, {startTimeoutMs?: number}, RegExp]>} */ ([
@@ -346,10 +408,165 @@ for (const [label, fakeEnv, opts, whyRe] of /** @type {Array<[string, Record<str
   await t.close();
   check(
     "process exit: the call in flight fails with the exit and the process's last words",
-    a.ok && b.ok === false && b.timedOut === false && b.route === "process" && /^the CLI process exited \(3\): boom: simulated CLI crash/.test(b.why ?? "") && /simulated CLI crash/.test(b.stderr),
+    a.ok && b.ok === false && b.timedOut === false && b.route === "process" && /^the CLI process exited \(3\): boom: simulated CLI crash/.test(b.why ?? "") && /simulated CLI crash/.test(b.processStderr ?? ""),
     b
   );
+  check("process exit: a lone call in flight is never sent again", rep.resent === 0 && count("mcp-call") === 3, { rep, calls: count("mcp-call") });
   check("process exit: the next call restarts the process and succeeds", c.ok && c.route === "process" && count("mcp-start") === 2 && count("spawn") === 1 && rep.route === "process" && rep.processStarts === 2, { c, rep });
+}
+
+// Which error text belongs to which call (bus F-615): a server that wrote the
+// re-login sentence beside an ANSWERED call and exits on a later one. The
+// later call died of a crash, not of a dead token.
+{
+  const { t, call } = make({ FAKE_MCP_WARN_ON: "2", FAKE_MCP_EXIT_ON: "3" });
+  await call("r-1");
+  const warned = await call("r-2");
+  const crashed = await call("r-3");
+  const after = await call("r-4");
+  await t.close();
+  check("F-615: the call answered beside the sentence is an ordinary answer", warned.ok && warned.route === "process" && warned.stderr === "", warned);
+  check(
+    "F-615: the later crash is not an auth death — its stderr holds nothing the process wrote about another call",
+    crashed.ok === false && crashed.route === "process" && /^the CLI process exited \(3\)/.test(crashed.why ?? "") && crashed.stderr === "" && !isAuthDeath(crashed),
+    crashed
+  );
+  check(
+    "F-615: what the dead process wrote is kept for a person, apart from the classified field",
+    /Run `gs-admin login` to authenticate/.test(crashed.processStderr ?? "") && /simulated CLI crash/.test(crashed.processStderr ?? "") && after.ok && after.processStderr === undefined,
+    { crashed, after: after.ok }
+  );
+}
+// The other half: a process that never finishes STARTING wrote about its
+// start, and that text is the call's (the fallback's reason reads it).
+{
+  const { t, call } = make({ FAKE_MCP_START: "exit" });
+  await call("r-1");
+  const why = t.report().fallbackWhy ?? "";
+  await t.close();
+  check("F-615: a process that dies before its handshake keeps its words on the call that started it", /did not start.*GS_BASE_URL is required for MCP mode/.test(why), why);
+}
+
+// ── Several calls in flight on the one process ──────────────────────────────
+/** The most tool calls in flight at once, from the fake's own log (a call is in flight from its `mcp-call` line to its `mcp-done`). */
+const mostInFlight = (lines) => {
+  let now = 0;
+  let most = 0;
+  for (const l of lines) {
+    if (l.startsWith("mcp-call\t")) most = Math.max(most, ++now);
+    else if (l.startsWith("mcp-done\t") || l.startsWith("mcp-start\t")) now = l.startsWith("mcp-start\t") ? 0 : now - 1;
+  }
+  return most;
+};
+{
+  // Asked for nothing: one at a time, however many are asked for at once.
+  const one = make({ FAKE_MCP_DELAY_MS: "60" });
+  await one.call("r-0");
+  const got1 = await Promise.all(["r-1", "r-2", "r-3", "r-4"].map((id) => one.call(id)));
+  await one.t.close();
+  check(
+    "overlap: a transport asked for none runs one call at a time (describe-batch's behaviour)",
+    got1.every((r) => r.ok && r.route === "process") && mostInFlight(one.lines()) === 1 && one.t.concurrency === 1 && one.t.report().overlap === 1,
+    { most: mostInFlight(one.lines()), rep: one.t.report() }
+  );
+  // Asked for three: three in flight, never four, every answer its own.
+  const three = make({ FAKE_MCP_DELAY_MS: "150" }, { concurrency: 3 });
+  await three.call("r-0");
+  const ids = ["r-1", "r-2", "r-3", "r-4", "r-5", "r-6", "r-7"];
+  const got3 = await Promise.all(ids.map((id) => three.call(id)));
+  const rep3 = three.t.report();
+  await three.t.close();
+  check(
+    "overlap: asked for three, three calls are in flight on the ONE process and never a fourth",
+    mostInFlight(three.lines()) === 3 && three.count("mcp-start") === 1 && three.count("spawn") === 1 && rep3.overlap === 3 && rep3.processStarts === 1 && rep3.resent === 0,
+    { most: mostInFlight(three.lines()), rep3 }
+  );
+  check("overlap: every caller gets the answer to its own call", got3.every((r, k) => r.ok && r.route === "process" && dataOf(r)?.ruleId === ids[k]), got3.map((r) => dataOf(r)?.ruleId));
+  const capped = make({}, { concurrency: 64 });
+  check("overlap: more than the cap is the cap", capped.t.concurrency === 4, capped.t.concurrency);
+  await capped.t.close();
+
+  // The run's first call decides alone: asked for together, the first is
+  // spawned and compared before any other is sent.
+  const first = make({ FAKE_MCP_DELAY_MS: "100" }, { concurrency: 3 });
+  const gotF = await Promise.all(["r-1", "r-2", "r-3"].map((id) => first.call(id)));
+  const linesF = first.lines();
+  await first.t.close();
+  const firstDone = linesF.findIndex((l) => l.startsWith("mcp-done\t"));
+  check(
+    "overlap: the run's first call is decided alone — its spawn and its comparison finish before the next call is sent",
+    gotF.every((r) => r.ok) && gotF[0].route === "spawn" && gotF[1].route === "process" && linesF[0].startsWith("spawn\t") && linesF.filter((l) => l.startsWith("spawn\t")).length === 1 &&
+      linesF.slice(0, firstDone).filter((l) => l.startsWith("mcp-call\t")).length === 1,
+    linesF
+  );
+
+  // A spawn made while the run is on the process (a command with no tool)
+  // waits for the calls in flight and runs alone.
+  const mixed = make({ FAKE_MCP_DELAY_MS: "150" }, { concurrency: 3 });
+  await mixed.call("r-0");
+  const before = mixed.lines().length;
+  const gotM = await Promise.all([
+    mixed.call("r-1"), mixed.call("r-2"),
+    mixed.t.run({ argv: ["--json", "re", "chains", "describe", "--id", "c-1"], timeoutMs: 20_000 }),
+    mixed.call("r-3"), mixed.call("r-4"),
+  ]);
+  const linesM = mixed.lines().slice(before);
+  await mixed.t.close();
+  const spawnAt = linesM.findIndex((l) => l.startsWith("spawn\t"));
+  const kindsBefore = linesM.slice(0, spawnAt).map((l) => l.split("\t")[0]);
+  const kindsAfter = linesM.slice(spawnAt + 1).map((l) => l.split("\t")[0]);
+  check(
+    "overlap: a spawn waits for every call in flight and runs alone, in the order it was asked for",
+    gotM.every((r) => r.ok) && gotM[2].route === "spawn" && spawnAt === 4 &&
+      kindsBefore.filter((k) => k === "mcp-call").length === 2 && kindsBefore.filter((k) => k === "mcp-done").length === 2 &&
+      kindsAfter.filter((k) => k === "mcp-call").length === 2,
+    linesM
+  );
+}
+
+// One call's timeout ends the process under the others: the timed-out call
+// fails as a timeout; the others are sent again on the fresh process and
+// their callers never see the restart.
+{
+  const { t, count, lines } = make({ FAKE_MCP_DELAY_MS: "700", FAKE_MCP_HANG: "3" }, { concurrency: 3 });
+  const run = (id, timeoutMs) => t.run({ argv: [...DESCRIBE, "--id", id], timeoutMs });
+  await run("r-0", 20_000);
+  const [a, hung, b] = await Promise.all([run("r-1", 20_000), run("r-2", 300), run("r-3", 20_000)]);
+  const rep = t.report();
+  const c = await run("r-4", 20_000);
+  await t.close();
+  check("overlap timeout: the call that timed out fails as a timeout", hung.ok === false && hung.timedOut === true && hung.why === "timed out after 300ms" && hung.route === "process", hung);
+  check(
+    "overlap timeout: the calls the process was ended under are sent again on a fresh process and answer",
+    a.ok && b.ok && dataOf(a)?.ruleId === "r-1" && dataOf(b)?.ruleId === "r-3" && rep.resent === 2 && rep.processStarts === 2 && count("mcp-start") === 2 && c.ok,
+    { a: a.why, b: b.why, rep, lines: lines() }
+  );
+  check("overlap timeout: nothing is spawned for it, and the run stays on the process", count("spawn") === 1 && rep.route === "process" && rep.fellBack === false, rep);
+}
+// A process that exits with several calls in flight cannot say which it died
+// of: each is sent again once. One in flight at a second death fails.
+{
+  const once = make({ FAKE_MCP_DELAY_MS: "300", FAKE_MCP_EXIT_ON: "3" }, { concurrency: 3 });
+  await once.call("r-0");
+  const got = await Promise.all(["r-1", "r-2", "r-3"].map((id) => once.call(id)));
+  const rep = once.t.report();
+  await once.t.close();
+  check(
+    "overlap exit: every call in flight when the process died is sent again once, and answers",
+    got.every((r, k) => r.ok && dataOf(r)?.ruleId === ["r-1", "r-2", "r-3"][k]) && rep.resent === 3 && rep.processStarts === 2,
+    { got: got.map((r) => r.why), rep }
+  );
+  const twice = make({ FAKE_MCP_DELAY_MS: "300", FAKE_MCP_EXIT_ON: "3,6" }, { concurrency: 3 });
+  await twice.call("r-0");
+  const got2 = await Promise.all(["r-1", "r-2", "r-3"].map((id) => twice.call(id)));
+  const rep2 = twice.t.report();
+  const next = await twice.call("r-4");
+  await twice.t.close();
+  check(
+    "overlap exit: a call in flight when the process dies a SECOND time fails with that exit, and is not sent a third time",
+    got2.every((r) => r.ok === false && r.route === "process" && /^the CLI process exited \(3\)/.test(r.why ?? "") && r.stderr === "" && !r.timedOut) && rep2.resent === 3 && twice.count("mcp-call") <= 1 + 3 + 3 + 1 && next.ok,
+    { got2, rep2 }
+  );
 }
 
 // A tool error carries the CLI's own sentence; one classifier reads both routes.
@@ -478,6 +695,16 @@ for (const route of CLI_ROUTES) {
   try { r("mcp"); } catch (e) { msg = e instanceof Refused ? e.message : null; }
   check("switch: any other value is refused by name, never read as a default", msg !== null && /GS_SUPERADMIN_CLI_ROUTE must be "process" or "spawn"/.test(msg), msg);
   check("handshake: the protocol version sent is the one read to work at the pinned CLI (a change here is deliberate)", CLI_STDIO_PROTOCOL === "2025-06-18");
+  // The overlap setting, beside the switch.
+  const o = (value) => resolveCliOverlap({ env: value === undefined ? {} : { [CLI_OVERLAP_ENV]: value }, fail: failThrow });
+  check("overlap setting: the variable is GS_SUPERADMIN_CLI_OVERLAP and the most is 4", CLI_OVERLAP_ENV === "GS_SUPERADMIN_CLI_OVERLAP" && CLI_OVERLAP_MAX === 4);
+  check("overlap setting: unset or empty is the default, which is within the range", o(undefined) === CLI_OVERLAP_DEFAULT && o(" ") === CLI_OVERLAP_DEFAULT && CLI_OVERLAP_DEFAULT >= 1 && CLI_OVERLAP_DEFAULT <= CLI_OVERLAP_MAX);
+  check("overlap setting: 1 to 4 are read as given", o("1") === 1 && o(" 3 ") === 3 && o("4") === 4);
+  for (const bad of ["0", "5", "8", "-1", "2.5", "two", "1e0"]) {
+    let said = null;
+    try { o(bad); } catch (e) { said = e instanceof Refused ? e.message : null; }
+    check(`overlap setting: ${bad} is refused by name, never read as a default or clamped`, said !== null && /GS_SUPERADMIN_CLI_OVERLAP must be a whole number from 1 to 4/.test(said), said);
+  }
 }
 
 rmSync(ROOT, { recursive: true, force: true });
