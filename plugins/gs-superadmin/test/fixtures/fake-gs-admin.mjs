@@ -220,8 +220,11 @@ function answer(a, repeat = false) {
   // is how many times the rule has run: only its two run dates move with it.
   // FAKE_RULE_RESULT sets lastRunResult; FAKE_RULE_ACTIVE=0 is a real edit.
   if (E.FAKE_RULE_RUNS !== undefined) {
+    // A typo here would read as "the rule did not run" (or as NaN dates), so
+    // it is a harness fault, as the other switches' misuse is.
+    if (!/^\d+$/.test(E.FAKE_RULE_RUNS)) harnessFault("FAKE_RULE_RUNS must be a whole number of runs — refusing", 97);
     return ok(JSON.stringify({
-      ...ruleDescribe(0, { ran: Number(E.FAKE_RULE_RUNS), lastRunResult: E.FAKE_RULE_RESULT ?? "SUCCESS", active: E.FAKE_RULE_ACTIVE !== "0" }),
+      ...ruleDescribe(0, { id, ran: Number(E.FAKE_RULE_RUNS), lastRunResult: E.FAKE_RULE_RESULT ?? "SUCCESS", active: E.FAKE_RULE_ACTIVE !== "0" }),
       requestId: randomUUID(),
     }));
   }

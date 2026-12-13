@@ -178,8 +178,9 @@ writeFileSync(
 // The stand-in CLI is a fixture file: one payload function answers a
 // spawned command and `--mcp` tool calls alike, so this suite's checks can run
 // on either route. Its run controls (FAKE_SPAWN_LOG, FAKE_FAIL_PATTERN,
-// FAKE_AUTH_AFTER, FAKE_WARN_AUTH, FAKE_DD*, FAKE_RULE_VERSION, FAKE_KEY_ORDER)
-// are documented in its header.
+// FAKE_AUTH_AFTER, FAKE_WARN_AUTH, FAKE_DD*, FAKE_RULE_VERSION, FAKE_KEY_ORDER,
+// FAKE_RULE_RUNS with FAKE_RULE_RESULT and FAKE_RULE_ACTIVE) are documented in
+// its header.
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "fake-gs-admin.mjs");
 
 const M = join(ROOT, "acme-sbx", "_manifest.json");
@@ -578,35 +579,46 @@ check("if-changed: deleted doc regenerates despite an unchanged fingerprint", r.
 {
   const one = (/** @type {Record<string, string>} */ env) => JSON.parse(spawnSync(process.execPath, [FAKE, "--json", "re", "r", "describe", "--id", "run-1"], { encoding: "utf8", env: { ...process.env, ...env } }).stdout);
   const [d0, d3] = [one({ FAKE_RULE_RUNS: "0" }), one({ FAKE_RULE_RUNS: "3" })];
-  const moved = Object.keys(d0.data.ruleDetails).filter((k) => !isDeepStrictEqual(d0.data.ruleDetails[k], d3.data.ruleDetails[k]));
+  // Every key of either describe is compared (a key present after the runs only would count as moved).
+  const moved = [...new Set([...Object.keys(d0.data.ruleDetails), ...Object.keys(d3.data.ruleDetails)])].filter((k) => !isDeepStrictEqual(d0.data.ruleDetails[k], d3.data.ruleDetails[k]));
   check(
     "F-614 rig: a rule that ran differs from its earlier describe in its two run dates and nothing else in the rule",
-    isDeepStrictEqual(moved.sort(), ["lastRunDate", "nextScheduledRun"]) && isDeepStrictEqual({ ...d0.data, ruleDetails: null }, { ...d3.data, ruleDetails: null }),
+    isDeepStrictEqual(moved.sort(), ["lastRunDate", "nextScheduledRun"]) && isDeepStrictEqual({ ...d0.data, ruleDetails: null }, { ...d3.data, ruleDetails: null }) && d0.data.ruleDetails.ruleId === "run-1",
     { moved }
   );
+  const bad = spawnSync(process.execPath, [FAKE, "--json", "re", "r", "describe", "--id", "run-1"], { encoding: "utf8", env: { ...process.env, FAKE_RULE_RUNS: "three" } });
+  check("F-614 rig: a FAKE_RULE_RUNS that is not a whole number is a harness fault, never a rule that did not run", bad.status === 97, { status: bad.status });
+  // TWO rules: on the process route a run's first describe is a spawn, so the
+  // second is the one whose rule-shaped payload travels the long-lived process.
+  const RUN_KEYS = ["run-rules/run-1", "run-rules/run-2"];
   const runList = join(ROOT, "run-rules.json");
-  writeFileSync(runList, JSON.stringify({ data: [{ ruleId: "run-1", name: "Scheduled Rule" }] }));
+  writeFileSync(runList, JSON.stringify({ data: [{ ruleId: "run-1", name: "Scheduled Rule" }, { ruleId: "run-2", name: "Second Scheduled Rule" }] }));
   manifest("upsert-batch", ["--file", runList, "--domain", "run-rules", "--id-field", "ruleId", "--name-field", "name"]);
   const RUN_OUT = join(ROOT, "acme-sbx", "run-rules");
   const runBatch = (/** @type {Record<string, string>} */ env) => batch(["--domain", "run-rules", "--out-dir", RUN_OUT, "--bin", FAKE, "--command", DESCRIBE, "--if-changed"], env);
+  const runInv = () => JSON.parse(readFileSync(M, "utf8")).inventory;
+  const restale = () => { for (const k of RUN_KEYS) manifest("mark", ["--key", k, "--status", "stale"]); };
+  const docOf = (/** @type {string} */ id) => readFileSync(join(RUN_OUT, `${id}.md`), "utf8");
   r = runBatch({ FAKE_RULE_RUNS: "0" });
-  const runFp = JSON.parse(readFileSync(M, "utf8")).inventory["run-rules/run-1"].fingerprint;
-  check("F-614 setup: the rule is documented with a fingerprint and its doc shows the run dates", r.code === 0 && r.json?.documented === 1 && /^[0-9a-f]{40}$/.test(runFp ?? "") && /"lastRunDate": "1700003600000"/.test(readFileSync(join(RUN_OUT, "run-1.md"), "utf8")), r.json);
-  manifest("mark", ["--key", "run-rules/run-1", "--status", "stale"]);
-  writeFileSync(join(RUN_OUT, "run-1.md"), "# run sentinel — must survive a pass over a rule that only ran\n");
+  const runFps = RUN_KEYS.map((k) => runInv()[k].fingerprint);
+  check("F-614 setup: both rules are documented with a fingerprint and each doc shows its run dates",
+    r.code === 0 && r.json?.documented === 2 && runFps.every((f) => /^[0-9a-f]{40}$/.test(f ?? "")) && runFps[0] !== runFps[1] &&
+      ["run-1", "run-2"].every((id) => /"lastRunDate": "1700003600000"/.test(docOf(id))), r.json);
+  restale();
+  for (const id of ["run-1", "run-2"]) writeFileSync(join(RUN_OUT, `${id}.md`), "# run sentinel — must survive a pass over a rule that only ran\n");
   r = runBatch({ FAKE_RULE_RUNS: "3" });
   check(
-    "F-614: a rule whose only difference is its run dates is not re-documented and is listed as unchanged",
-    r.code === 0 && r.json?.documented === 0 && r.json?.skippedUnchanged === 1 && isDeepStrictEqual(r.json?.unchangedKeys, ["run-rules/run-1"]) &&
-      readFileSync(join(RUN_OUT, "run-1.md"), "utf8").includes("run sentinel") && JSON.parse(readFileSync(M, "utf8")).inventory["run-rules/run-1"].fingerprint === runFp,
+    "F-614: a rule whose only difference is its run dates is not re-documented and is listed as unchanged (both rules: one answered by a spawn, one through the run's route)",
+    r.code === 0 && r.json?.documented === 0 && r.json?.skippedUnchanged === 2 && isDeepStrictEqual([...(r.json?.unchangedKeys ?? [])].sort(), RUN_KEYS) &&
+      ["run-1", "run-2"].every((id) => docOf(id).includes("run sentinel")) && isDeepStrictEqual(RUN_KEYS.map((k) => runInv()[k].fingerprint), runFps),
     r.json
   );
-  manifest("mark", ["--key", "run-rules/run-1", "--status", "stale"]);
+  restale();
   r = runBatch({ FAKE_RULE_RUNS: "4", FAKE_RULE_RESULT: "FAILURE" });
-  check("F-614: a last run that ended differently still re-documents the rule (a result is not a date)", r.code === 0 && r.json?.documented === 1 && r.json?.skippedUnchanged === 0 && /"lastRunResult": "FAILURE"/.test(readFileSync(join(RUN_OUT, "run-1.md"), "utf8")), r.json);
-  manifest("mark", ["--key", "run-rules/run-1", "--status", "stale"]);
+  check("F-614: a last run that ended differently still re-documents the rule (a result is not a date)", r.code === 0 && r.json?.documented === 2 && r.json?.skippedUnchanged === 0 && ["run-1", "run-2"].every((id) => /"lastRunResult": "FAILURE"/.test(docOf(id))), r.json);
+  restale();
   r = runBatch({ FAKE_RULE_RUNS: "4", FAKE_RULE_RESULT: "FAILURE", FAKE_RULE_ACTIVE: "0" });
-  check("F-614: an edit to the rule still re-documents it", r.code === 0 && r.json?.documented === 1 && r.json?.skippedUnchanged === 0, r.json);
+  check("F-614: an edit to the rule still re-documents it", r.code === 0 && r.json?.documented === 2 && r.json?.skippedUnchanged === 0, r.json);
 }
 
 // F-143 (mechanism as rewritten by F-156, comment corrected by F-209): a

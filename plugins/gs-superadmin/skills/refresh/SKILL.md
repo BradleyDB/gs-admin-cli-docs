@@ -421,9 +421,11 @@ the summary); the fields the CLI changes on every call (a request id, a report's
 duration) are ignored the same way, and so are a rule's last-run and next-scheduled-run
 dates: a rule that only ran is not a changed rule, so it is listed as unchanged and its
 doc is not rewritten. The run dates in a rule doc are therefore as old as the doc, never
-current: asked when a rule last ran or runs next, say the date on file with the day the
-doc was captured, and offer to read the rule live (`gs-admin --json re r describe --id
-<id>`). Entries documented before fingerprints existed have
+current, and the manifest's `last_verified` does not date them: a skipped rule is
+re-marked, so `last_verified` moves to today while the doc keeps the dates it was written
+with. Asked when a rule last ran or runs next, say the date on file with the day on the
+doc's own "captured" line (never `last_verified`), and offer to read the rule live
+(`gs-admin --json re r describe --id <id>`). Entries documented before fingerprints existed have
 none recorded, so they document normally once and get one. The same happens once after
 updating to plugin 0.62.1, which made the fingerprint ignore those per-call fields: an
 asset whose fingerprint was recorded by an earlier version is re-documented on its first
@@ -432,7 +434,8 @@ every domain except the Data Designer ones (`dd t describe`, `dd d describe`), r
 connector chains (`re chains describe`, `cn chain`) and rule external actions
 (`re r describe-external-action`), whose describes carry none of those fields. Plugin
 0.63.2 then left the run dates out, which re-documents every rule once more (rules
-only) for a workspace that ran `--if-changed` on a version in between. So when a
+only) for a workspace whose rules were documented on a version in between (0.62.1 to
+0.63.1), with or without `--if-changed`: a fingerprint is recorded on every describe. So when a
 batch summary shows `skippedUnchanged` 0 with nearly every selected asset documented, tell
 the user that this is most likely that one-time re-document after the update, not a change
 on the tenant, and that the next refresh will skip the unchanged ones. One domain-specific exception: a `data-designer`

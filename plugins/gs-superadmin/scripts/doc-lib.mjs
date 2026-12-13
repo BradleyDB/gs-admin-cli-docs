@@ -2562,7 +2562,10 @@ export function resolveCliArgv({ binOpt, fail }) {
 // outdated-version block in force — in --mcp mode that check only warns),
 // then made again through the process, and the two answers are compared after
 // dropping per-call fields (canonicalFingerprint, the same definition
-// --if-changed uses). Equal: the process serves the rest of the run. Unequal,
+// --if-changed uses — so a rule's two run dates are left out here too, F-614:
+// a rule that ran between the two calls does not cost the run its route, and
+// a process answering with other run dates than a spawn would not be seen by
+// this comparison). Equal: the process serves the rest of the run. Unequal,
 // or the process will not start or fails that call: the whole run spawns and
 // report() says why. The caller always receives the SPAWN's answer for that
 // call. A first call whose spawn fails decides nothing; the next call tries

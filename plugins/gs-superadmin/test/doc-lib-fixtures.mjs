@@ -430,7 +430,9 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
   // F-614: a rule that only RAN is not a changed rule. Its two run dates are
   // left out at their exact measured path (data.ruleDetails), and nowhere else.
   check("fingerprint F-614: a rule's run dates are ignored — a rule that ran fingerprints as before it ran",
-    fp(ruleDescribe(1)) === fp(ruleDescribe(2, { ran: 1 })) && fp(ruleDescribe(1)) === fp(ruleDescribe(3, { ran: 40 })));
+    fp(ruleDescribe(1)) === fp(ruleDescribe(2, { ran: 1 })) && fp(ruleDescribe(1)) === fp(ruleDescribe(3, { ran: 40 })) &&
+    // the CLI returns lastRunDate as a digit string or as a number: left out by its path, whatever its type
+    fp(ruleDescribe(1)) === fp(ruleDescribe(2, { ran: 2, numericLastRun: true })));
   check("fingerprint F-614: a rule that never ran and the same rule after its first run fingerprint differently only through lastRunResult",
     fp(ruleDescribe(1, { neverRan: true })) !== fp(ruleDescribe(2)) && fp(ruleDescribe(1, { neverRan: true })) === fp(ruleDescribe(2, { lastRunResult: null })));
   check("fingerprint F-614: the last run's result still counts (a result is not a date)", fp(ruleDescribe(1)) !== fp(ruleDescribe(2, { ran: 1, lastRunResult: "FAILURE" })));
@@ -478,8 +480,11 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
   ];
   check("fingerprint F-611: payloads with no per-call field fingerprint exactly as before the fix", stablePayloads.every((p) => fp(p) === legacy(p)));
   // The definition is frozen contract C-4: any edit to it re-documents every
-  // asset of every workspace once, so it is pinned byte for byte. These digests
-  // were recorded from the F-611 definition; a change here is a contract change
+  // asset of every workspace once, so it is pinned byte for byte. The first five
+  // digests were recorded from the F-611 definition and the two rule digests from
+  // F-614's (C-4 as amended: the five carry no data.ruleDetails, so they could
+  // not see that change — the rule pair is what pins it). All seven are the
+  // contract; a change to any of them is a contract change
   // (bump C-4, a CHANGELOG line saying the next --if-changed run re-documents
   // everything), never a fixture refresh.
   const golden = {
