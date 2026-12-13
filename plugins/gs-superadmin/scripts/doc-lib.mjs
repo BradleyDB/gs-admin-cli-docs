@@ -252,8 +252,9 @@ export const STUB_MARKER_RE = new RegExp("^" + escapeRe(STUB_MARKER), "m");
 // the rendered doc: doc-modes and renderers change across plugin versions, and a
 // renderer tweak must not read as a tenant-side content change. Canonicalization:
 // object keys sorted, keys matching the volatile regex below dropped at any
-// depth, arrays kept in order (except the unordered lists below); sha1 hex of
-// the canonical JSON. The volatile blocklist stays deliberately tight
+// depth, the per-call fields and a rule's run dates dropped at their exact
+// paths (the tables below), arrays kept in order (except the unordered lists
+// below); sha1 hex of the canonical JSON. The volatile blocklist stays deliberately tight
 // (/modified|updated/i — the timestamp/actor fields platform events bump en
 // masse): a false KEEP costs one unnecessary re-document (the safe direction);
 // a false DROP silently misses real changes.
@@ -289,7 +290,25 @@ const PER_CALL_UNORDERED = [
   ["data", "objectStatsDto", "activeStats"],
   ["data", "objectStatsDto", "disabledStats"],
 ];
-const IGNORED_AT = new Set(PER_CALL_IGNORED.map((p) => JSON.stringify(p)));
+// RUN DATES (bus F-614; part of the same frozen contract C-4, so adding a
+// path here re-documents every asset that carries it once). A rule that ran
+// is not a rule that changed (owner's ruling): the two dates a rule describe
+// carries about its own runs move every time it runs, so a refresh would
+// re-document a rule nobody edited. Measured on CLI 1.0.14: of the rules a
+// sandbox had documented two days earlier, the one whose content differed
+// differed in exactly these two values. Same scope rule as the per-call
+// fields: the full measured path and nowhere else. NOT here, on purpose:
+// lastRunResult beside them (a run that starts failing still re-documents the
+// rule — a result is not a date), and the same-named fields of a rule chain
+// (never measured differing; no chain ran between the two reads). The values
+// stay in the payload and in the doc — only the comparison leaves them out,
+// so a doc's run dates are as old as the doc (bus F-623 holds the label).
+/** @type {ReadonlyArray<ReadonlyArray<string | null>>} */
+const RUN_DATE_IGNORED = [
+  ["data", "ruleDetails", "lastRunDate"],
+  ["data", "ruleDetails", "nextScheduledRun"],
+];
+const IGNORED_AT = new Set([...PER_CALL_IGNORED, ...RUN_DATE_IGNORED].map((p) => JSON.stringify(p)));
 const UNORDERED_AT = new Set(PER_CALL_UNORDERED.map((p) => JSON.stringify(p)));
 /**
  * @param {unknown} payload a parsed describe payload (any JSON value)
@@ -2543,7 +2562,10 @@ export function resolveCliArgv({ binOpt, fail }) {
 // outdated-version block in force — in --mcp mode that check only warns),
 // then made again through the process, and the two answers are compared after
 // dropping per-call fields (canonicalFingerprint, the same definition
-// --if-changed uses). Equal: the process serves the rest of the run. Unequal,
+// --if-changed uses — so a rule's two run dates are left out here too, F-614:
+// a rule that ran between the two calls does not cost the run its route, and
+// a process answering with other run dates than a spawn would not be seen by
+// this comparison). Equal: the process serves the rest of the run. Unequal,
 // or the process will not start or fails that call: the whole run spawns and
 // report() says why. The caller always receives the SPAWN's answer for that
 // call. A first call whose spawn fails decides nothing; the next call tries

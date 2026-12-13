@@ -418,14 +418,24 @@ safe: one describe per stale asset, and the doc is rewritten (fingerprint re-rec
 only when the payload's content actually changed — a timestamp-only bump re-marks the
 entry documented without touching the doc file (`skippedUnchanged` / `unchangedKeys` in
 the summary); the fields the CLI changes on every call (a request id, a report's
-duration) are ignored the same way. Entries documented before fingerprints existed have
+duration) are ignored the same way, and so are a rule's last-run and next-scheduled-run
+dates: a rule that only ran is not a changed rule, so it is listed as unchanged and its
+doc is not rewritten. The run dates in a rule doc are therefore as old as the doc, never
+current, and the manifest's `last_verified` does not date them: a skipped rule is
+re-marked, so `last_verified` moves to today while the doc keeps the dates it was written
+with. Asked when a rule last ran or runs next, say the date on file with the day on the
+doc's own "captured" line (never `last_verified`), and offer to read the rule live
+(`gs-admin --json re r describe --id <id>`). Entries documented before fingerprints existed have
 none recorded, so they document normally once and get one. The same happens once after
 updating to plugin 0.62.1, which made the fingerprint ignore those per-call fields: an
 asset whose fingerprint was recorded by an earlier version is re-documented on its first
 `--if-changed` run, and from the next run on it is skipped while unchanged. This touches
 every domain except the Data Designer ones (`dd t describe`, `dd d describe`), rule and
 connector chains (`re chains describe`, `cn chain`) and rule external actions
-(`re r describe-external-action`), whose describes carry none of those fields. So when a
+(`re r describe-external-action`), whose describes carry none of those fields. Plugin
+0.63.2 then left the run dates out, which re-documents every rule once more (rules
+only) for a workspace whose rules were documented on a version in between (0.62.1 to
+0.63.1), with or without `--if-changed`: a fingerprint is recorded on every describe. So when a
 batch summary shows `skippedUnchanged` 0 with nearly every selected asset documented, tell
 the user that this is most likely that one-time re-document after the update, not a change
 on the tenant, and that the next refresh will skip the unchanged ones. One domain-specific exception: a `data-designer`

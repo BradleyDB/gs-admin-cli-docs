@@ -81,7 +81,8 @@
 // Content fingerprints: every successful describe with parseable JSON records
 // a canonicalFingerprint of the payload (doc-lib.mjs — volatile modified/
 // updated keys and the per-call fields build/fingerprint-judge.mjs measured
-// dropped, F-611) on the documented mark, via manifest.mjs mark
+// dropped, F-611; a rule's two run dates dropped too, F-614: a rule that only
+// ran is skipped as unchanged) on the documented mark, via manifest.mjs mark
 // --fingerprint. --if-changed uses it as a re-document gate: when an entry
 // has a recorded fingerprint, its recorded doc file still exists on disk,
 // and the fresh payload fingerprints equal, the doc write is SKIPPED and the

@@ -95,6 +95,17 @@ as its full path from the payload root, as the judge printed it. That table is a
 workspace once — so it ships with a CHANGELOG line saying so, and the golden digests in
 `test/doc-lib-fixtures.mjs` move with it.
 
+The judge cannot see one kind of field: a value that moves when the asset RUNS, not on
+every call (F-614). Two describes back to back agree on it, so the judge passes while a
+refresh days later re-documents every asset that ran. Those live in a third table beside
+the other two, `RUN_DATE_IGNORED` (a rule's `lastRunDate` and `nextScheduledRun`, at
+their full path under `data.ruleDetails`), and they are found by a different measurement:
+describe a sample of a domain twice, far enough apart for some of its assets to have run,
+and list the paths that differ for an asset nobody edited. A path joins that table only
+when it was measured that way, under the same contract as the rest. Not measured, and so
+not in it: the same-named fields of a rule chain (`re chains describe`), and whatever a
+connector job or a journey program carries about its own runs.
+
 Then the describe routes' judge, against the same sandbox workspace (tenet 8; read-only,
 every call is `describe-batch.mjs`'s own, behind its gate):
 

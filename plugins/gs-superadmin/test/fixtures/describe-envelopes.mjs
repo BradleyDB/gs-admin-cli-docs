@@ -33,6 +33,32 @@ export const rulesEnvelope = (data, call) => ({
 });
 
 /**
+ * A rule describe as `re r describe` returns it: the rules envelope around
+ * `data.ruleDetails`, which carries the rule's own run state (bus F-614). The
+ * keys of `data` and the run-state keys with their value types are CAPTURED
+ * from CLI 1.0.14 describes (sandbox, 2026-12-12, every rule of the tenant:
+ * nextScheduledRun is null or a number, lastRunDate null, a number or a
+ * digit string, lastRunResult null or a string); the rest of ruleDetails is
+ * abbreviated and every value is fictional. `ran` is how many times the rule
+ * has run since the first describe: only its two run dates move with it.
+ * @param {number} call
+ * @param {{ ran?: number, lastRunResult?: ?string, active?: boolean, neverRan?: boolean, id?: string, numericLastRun?: boolean }} [opts]
+ *   numericLastRun: lastRunDate as a number where it is a digit string by
+ *   default (the CLI returns either)
+ */
+export const ruleDescribe = (call, opts = {}) => rulesEnvelope({
+  ruleDetails: {
+    ruleId: opts.id ?? "r-1", ruleName: "Acme rule", ruleType: "BIONIC", active: opts.active ?? true, status: true,
+    modifiedDate: 1700000000000, modifiedDateStr: "2023-11-14 22:13:20 UTC",
+    nextScheduledRun: opts.neverRan ? null : 1700090000000 + (opts.ran ?? 0) * 86400000,
+    lastRunDate: opts.neverRan ? null : opts.numericLastRun ? 1700003600000 + (opts.ran ?? 0) * 86400000 : String(1700003600000 + (opts.ran ?? 0) * 86400000),
+    lastRunResult: opts.neverRan ? null : Object.hasOwn(opts, "lastRunResult") ? opts.lastRunResult ?? null : "SUCCESS",
+    _configTasks: [], _configActions: [],
+  },
+  actionDetails: [{ actionType: "LOAD_TO_MDA" }], taskDetails: null, criteriaDetails: [], gsRuleMetaActionDetails: null,
+}, call);
+
+/**
  * The report envelope: a per-call duration (ms) and an alerts list beside data.
  * @param {unknown} data @param {number} call @param {unknown[]} [alerts]
  */

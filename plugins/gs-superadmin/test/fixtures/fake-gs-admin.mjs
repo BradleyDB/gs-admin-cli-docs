@@ -49,6 +49,10 @@
 //                    answered with the corpus's DESIGN_DEPS.withDependents.
 //   FAKE_RULE_VERSION, FAKE_KEY_ORDER=rev   the rules branch's content change
 //                    and key-order permutation.
+//   FAKE_RULE_RUNS=<n>, FAKE_RULE_RESULT, FAKE_RULE_ACTIVE=0   the rules branch
+//                    in the real rule shape (data.ruleDetails) after n runs:
+//                    its two run dates move with n and nothing else does; the
+//                    last run's result; an edited rule (bus F-614).
 //
 // `--mcp` mode (the process route):
 //   FAKE_CATALOG     REQUIRED: the catalog JSON whose `mcpTool`, `shortPath`
@@ -87,7 +91,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { appendFileSync, readFileSync, statSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { rulesEnvelope } from "./describe-envelopes.mjs";
+import { rulesEnvelope, ruleDescribe } from "./describe-envelopes.mjs";
 import { DESIGN_DEPS } from "./reader-payloads.mjs";
 
 const E = process.env;
@@ -210,6 +214,20 @@ function answer(a, repeat = false) {
   // The payload rides the rules-engine ENVELOPE the CLI really returns (key set
   // captured at the pin — describe-envelopes.mjs) with a fresh requestId on
   // every call, as the real CLI does (F-611).
+  // FAKE_RULE_RUNS (bus F-614): answer in the shape `re r describe` really
+  // returns — the rule under data.ruleDetails with its run state
+  // (describe-envelopes.mjs ruleDescribe, keys captured at the pin). The value
+  // is how many times the rule has run: only its two run dates move with it.
+  // FAKE_RULE_RESULT sets lastRunResult; FAKE_RULE_ACTIVE=0 is a real edit.
+  if (E.FAKE_RULE_RUNS !== undefined) {
+    // A typo here would read as "the rule did not run" (or as NaN dates), so
+    // it is a harness fault, as the other switches' misuse is.
+    if (!/^\d+$/.test(E.FAKE_RULE_RUNS)) harnessFault("FAKE_RULE_RUNS must be a whole number of runs — refusing", 97);
+    return ok(JSON.stringify({
+      ...ruleDescribe(0, { id, ran: Number(E.FAKE_RULE_RUNS), lastRunResult: E.FAKE_RULE_RESULT ?? "SUCCESS", active: E.FAKE_RULE_ACTIVE !== "0" }),
+      requestId: randomUUID(),
+    }));
+  }
   const d = { ruleId: id, name: `Rule ${id}`, active: true, version: E.FAKE_RULE_VERSION ?? "1",
     modifiedDate: new Date().toISOString(), argsSeen: a.join(" ") };
   const keys = Object.keys(d);
