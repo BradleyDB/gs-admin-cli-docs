@@ -6382,9 +6382,12 @@ other domain's. Two snapshots of every describable domain a few minutes apart di
    the rule has not run since the doc was written: say so and fall back to arm 2 alone). Then: the summary reads
    `skippedUnchanged` 1, `documented` 0, `unchangedKeys` names the key, and the scratch doc's bytes are unchanged.
    Control, the independent half: the same seeded scratch, with the fingerprint taken by and the batch run from the main
-   checkout's scripts on `dev` (the unfixed definition): `documented` 1. NOT run live by the builder as a batch (the
-   token ran out); the builder ran its offline equal over the captured payloads (one rule differs under the old
-   definition and not under the new).
+   checkout's scripts on `dev` (the unfixed definition): `documented` 1. Run once by the builder as written
+   (2026-12-12, a second sandbox login, both batches on the process route): the doc was several months old and the
+   live describe differed from it in both run dates and not in `lastRunResult`; the fixed tree read `documented` 0,
+   `skippedUnchanged` 1, the key in `unchangedKeys`, the doc's bytes unchanged; the unfixed tree read `documented` 1,
+   `skippedUnchanged` 0 and rewrote the doc. A third snapshot of every describable domain, most of an hour after the
+   first, again differed nowhere (no asset of the sample ran in between).
 2. Every rule re-documents once, and only rules. Tenant: sandbox. Login: needed. Minutes: 6. Start when: a sandbox
    token and a scratch copy of the sandbox manifest with its docs left where they are (run from the consumer workspace
    so each recorded `doc_path` resolves, writing to a scratch `--out-dir`, with `--doc-mode raw` so no compact renderer
