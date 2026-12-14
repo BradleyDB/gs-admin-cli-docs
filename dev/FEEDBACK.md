@@ -3954,21 +3954,23 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-640 — OPEN
+## F-640 — DEFERRED (past 0.63.5)
 Reported: 2026-12-14 (builder)
 Severity: polish — the guard asks, which is the control; one sentence of the prompt says the call may be inert when it is a real call at the start of a command. Ruled polish by the owner on 2026-12-14 in session R2-V
 Source: Noticed (hb-20261214-01) item 1 (VALIDATION, F-636 second round, tester round at hb-20261214-01); new in the F-636 second-round fix, the builder's own slip
 What: the guard's ask for a brace in a gs-admin call's first word carries the operand-position caveat, which is false there
 Repro: Send the hook gs-admin {j..j}o p save (or gs-admin {jo,} p save) in a workspace: it asks, and the reason ends with the caveat that the flagged text stands in operand position, not at the start of a command segment, so it may be inert. Cause, read in hooks/gs-admin-guard.mjs: the branch for a call with no words in hand adds its text to operandOnly unconditionally, which was right while only a call in operand position reached it; the second-round fix lets a braced call at command position reach it too
 Expected: The operand caveat only when the call is not at command position: guard that one line with the same test the other branches use, and a fixture row holding that the reason for gs-admin {j..j}o p save does not carry it. One line of code; a prompt's wording changes, so it takes a version bump and its tester row when fixed. Owner: the next change to the guard; the release ceremony auto-defers it once
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-639 — OPEN
+## F-639 — DEFERRED (past 0.63.5)
 Reported: 2026-12-14 (builder)
 Severity: polish — tooling only; what ships is correct. It cost one red docs-drift run on dev in session C and a warning carried by hand in two ledger entries
 Source: Noticed (hb-20261213-02) item 5; the bus header's Version literals note (F-389) already states the convention (write another version bare); logged at session R2's kickoff
 What: check-stale-facts fails a bare v-prefixed PLUGIN version in bus or VALIDATION prose as a CLI version claim
 Repro: Write the letter v joined to a released plugin version (the 0.62.0 release tag's spelling) in a dev/VALIDATION.md or dev/FEEDBACK.md prose line and run node build/check-stale-facts.mjs: it fails the line as a CLI version that is not the pin
 Expected: Either the checker passes a v-prefixed version it can prove is the plugin's own (a heading in plugins/gs-superadmin/CHANGELOG.md), or WONTFIX on F-389's convention as written. Owner: the next builder round that touches build/check-stale-facts.mjs; the release ceremony auto-defers it once
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
 ## F-638 — DEFERRED (past 0.63.5)
 Reported: 2026-12-14 (builder)
@@ -3979,13 +3981,14 @@ Repro: On a knowledge base last listed weeks ago, delete a rule in the tenant, t
 Expected: One path marks or removes an asset the tenant no longer has: for a domain whose refresh list is recency-filtered, a whole-list read on a stated cadence (or on request) reconciled against the manifest, the operator confirming before anything is removed; until then the reports say an entry was last seen on its list date. Needs a design conversation (what a missing asset means per domain, and the cost of a whole list). Proposed owner: session S (refresh and setup are its files next); F-637 is the abort's reading of the same state
 Defer: 2026-12-14 (builder) - past 0.63.5. Why not now: Owner ruling 2026-12-14 (Bradley): defer it past 0.63.5 to session S. Not new in this release (the released 0.62.0 behaves the same) and it needs a design conversation first: what a missing asset means per domain, and what a whole-list read costs. Reopen: session S, after the release (refresh and setup are its files next).
 
-## F-637 — OPEN
+## F-637 — DEFERRED (past 0.63.5)
 Reported: 2026-12-13 (tester)
 Severity: polish — nothing wrong is written; a session on a knowledge base gone weeks without a refresh is pointed at the wrong cause and stops documenting early
 Source: B-V's Noticed 6 (VALIDATION, tester round at hb-20261210-01, second sitting); ruled a polish finding by the owner on 2026-12-13 in session C
 What: setup reads describe-batch's five-in-a-row abort as a dead describe command when the failures are assets deleted from the tenant
 Repro: On a knowledge base that still lists assets the tenant has deleted (production's, before a refresh, answered HTTP 500 on both routes for about one rule in six; a nonexistent rule id answers HTTP 500 on the sandbox too), run describe-batch over a domain where five deleted entries come in a row: the summary carries aborted.reason consecutive-failures. Then read setup SKILL.md Phase 5, the paragraph on aborted.reason consecutive-failures: re-invoke once, and a second abort on the same keys is the stop rule firing, with the advice to check the recorded describeCommand and id field before anything else
 Expected: The paragraph names deleted assets as a cause of the abort (every failed key answers HTTP 500 or not found while other keys of the same command document), and says to run /gs-superadmin:refresh first so the vanished assets are marked, then re-invoke; the describeCommand check stays for the case where every key fails. Owner: session S (in refresh and setup prose next), or the release ceremony's one auto-deferral
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
 ## F-636 — VERIFIED
 Reported: 2026-12-13 (builder)
@@ -4001,45 +4004,50 @@ Fix: 2026-12-14 (builder) — Second round. The class: a word of the command tha
 Judge: test/guard-oracle.mjs, the shell-as-oracle differential, extended BEFORE the fix: eight spellings of a braced word (a sequence at the start, the end, both, with an increment, inside alternatives, joined to a quoted or escaped piece; alternatives) on the first, second and third word, under eight flag prefixes from none to a substituted value, verb spelled or in a variable, bare and in quotes, plus every word braced, a two-word sequence behind a value flag, and the tester's literal lines as controls that must execute and must ask. Real bash decides what runs. On the unfixed hook 228 of 2,040 lines ran unasked, every one a new row; on the fixed hook 0 of 2,040. The spellings are the builder's list again: the tester's own shapes through a real shell (VALIDATION, F-636 second round, arm 2) are the second judge
 Verified: 2026-12-14 (tester, fix/f-636-brace-sequence @ hb-20261214-01) — R2-V re-verification on dev at 6abe92c (PR #90 merged), VALIDATION F-636 second round, tester round. Arm 1 PASS 23 of 23: the eight new lines ask with the reason 'a brace expression: the shell builds words from it, and they are not read here'; round one's seven ask; the five read-only lines silent; the three stated-cost lines ask. Arm 2 PASS: 12,074 tester-written lines (22 brace spellings on every word of six mutating commands, 11 value spellings, 7 verb forms, 8 wrappers, braces making several words or a flag's value and the next word) run by real Git Bash 5.3 with an argv-recording stand-in; 11,590 recorded a mutating argv: 10,795 ask, 794 deny, 0 silent outside the README's stated states (gs-admi{n..n} jo p save is the stated brace-built name and is silent). Arm 3 PASS: the owner read the rendered card for gs-admin {j..j}o p save (Unrecognized gs-admin command ... a brace expression ... not read here) and declined it. Noticed, ruled polish by the owner: the card's operand-position caveat is false on a brace in the call's first word (new in this round; see the Noticed line).
 
-## F-635 — OPEN
+## F-635 — DEFERRED (past 0.63.5)
 Reported: 2026-12-13 (builder)
 Severity: polish — resumable and nothing wrong is written: a cut-off invocation loses no doc; these fences predate the release
 Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f); verifier verdict CONFIRMED. The same class as F-617, which reads VERIFIED and is terminal on this bus, so the sibling takes its own number
 What: The email-engagement skill's template fill passes its whole budget to one describe-batch invocation, the shape F-617 fixed in email-report
 Repro: Read plugins/gs-superadmin/skills/email-engagement/SKILL.md, the re-documentation step: the template fence runs describe-batch with --limit set to the whole budget, with no cliRoute reading and no rule for an invocation cut off with no summary; the program fence keeps --limit 25 where setup, refresh and email-report use 100. On fill all, past about 170 templates on the process route or about 75 after a fallback, one invocation outruns the two-minute shell timeout
 Expected: email-report step 4c's chunk rule applied to both fences (100 an invocation or what is left of the budget, 25 after a fallback, a cut-off invocation run again at 25). Owner: session S
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-634 — OPEN
+## F-634 — DEFERRED (past 0.63.5)
 Reported: 2026-12-13 (builder)
 Severity: polish — robustness and wording only
 Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict (1) CONFIRMED, (2) PLAUSIBLE and latent, (3) to (5) by the finders' reading, not separately verified
 What: Release review, small items on the transport and the pull (five, none changes a result)
 Repro: (1) engagement.mjs: a CLI warning beside a good answer is recorded on the call (record.warning) on the spawn route and never on the process route, where a successful call's stderr is always empty; its test uses an injected transport. (2) doc-lib.mjs startClient: a stdout line with a matching numeric id settles a pending call without a check that it is a response (no method, a result or an error); nothing in CLI 1.0.14 sends such a line. (3) A --timeout-ms above 2147483647 makes every process-route call time out at once (the timer overflows) and the run falls back with a misleading reason. (4) engagement.mjs main's comment still says the account timeline makes one call at a time. (5) The read-only gate's admission set is one per process, not per policy: an entry one gate admitted is runnable by every transport in that process; every caller gates its own argv today, so nothing reaches it
 Expected: Each is fixed, or dropped with a reason, at the next change to the file it names. Owner: session L
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-633 — OPEN
+## F-633 — DEFERRED (past 0.63.5)
 Reported: 2026-12-13 (builder)
 Severity: polish — a misleading or missing sentence to the user and a smaller chunk size; no doc or figure is wrong
 Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict CONFIRMED (the refresh sizing case PLAUSIBLE: no recorded recipe is spawn-only today)
 What: The skills read the describe summary's cliRoute by three different rules, and two engagement paths never relay a fallback
 Repro: cliRoute.ran is null whenever no call settled the route (every describe selected failed its spawn, a login stop at the first entry, a command that can only be spawned) and reads spawn from the start when the switch is set to spawn, which describe-batch's header does not say. email-report step 4c: any ran other than process is told to the user as a fallback and sizes at 25 from then on, so a chunk whose only describes fail again announces a fallback that did not happen. refresh step 3b sizes down only on ran spawn. setup Phase 5 has a third rule (fellBack, requested spawn, or null after calls). In email-engagement only the dashboard refresh's exit-0 text reads pull.cliRoute.fellBack; the one-off pull and the account timeline carry cliRoute in their summaries (the CHANGELOG says so) and the skill never relays it
 Expected: One rule, stated once and referenced: tell the user only when fellBack is true; size at 25 when ran is spawn, or when ran is null with spawn calls and no process calls. The one-off pull's and the account timeline's exit-0 text relay fellBack and fallbackWhy. describe-batch's header names the requested-spawn case. Owner: session S (skill wording), else the next round that edits these skills
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-632 — OPEN
+## F-632 — DEFERRED (past 0.63.5)
 Reported: 2026-12-13 (builder)
 Severity: polish — the process route gives the answer the flag asks for; the spawn route's reading is a CLI 1.0.14 fault that predates this release, and it needs a program with a local cache left behind
 Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict CONFIRMED
 What: jo p describe --no-cache documents the backend on the process route and the local working copy on a spawn
 Repro: Read the installed CLI 1.0.14: journey.json declares property cache with the flag --no-cache; oclif-flags.js names the flag no-cache, and oclifProjectInput then looks the value up under cache, finds nothing and passes no cache, so describeProgram's default (cache true) applies: on a command line the flag does nothing. doc-lib.mjs makeCliCallPlanner (the boolean branch) sends cache false on the process route, so the handler reads the backend. email-report's describe-batch line passes --no-cache. The answers differ only for a program with a local cache (an unsaved jo edit, a failed save). If that program is a run's first call the comparison differs and the run falls back with a reason that hides the cause; the planner's comment assumes the spawn honours the flag. jo p validate has the same flag; no skill passes it
 Expected: The difference is stated where the planner decides and in MAINTAINERS, an arm pins what the real flag layer does with a --no- flag, and the CLI fault is reported upstream (the owner's call); or route such a flag to spawn so both routes agree. Owner: session L
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-631 — OPEN
+## F-631 — DEFERRED (past 0.63.5)
 Reported: 2026-12-13 (builder)
 Severity: polish — speed only: every figure is right on the route it falls back to; the trigger was not seen in three production refreshes
 Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict PLAUSIBLE (every code step traced; no live trigger observed)
 What: A resumed pull decides its route on a report count that can move, so a refresh can fall back to one CLI start per call with nothing wrong
 Repro: Read doc-lib.mjs makeCliTransport runOne (the first-call branch) with dashboard.mjs runAdapter: a refresh's pull resumes its plan's run directory on a fresh transport, the token read has no tool and cannot decide, everything else up to the facts is reused from disk, so the deciding call is the first fact unit (distinct recipients per program and month over a window that holds the month still being written). It is read by spawn, then on the long-lived process about 15 to 30 s later, and the two answers are compared whole; one difference, or one failure of the process half (the server's own query timeout of F-629 included), is a fallback for the whole pull with no second look. The summary then reads fellBack true, the pull runs several times its priced minutes, and fallbackWhy says the process answered differently
 Expected: A resumed run decides on an answer that cannot move (a schema or program-list read), or carries its plan's decided route, or reads the spawn side once more before falling back; or an owner WONTFIX with the trigger named in MAINTAINERS. Owner: session L (it changes the lanes and measures on production next)
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
 ## F-630 — VERIFIED
 Reported: 2026-12-13 (builder)
@@ -4052,15 +4060,16 @@ Fix: 2026-12-13 (builder) — The class: a caller hands the transport a way to f
 Judge: test/cli-transport.mjs, three checks that count the thunk's calls and time one, red on the unfixed code (3 of 3) and green after: three spawn-route calls resolve once; the first call's own length leaves out a 400 ms resolution; on the process route the first call's spawn, the process start and a later call resolve once. They hold the transport; the dashboard's own once-per-command memo is two lines read, not counted by a test (no suite runs the dashboard without --bin)
 Verified: 2026-12-13 (tester, fix/f-630-and-guard-net @ hb-20261213-02) — arm 4 (VALIDATION, F-636 and F-630, tester round at hb-20261213-02) PASS on dev at e4a77cc: the suite's three F-630 checks pass; the tester's own sibling counts the CLI-path thunk across a process restart in three shapes (a timeout, an exit, a timeout with three calls in flight): resolved 1 with processStarts 2 in each, and resolved 3 on the unfixed tree, so it can fail; dashboard.mjs read: one cliArgv memo in the command context, used by live() and handed to every plan and pull transport, no second resolveCliArgv call. Not measured, as the Blind spots line says: a dashboard command with no --bin against a counting stand-in for npm
 
-## F-629 — OPEN
+## F-629 — DEFERRED (past 0.63.5)
 Reported: 2026-12-13 (builder)
 Severity: polish — each timed-out read is sent once more and answers; no figure is wrong, a refresh runs about 36 s longer
 Source: P-V verdict report (PR 88 comment), Noticed 4, hb-20261213-01; owner ruling 2026-12-13: Keep 4, measure later
 What: At 4 calls in flight the server can time out the first tenant-wide reads of a refresh; the default stays 4 and is measured again
 Repro: Production, a refresh of a saved dashboard at the default (4 calls in flight): in one of three refreshes on 2026-12-13 five report runs answered with the server's own The query has timed out at 35.8 to 37.7 s, the plan's four tenant-wide reads sent together (totals, count-clicks, count-bounces, uniques-month) and one pull uniques-month; each was tried once more and answered, no process ended, the figures reconciled. The two earlier refreshes drew none
 Expected: Ruled by the owner 2026-12-13: keep the default of 4, no change in 0.63.3. Session L measures again on production over several refreshes: how often a timeout is drawn at 4, at 3 and with the four first reads one at a time, then proposes keep, the first reads one at a time, or a lower default. Check: a recorded ruling on that measurement. Owner: session L
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-628 — OPEN
+## F-628 — DEFERRED (past 0.63.5)
 Reported: 2026-12-13 (builder)
 Severity: polish — clutter only: no call is made and the timestamped run id is never reused
 Source: P-V verdict report (PR 88 comment), Noticed 3, hb-20261213-01
@@ -4068,8 +4077,9 @@ What: A plan or run refused for a bad overlap or route setting leaves an empty r
 Repro: In a workspace: GS_SUPERADMIN_CLI_OVERLAP=5, then an engagement plan. It exits 1 naming the variable and the range, and .gs-superadmin/tmp/engagement/<timestamp>/ now holds run.json alone, because prepareRun runs before pullTransportFromEnv reads the settings
 Expected: The settings are read before the run directory is made, so a refused value leaves the tmp folder as it was; or an owner WONTFIX. Owner: session L
 Instance: 2026-12-13 (builder, release-wide code review, session R; verifier CONFIRMED) — two more paths than the repro names: the engine's account mode, and the dashboard (runAdapter and the account timeline), where prepareRun also runs before the settings are read; in a dashboard refresh that is after its locks are taken (released by the catch) and, on save, after the dashboard is saved, so the message reads saved, first refresh stopped. The fix reads both settings before prepareRun on every path.
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-627 — OPEN
+## F-627 — DEFERRED (past 0.63.5)
 Reported: 2026-12-13 (builder)
 Severity: polish — the progress line is a little off on a first pull and on its last lines; the error on the minutes is on the long side and no figure in a report is touched
 Source: P-V verdict report (PR 88 comment), Noticed 2 and 5, hb-20261213-01
@@ -4077,22 +4087,25 @@ What: What a plan prices before a pull is off from what the pull then makes: the
 Repro: Sandbox, no knowledge base, the judge's pull (--from 2025-12 --to 2026-11 --health): (a) the progress lines read of about 64 calls where 80 are made, so a late line read about 4 s left with about 25 s to go; a saved dashboard's production lines read of about 440 with 418 made; (b) the first line's left, priced from the fitted constants divided by the calls in flight, read about 1.3 times what the pass took at 4 in flight, about 2 times at 2 and about 2.4 times at 1
 Expected: At the next change to the pull's pricing (sharedSecondsTable, the planned count given to progressLine): find which calls the planned count leaves out and count them, and re-fit or re-divide the constants so a first line is within about 1.5 times at every setting from 1 to 4; or an owner WONTFIX. Check: the judge's first and last progress lines against the seconds the pass took. Owner: session L
 Instance: 2026-12-13 (builder, release-wide code review, session R) — three more of the same pricing change, for the same round: (1) a plan made while the route is undecided records estimate.atATime as the overlap asked for; if the pull then falls back, repriceEstimate keeps dividing later quotes by it (finder's reading). (2) A pace kept from pulls at 4 in flight holds each call's own length, which the server stretches under overlap; a later plan at 1 in flight is not divided and reads about 1.2 to 1.7 times long (finder's reading, from the measured table). (3) Verifier CONFIRMED: the plan's secondsEach and secondsBeyondCap for a health sample come from the divided table, while the snapshot's capped-samples caveat still quotes the serial constant, about 12 and 8 seconds each against about 3 and 2 at 4 in flight, for the same reads.
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-626 — OPEN
+## F-626 — DEFERRED (past 0.63.5)
 Reported: 2026-12-13 (builder)
 Severity: polish — an instrument a recipe runs, never a gate; what ships is right
 Source: P-V verdict report (PR 88 comment), Noticed 1, hb-20261213-01: arm 1 as banked read FAIL, its re-run PASS
 What: The pull route judge counts a run's own retry as a difference between routes
 Repro: node build/pull-route-judge.mjs --from 2025-12 --to 2026-11 --passes spawn,1,2,4 -- --health on a tenant where one call of the reference pass is retried once (a transient timeout): every later pass reads DIFFERS under honesty.calls.retried and the last line reads FAIL, with no fact differing; without --keep the retry's kind cannot be read afterwards
 Expected: judged() sets a run's own conduct (honesty.calls.retried and whatever else counts attempts, not facts) beside the samples and reports it on its own line; a pass whose reference retried one call reads equal, a real fact difference still fails, and the retry's failure kind is printed without --keep. Owner: session L
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-625 — OPEN
+## F-625 — DEFERRED (past 0.63.5)
 Reported: 2026-12-13 (builder)
 Severity: polish — the shipped behaviour is right as read and as run live; what is missing is a test that would notice it change
 Source: session P's mutation sweep over scripts/engagement.mjs, 2026-12-13: three mutants predicted to survive, and did
 What: Three behaviours of the engagement pull with calls in flight have no arm that can fail on them
 Repro: Run node build/mutate.mjs over plugins/gs-superadmin/test/engagement.mjs with a mutant for each: (1) in fetchEngagement's account-timeline calls, drop the oneFailed test so the comparison reads go on after one failed; (2) in execute, take a call's share of the clock even when the transport holds one call at a time (the case of a run that falls back inside a batch); (3) in execute, drop the stop test at the top of the attempt loop (a call on its second attempt while another call has stopped the run). Each survives
 Expected: An arm for each in the session that next changes the pull's lanes (the one that lets describes and Data Designs overlap, bus F-624), or an owner WONTFIX: (1) fail one comparison read of an account timeline and count the reads made after it; (2) a transport that drops to one call at a time inside a batch, and the progress line's price for a call made after the drop; (3) a timeout retried while a token death stops the run
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
 ## F-624 — DEFERRED (past 0.63.5)
 Reported: 2026-12-12 (builder)
@@ -4125,13 +4138,14 @@ Defer: 2026-12-13 (builder) - past 0.63.4. Why not now: Deferred past 0.63.4, as
 Reopened: 2026-12-14 (builder) — Re-stamp only: the second round on F-636 moved the plugin to 0.63.5, so the deferral is written again past that version; nothing about the finding changed
 Defer: 2026-12-14 (builder) - past 0.63.5. Why not now: Deferred past 0.63.5, as it was past 0.63.4: overlap for describes and Data Designs, the merge-task shortcut and the version-check flag are one later round (owner rulings R16 to R18, 2026-12-12). Reopen: session L, after the release.
 
-## F-622 — OPEN
+## F-622 — DEFERRED (past 0.63.5)
 Reported: 2026-12-12 (builder)
 Severity: polish — no wrong data; one field name is derived again per refresh, a few seconds of session work
 Source: G-V Noticed item 1 @ hb-20261212-01; F-613's stated limit (an empty list records nothing). Owner, 2026-12-12: log it as polish, not ruled yet, he may WONTFIX it later
 What: A refresh whose list for a domain is empty records no name field, so the next refresh derives it again (rules-engine on a tenant with no rule edited in the 2-day window; an empty journey-surveys list)
 Repro: On a workspace whose rules-engine stamp carries no nameField, run refresh while no rule was edited in the last 2 days, then manifest.mjs report: the rules-engine entry of domains_indexed still has no nameField, and the next refresh derives ruleName again
 Expected: Refresh records the name field for an empty list in some checked way (for example from the last full list or a one-row read), never unchecked as the round's code review refused; or an owner WONTFIX as a stated limit. No ruling yet: the owner asked not to decide now
+Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
 ## F-621 — WONTFIX
 Reported: 2026-12-12 (builder)
