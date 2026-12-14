@@ -3910,6 +3910,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-633 — OPEN
+Reported: 2026-12-13 (builder)
+Severity: polish — a misleading or missing sentence to the user and a smaller chunk size; no doc or figure is wrong
+Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict CONFIRMED (the refresh sizing case PLAUSIBLE: no recorded recipe is spawn-only today)
+What: The skills read the describe summary's cliRoute by three different rules, and two engagement paths never relay a fallback
+Repro: cliRoute.ran is null whenever no call settled the route (every describe selected failed its spawn, a login stop at the first entry, a command that can only be spawned) and reads spawn from the start when the switch is set to spawn, which describe-batch's header does not say. email-report step 4c: any ran other than process is told to the user as a fallback and sizes at 25 from then on, so a chunk whose only describes fail again announces a fallback that did not happen. refresh step 3b sizes down only on ran spawn. setup Phase 5 has a third rule (fellBack, requested spawn, or null after calls). In email-engagement only the dashboard refresh's exit-0 text reads pull.cliRoute.fellBack; the one-off pull and the account timeline carry cliRoute in their summaries (the CHANGELOG says so) and the skill never relays it
+Expected: One rule, stated once and referenced: tell the user only when fellBack is true; size at 25 when ran is spawn, or when ran is null with spawn calls and no process calls. The one-off pull's and the account timeline's exit-0 text relay fellBack and fallbackWhy. describe-batch's header names the requested-spawn case. Owner: session S (skill wording), else the next round that edits these skills
+
 ## F-632 — OPEN
 Reported: 2026-12-13 (builder)
 Severity: polish — the process route gives the answer the flag asks for; the spawn route's reading is a CLI 1.0.14 fault that predates this release, and it needs a program with a local cache left behind
