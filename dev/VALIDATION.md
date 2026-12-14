@@ -6978,3 +6978,23 @@ rules list taken whole reconciles to its total and is shorter than the knowledge
 entries outside its Power Lists by about one rule in six (the deleted rules B-V met); setup never
 removes an entry, and refresh removes only on the operator's confirmation from a complete list,
 which a refresh's recency-filtered rules list never is (Noticed).
+
+**(b) Arm 6 (a dashboard refresh that re-documents, on the default route) — CLOSED by the owner's
+ruling, not run.** Read against the record first: the route half of the bar has the other role's
+evidence (P-V's production refresh of the kept dashboard, tester round @ hb-20261213-01: the child's
+`cliRoute` ran process, `fellBack: false`, templates documented, no `aborted`); the program half
+("at least one program documented") has only the builder's (P's first production refresh documented
+programs; P-V's documented none). The Start-when could not be checked first: `change <dash>
+sources.0.params.selector.sentSince=366d --dry-run` returned in 0.4 s with no tenant call, priced the
+next pull ("about 9 minutes", nothing saved) and carries no knowledge-base estimate (a no-op change
+returns "nothing changed" with no plan at all), so no read-only step says whether a program is behind
+(B-V's note: a refresh has no read-only plan). A refresh now was judged unlikely to document a program
+(P-V's refresh hours earlier found none behind, and (a) had just re-documented every changed program).
+The owner chose, of three (close on that record; keep banked for session L's production
+refresh; pull now and see): "Close on P-V + builder". Stated gap, carried into the prune line: the
+program branch's `cliRoute.programs` on production was seen by the builder only; the dashboard suite
+holds the field (F-619's check, G-V's verdict). G's banked arm for the summary's route ("F-610 and the
+polish batch", Walks owed: F-619's live arm) is CLEARED on the same record (P-V's walk read it from
+`redocumented.cliRoute`). G's two banked walks: setup's changed clause is walked by (a) above;
+email-engagement's changed sentence by P-V's refresh walk (the skill as it stood at 0.63.3, which
+carries G's sentence).
