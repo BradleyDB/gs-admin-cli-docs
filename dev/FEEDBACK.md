@@ -4094,7 +4094,7 @@ Defer: 2026-12-13 (builder) - past 0.63.3. Why not now: re-stamped at the bump o
 Reopened: 2026-12-13 (builder) — Re-stamp only: the fix round for F-630 and F-636 moved the plugin to 0.63.4, so the deferral is written again past that version; nothing about the finding changed
 Defer: 2026-12-13 (builder) - past 0.63.4. Why not now: Deferred past 0.63.4, as it was past 0.63.3: overlap for describes and Data Designs, the merge-task shortcut and the version-check flag are one later round (owner rulings R16 to R18, 2026-12-12). Reopen: session L, after the release.
 
-## F-623 — DEFERRED (past 0.63.4)
+## F-623 — OPEN
 Reported: 2026-12-12 (builder)
 Severity: polish — nothing written is wrong; a doc's last-run and next-run values are a past read with no label, as they have always been, and a session may quote them as current
 Source: F-614 requirement 2 (owner ruling 2026-12-11), split off by the owner's ruling of 2026-12-12 in session E of the one-process-describe program
@@ -4107,6 +4107,7 @@ Reopened: 2026-12-13 (builder) — Opened for one step only, to move the deferra
 Defer: 2026-12-13 (builder) - past 0.63.3. Why not now: re-stamped at the bump on the owner's standing ruling of 2026-12-12 (R14; R16, R17, R18). Reopen: the schedule-capture round (its kickoff is written in the program's session prompts), which starts with one production read of the rule schedules command; the release ceremony re-opens it if that round has not run, and a session that bumps the version before the cut re-stamps this deferral to its own version on the owner's standing ruling.
 Reopened: 2026-12-13 (builder) — Re-stamp only: the fix round for F-630 and F-636 moved the plugin to 0.63.4, so the deferral is written again past that version; nothing about the finding changed
 Defer: 2026-12-13 (builder) - past 0.63.4. Why not now: Deferred past 0.63.4, as it was past 0.63.3: the run-date snapshot and the schedule capture are one later round (owner rulings R14, 2026-12-12). Reopen: session S, after the release.
+Reopened: 2026-12-14 (builder) — Re-stamp only: the second round on F-636 moved the plugin to 0.63.5, so the deferral is written again past that version; nothing about the finding changed
 
 ## F-622 — OPEN
 Reported: 2026-12-12 (builder)
