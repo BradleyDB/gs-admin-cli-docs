@@ -3910,6 +3910,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-630 — OPEN
+Reported: 2026-12-13 (builder)
+Severity: normal — new since 0.62.0: on the spawn route (the rollback, or a pull that fell back) a refresh makes one extra npm process per call, minutes slower than the released version, and the pace it saves reads long
+Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict CONFIRMED
+What: A dashboard refresh or account timeline looks up the CLI's install path again before every CLI start
+Repro: Read plugins/gs-superadmin/scripts/dashboard.mjs pulling(): it hands pullTransportFromEnv a thunk that calls resolveCliArgv with no cache; makeCliTransport calls that thunk in every spawnCall and every startClient; with no --bin resolveCliArgv runs npm root -g each time. Before this range ctx.live() resolved once. spawnCall starts its timer before the lookup, so the lookup's time is inside the call's ms, the measured pace, the pace files and the next plan's minutes and fits. describe-batch and the engine's own main resolve once. To see it: GS_SUPERADMIN_CLI_ROUTE=spawn, a refresh with no --bin, count npm processes or compare the pull's seconds with the same pull given --bin. On the default route it is about three extra lookups per plan and per pull. Also: a lookup that fails mid-batch throws a refusal out of the transport instead of one failed call, so that attempt writes no status
+Expected: The path is resolved once per transport (memoized as describe-batch does, or inside makeCliTransport), outside the call's timer; an arm fails when a pull resolves it more than once. Owner: a builder round on dev before the release cut (the cut waits for it; an OPEN normal finding gates a release)
+
 ## F-629 — OPEN
 Reported: 2026-12-13 (builder)
 Severity: polish — each timed-out read is sent once more and answers; no figure is wrong, a refresh runs about 36 s longer
