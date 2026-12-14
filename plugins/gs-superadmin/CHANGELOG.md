@@ -5,6 +5,19 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.63.4 — 2026-12-13
+
+- **The guard asks on one more hidden command.** A command whose first word bash makes by
+  brace expansion (`{jo,}`), standing after a global flag's value of several words and
+  with another word in a variable, ran with no prompt; it now asks, like the other
+  commands in pieces after such a value. Restart the session to pick it up (hooks).
+- **A dashboard refresh and an account timeline find the CLI once.** Since 0.63.3 each
+  one looked up where the CLI is installed before every CLI start, which is one extra
+  `npm root -g` per call on a run that starts the CLI once per call
+  (`GS_SUPERADMIN_CLI_ROUTE=spawn`, or after a fallback), and that time was counted
+  into the pace the next plan prices from. The path is now found once for the command and is no part of a
+  call's measured length.
+
 ## 0.63.3 — 2026-12-13
 
 - **An email engagement pull no longer starts the CLI once per call.** A pull, a dashboard
