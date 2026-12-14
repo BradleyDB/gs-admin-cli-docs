@@ -3894,6 +3894,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-626 — OPEN
+Reported: 2026-12-13 (builder)
+Severity: polish — an instrument a recipe runs, never a gate; what ships is right
+Source: P-V verdict report (PR 88 comment), Noticed 1, hb-20261213-01: arm 1 as banked read FAIL, its re-run PASS
+What: The pull route judge counts a run's own retry as a difference between routes
+Repro: node build/pull-route-judge.mjs --from 2025-12 --to 2026-11 --passes spawn,1,2,4 -- --health on a tenant where one call of the reference pass is retried once (a transient timeout): every later pass reads DIFFERS under honesty.calls.retried and the last line reads FAIL, with no fact differing; without --keep the retry's kind cannot be read afterwards
+Expected: judged() sets a run's own conduct (honesty.calls.retried and whatever else counts attempts, not facts) beside the samples and reports it on its own line; a pass whose reference retried one call reads equal, a real fact difference still fails, and the retry's failure kind is printed without --keep. Owner: session L
+
 ## F-625 — OPEN
 Reported: 2026-12-13 (builder)
 Severity: polish — the shipped behaviour is right as read and as run live; what is missing is a test that would notice it change
