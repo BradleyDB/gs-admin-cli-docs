@@ -3894,6 +3894,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-629 — OPEN
+Reported: 2026-12-13 (builder)
+Severity: polish — each timed-out read is sent once more and answers; no figure is wrong, a refresh runs about 36 s longer
+Source: P-V verdict report (PR 88 comment), Noticed 4, hb-20261213-01; owner ruling 2026-12-13: Keep 4, measure later
+What: At 4 calls in flight the server can time out the first tenant-wide reads of a refresh; the default stays 4 and is measured again
+Repro: Production, a refresh of a saved dashboard at the default (4 calls in flight): in one of three refreshes on 2026-12-13 five report runs answered with the server's own The query has timed out at 35.8 to 37.7 s, the plan's four tenant-wide reads sent together (totals, count-clicks, count-bounces, uniques-month) and one pull uniques-month; each was tried once more and answered, no process ended, the figures reconciled. The two earlier refreshes drew none
+Expected: Ruled by the owner 2026-12-13: keep the default of 4, no change in 0.63.3. Session L measures again on production over several refreshes: how often a timeout is drawn at 4, at 3 and with the four first reads one at a time, then proposes keep, the first reads one at a time, or a lower default. Check: a recorded ruling on that measurement. Owner: session L
+
 ## F-628 — OPEN
 Reported: 2026-12-13 (builder)
 Severity: polish — clutter only: no call is made and the timestamped run id is never reused
