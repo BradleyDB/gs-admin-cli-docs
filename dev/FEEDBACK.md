@@ -3894,6 +3894,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-627 — OPEN
+Reported: 2026-12-13 (builder)
+Severity: polish — the progress line is a little off on a first pull and on its last lines; the error on the minutes is on the long side and no figure in a report is touched
+Source: P-V verdict report (PR 88 comment), Noticed 2 and 5, hb-20261213-01
+What: What a plan prices before a pull is off from what the pull then makes: the call count reads low and, with no pace file, the minutes read long
+Repro: Sandbox, no knowledge base, the judge's pull (--from 2025-12 --to 2026-11 --health): (a) the progress lines read of about 64 calls where 80 are made, so a late line read about 4 s left with about 25 s to go; a saved dashboard's production lines read of about 440 with 418 made; (b) the first line's left, priced from the fitted constants divided by the calls in flight, read about 1.3 times what the pass took at 4 in flight, about 2 times at 2 and about 2.4 times at 1
+Expected: At the next change to the pull's pricing (sharedSecondsTable, the planned count given to progressLine): find which calls the planned count leaves out and count them, and re-fit or re-divide the constants so a first line is within about 1.5 times at every setting from 1 to 4; or an owner WONTFIX. Check: the judge's first and last progress lines against the seconds the pass took. Owner: session L
+
 ## F-626 — OPEN
 Reported: 2026-12-13 (builder)
 Severity: polish — an instrument a recipe runs, never a gate; what ships is right
