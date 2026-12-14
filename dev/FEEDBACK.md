@@ -3953,6 +3953,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-638 — OPEN
+Reported: 2026-12-14 (builder)
+Severity: normal — the dependency and email reports go on naming rules and programs that no longer exist, and a describe batch over them aborts; nothing is lost and the same holds in the released 0.62.0
+Source: Noticed (hb-20261213-02) item 1, session C's production refresh and setup walk (VALIDATION, F-636 and F-630, tester round at hb-20261213-02); logged at session R2's kickoff, tier the builder's call
+What: a knowledge base keeps assets the tenant has deleted, and no path removes them
+Repro: On a knowledge base last listed weeks ago, delete a rule in the tenant, then run /gs-superadmin:refresh: the rules list it reads is recency-filtered, so the deleted rule is absent from a list that proves nothing and its entry stays. Setup Phase 4 lists a domain whole but never prunes. manifest.mjs remove path needs a complete list plus the operator's confirmation, which no skill step supplies for rules. Measured on one tenant: the rules list taken whole reconciled short of the knowledge base by about one rule in six. Then run /gs-superadmin:deps-report over a field a deleted rule used: the report names it
+Expected: One path marks or removes an asset the tenant no longer has: for a domain whose refresh list is recency-filtered, a whole-list read on a stated cadence (or on request) reconciled against the manifest, the operator confirming before anything is removed; until then the reports say an entry was last seen on its list date. Needs a design conversation (what a missing asset means per domain, and the cost of a whole list). Proposed owner: session S (refresh and setup are its files next); F-637 is the abort's reading of the same state
+
 ## F-637 — OPEN
 Reported: 2026-12-13 (tester)
 Severity: polish — nothing wrong is written; a session on a knowledge base gone weeks without a refresh is pointed at the wrong cause and stops documenting early
