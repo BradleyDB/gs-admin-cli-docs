@@ -6856,7 +6856,7 @@ word: 90 of them start the word with it (`{j..j}o` reaching bash as `jo`, likewi
 Re-checked by arm 1's driver on dev's hook: silent on both, and also on `gs-admin {j..j}o p save`
 with NO flag value at all, on `gs-admin --json {j..j}o p save`, and on `{j..j}{o..o}`; asked on
 `gs-admin {jo,} p save`, `gs-admin {,jo} p save` and `gs-admin j{o..o} p save` (the comma forms and a
-sequence after the word's first letter). v0.62.0's hook is silent on all of them, so this is
+sequence after the word's first letter). The released plugin 0.62.0's hook is silent on all of them, so this is
 not new in the range: the class F-636 names (a word bash makes by brace expansion begins a
 command) is closed by the fix for the comma form only; a sequence expression at a word's start,
 and one inside a word under a substitution wrapper, still pass, and the first needs no flag value.
