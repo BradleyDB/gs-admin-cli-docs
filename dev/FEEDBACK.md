@@ -3910,6 +3910,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-635 — OPEN
+Reported: 2026-12-13 (builder)
+Severity: polish — resumable and nothing wrong is written: a cut-off invocation loses no doc; these fences predate the release
+Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f); verifier verdict CONFIRMED. The same class as F-617, which reads VERIFIED and is terminal on this bus, so the sibling takes its own number
+What: The email-engagement skill's template fill passes its whole budget to one describe-batch invocation, the shape F-617 fixed in email-report
+Repro: Read plugins/gs-superadmin/skills/email-engagement/SKILL.md, the re-documentation step: the template fence runs describe-batch with --limit set to the whole budget, with no cliRoute reading and no rule for an invocation cut off with no summary; the program fence keeps --limit 25 where setup, refresh and email-report use 100. On fill all, past about 170 templates on the process route or about 75 after a fallback, one invocation outruns the two-minute shell timeout
+Expected: email-report step 4c's chunk rule applied to both fences (100 an invocation or what is left of the budget, 25 after a fallback, a cut-off invocation run again at 25). Owner: session S
+
 ## F-634 — OPEN
 Reported: 2026-12-13 (builder)
 Severity: polish — robustness and wording only
