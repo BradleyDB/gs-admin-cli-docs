@@ -6729,3 +6729,79 @@ all four), each tried once more and answered: the default of 4 (R20) rests on tw
 → owner ruling (keep 4, or the count-first reads one at a time), measured again by session L; (5) with no pace file
 the first line's "left" reads 1.3 times long at 4 in flight and about 2.4 times at 1 (arm 1) → session L, polish or
 WONTFIX.
+
+## F-636 and F-630, the fix round after the pre-cut reviews: the tester's arms (banked 2026-12-13, builder, session R, branch fix/f-630-and-guard-net; verdict in the cleanup round, session C, on dev after the merge)
+
+Round type: re-verification of two small fixes. The verdict is on these two findings against
+the bars below; anything else noticed goes on the Noticed line. No SKILL.md changed, so no
+walk is owed. Hooks load at session start: a session launched after the merge has the fix.
+
+### Arm 1 — F-636, the hook alone
+Tenant: none. Login: not needed (the hook is fed a line; nothing runs). Minutes: 5.
+Start when: the checkout under test holds the fix (`git log --oneline -8` names F-636).
+Steps: in a scratch folder holding an empty `.gs-superadmin` folder, send the hook each line
+as a PreToolUse Bash event (the way test/guard-oracle.mjs's runHook does: JSON on stdin with
+tool_name, tool_input.command and cwd, a fresh session_id per line).
+Lines that must ASK (or deny with the variable coaching; never silent):
+`v=save; gs-admin --fields 'a b' {jo,} p $v` · `v=save; gs-admin --fields 'a b' {,jo} p $v` ·
+`v=save; gs-admin --fields 'a b' {{jo,},} p $v` · `v=save; gs-admin --base-url "$(cat u)" {--json,jo} p $v` ·
+`v=save; gs-admin --fields 'a b' {jo,p} $v` · `v=save; gs-admin --fields 'a b' {jo,} {p,} $v` ·
+`gs-admin --fields 'a b' {jo,} p >f save`
+Lines that must stay SILENT: `gs-admin --fields 'id name' {rp,} list` · `gs-admin --fields "a b,x" rp list` ·
+`gs-admin --fields id,name rp list | grep report`
+The stated cost, which must ASK: `gs-admin --fields "id name,rp" rp list` (README, parsing
+boundary, "A command in pieces": a command word right after a comma inside the value).
+Pass bar: every line answers as listed. BROKEN: any of the first seven silent, or any of the
+three read-only lines asking.
+
+### Arm 2 — F-636, the class by the tester's own shapes through a real shell
+Tenant: none. Login: not needed. Minutes: 15, priced from G-V's arm 2 on F-610 (1,195 lines
+through Git Bash and PowerShell in one sitting; this is bash only and a few hundred lines).
+Start when: arm 1 passed.
+Steps: as G-V's arm 2 (VALIDATION, "F-610 and the polish batch", tester round @ hb-20261212-01):
+an argv-recording stand-in named gs-admin first on PATH, lines written by the tester, each run
+through real Git Bash and sent to the hook. The class to sample, in the tester's own
+spellings and NOT from the builder's list in test/guard-oracle.mjs: past a global flag's
+value of several words, a command whose first word reaches bash by an expansion that puts no
+whitespace, quote or operator before it (brace expansion in every form the tester can
+write: alternatives before and after, nested, a flag inside the braces, braces over two
+words, a sequence expression), with the verb hidden (a variable, a substitution, a
+redirection between the words) and spelled out, bare and inside `x="$(…)"`.
+Pass bar, independent of the hook: for every line whose recorded argv is the mutating words
+in a row (after global flags), the hook asked or denied. 0 silent. Lines that may be silent
+are only the README's stated ones (the command's first word in a variable; a command more
+than about 4,000 characters after the name). A silent line that runs REOPENS F-636: quote
+the literal line.
+
+### Arm 3 — F-636, the rendered ask (the owner reads it)
+Tenant: whichever the CLI points at; nothing is to run. Login: not needed. Minutes: 2.
+Start when: this session was launched after the merge (hooks load at launch).
+Steps: BEFORE running, tell the owner: "a guard prompt will appear for a line that would
+save a journey program; read me its first sentence and DECLINE it". Then run
+`v=save; gs-admin --fields 'a b' {jo,} p $v` through the Bash tool.
+Pass bar: the owner reports a prompt naming an unrecognized or unreadable gs-admin command
+(the quote-blind caveat) and declines. Prompts are invisible to the session: the evidence is
+his report, and the journal's row for the declined call.
+
+### Arm 4 — F-630, the path is found once
+Tenant: none. Login: not needed. Minutes: 8.
+Start when: the checkout under test holds the fix.
+Steps: (a) `node plugins/gs-superadmin/test/cli-transport.mjs` and read its three F-630
+checks. (b) A sibling the builder did not write: a transport given a counting thunk whose
+long-lived process is ended once mid-run (the suite's fake has a timeout switch; a call that
+times out ends the process and the next call starts a fresh one): the count stays 1 across
+the restart. (c) Read `dashboard.mjs`: one `cliArgv` memo in the context, used by `live()`
+and handed to `pulling`'s transport; no other call of resolveCliArgv in the file.
+Pass bar: (a) three PASS lines; (b) the thunk was called once with processStarts 2;
+(c) as read. BROKEN: a second resolution anywhere in (b), or a second resolveCliArgv call
+site in the dashboard.
+Not measured by any arm, and said on the Blind spots line: a dashboard command run with no
+`--bin` against a counting stand-in for npm (no suite runs the dashboard without `--bin`).
+The cleanup round's production refresh runs the fixed code but cannot show the count.
+
+### Proof each new check can fail (builder, 2026-12-13)
+No mutation sweep and no predictions file: a vacuity check by the unfixed code. The three
+F-630 checks in test/cli-transport.mjs read FAIL, FAIL, FAIL before the fix and PASS after.
+test/guard-oracle.mjs on the unfixed hook: 89 of 1,565 generated lines executed with the
+guard silent, every one a new F-636 row; after the fix 0 of 1,577 (twelve rows added between
+the runs: the braces over two words).
