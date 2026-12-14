@@ -6616,3 +6616,35 @@ sentence still reads as an auth death. Result: PASS.
   `processStderr` holds the sentence twice and the crash line; call 7 restarted the process and answered with no
   `processStderr`; report: route process, fellBack false, processStarts 2, resent 0; the fake's log: 7 mcp-call, 2
   mcp-start, 1 spawn (the compared first call). `git status` clean after: no line of product code.
+
+Arm 1 — the judge, on the sandbox (token 3588 s at the start; nothing else ran `gs-admin` beside it). Bar (stated
+before measuring): as banked above. First run, as banked (`--passes spawn,1,2,4 --progress -- --health`): exit 1,
+`pull-route-judge: FAIL`. Table: spawn 408.6 s, 81 calls (the reference); 1: process, 229.8 s, 80 calls, 1 start, 0
+sent again; 2: process, 121.9 s, 80, 1, 0; 4: process, 93.2 s, 80, 1, 0. Every later pass reads `DIFFERS under:
+honesty.calls.retried` and under nothing else; samples line: 1, 1 and 4 of 125 sample rows differ. The one path is
+the snapshot's count of calls with a second attempt (`engagement.mjs` honesty `calls.retried`, records with
+`attempt > 1`): the SPAWN reference retried one call (81 made against 80), no process pass retried any. The judge
+reports the health samples instead of judging them but judges the rest whole, this run's own retry count included,
+so one retry on either route fails it with no route difference. The kind of retry is not known: the judge ran
+without `--keep` and removed its scratch folder, and `--progress` prints progress lines only. Bar items met on this
+run: the seconds fall; the samples line; every progress line of the pass at 4 (7 of 7) ends `, 4 calls at a time`.
+Re-run per the judge's own header ("a closed window should not [move]: run it again") with the decisive pair and
+`--keep`, below.
+- Re-run, `--passes spawn,4 --keep --progress -- --health` (token 2663 s at its start): exit 0, `pull-route-judge:
+  PASS`. spawn 311.8 s, 80 calls (the reference); 4: process, 95.1 s, 80 calls, 1 start, 0 sent again, `equal`;
+  "pass 4 took 31% of pass spawn's time"; samples line: pass 4, 4 of 125 sample rows differ. The kept folder: both
+  fetch logs 80 lines with no attempt above 1, both snapshots' `honesty.calls` `{answered 80, split 0, retried 0}`;
+  the folder (pulled payloads) deleted after reading. Inference, not measured: the first run's spawn pass took
+  about 97 s longer than this one, which reads like one call waiting out a timeout before its retry.
+- Progress of the pass at 4 (both runs): every line ends `, 4 calls at a time` (7 of 7 each run). From the first
+  line priced at this run's pace alone (40 of about 64, 49 s elapsed, "about 14 s left"; first run 47 s, 14 s), the
+  pass then took about 45 s more by the judge's clock (95.1 s; first run 93.2 s): within a minute, as the bar asks.
+  The last line read "about 4 s left" at 68 s of a 95 s pass; the lines count "of about 64" calls where 80 were made
+  (Noticed (2)).
+- The first line's "left" with NO pace file (the plan's fitted constants divided by the calls in flight; the
+  builder's owed item): pass at 4 "about 2 min" against 95.1 s / 93.2 s taken (about 1.3 times long); spawn "about
+  9 min" against 311.8 s / 408.6 s (1.4 to 1.8 times); pass at 1 "about 9 min" against 229.8 s (about 2.4 times);
+  pass at 2 "about 4 min" against 121.9 s (about 2 times). It reads long at every overlap, longest one call at a time
+  on the long-lived process, which the pass at 1 alone shows (the default is 4).
+Arm 1 verdict: PASS on the re-run, the bar as written. The first run's FAIL is the instrument judging a run's own
+retry count as a fact (Noticed (1)); no snapshot fact differed between routes on any pass of either run.
