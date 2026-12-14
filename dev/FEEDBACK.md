@@ -3910,6 +3910,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-634 — OPEN
+Reported: 2026-12-13 (builder)
+Severity: polish — robustness and wording only
+Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict (1) CONFIRMED, (2) PLAUSIBLE and latent, (3) to (5) by the finders' reading, not separately verified
+What: Release review, small items on the transport and the pull (five, none changes a result)
+Repro: (1) engagement.mjs: a CLI warning beside a good answer is recorded on the call (record.warning) on the spawn route and never on the process route, where a successful call's stderr is always empty; its test uses an injected transport. (2) doc-lib.mjs startClient: a stdout line with a matching numeric id settles a pending call without a check that it is a response (no method, a result or an error); nothing in CLI 1.0.14 sends such a line. (3) A --timeout-ms above 2147483647 makes every process-route call time out at once (the timer overflows) and the run falls back with a misleading reason. (4) engagement.mjs main's comment still says the account timeline makes one call at a time. (5) The read-only gate's admission set is one per process, not per policy: an entry one gate admitted is runnable by every transport in that process; every caller gates its own argv today, so nothing reaches it
+Expected: Each is fixed, or dropped with a reason, at the next change to the file it names. Owner: session L
+
 ## F-633 — OPEN
 Reported: 2026-12-13 (builder)
 Severity: polish — a misleading or missing sentence to the user and a smaller chunk size; no doc or figure is wrong
