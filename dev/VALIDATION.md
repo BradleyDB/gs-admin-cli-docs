@@ -6526,8 +6526,20 @@ overlap 4, resent 0, one process start; `redocumented.cliRoute`: process for pro
 true, 24 full pages split, the two pace files written. It also showed a defect of the round, FIXED after it and NOT
 seen live since (the login ran out): the plan said the refresh needed about 47 minutes and the progress line read
 "about 13 min left" with two minutes to go, because the plan and the families a run has not seen yet were priced from
-rates measured one call at a time. A pull now prices the report runs it asks for side by side at the one-at-a-time
-rate divided by its calls in flight (`sharedSecondsTable`), and a pace file's rate is read back one call at a time.
+rates measured one call at a time. A pull now prices the report runs it asks for side by side at the kept rate (a
+call's own length) divided by its calls in flight (`sharedSecondsTable`). That refresh was made by an earlier build
+of the branch, which kept each call's share of the clock in the two pace files with a mark; the branch as handed off
+keeps a call's own length and no mark, and the builder turned those two files back by hand (the share times the
+mark, the file as it was left beside each as `.before-normalize`), so the workspace holds no trace of that format.
+
+The same dashboard refreshed again on production from the final tree (owner's go, a second login, 2026-12-14 UTC; the
+battery and the mutation sweeps were using the machine): exit 0 in 5 minutes 29 seconds, 456 pull calls and 50
+template describes, the pull on the long-lived process at 4 in flight with no fallback and none sent again,
+reconciled true. The time estimates, read live in their final form: the pull's first progress line, 48 seconds in
+(the plan's reads and the re-documentation come first), said "about 3 min left"; the pull's calls then took about
+three and a quarter minutes; the last lines read "about 15 s left" and "about 5 s left" at 440 and 450 of 455 calls.
+The refresh printed no "needs about N minutes … continue after the next login" line this time (the first run's said
+47 minutes against 35 left on the login). Every progress line ended `, 4 calls at a time`.
 
 1. The judge, on the sandbox. Tenant: sandbox. Login: needed. Minutes: 16 (the passes below took 14 for the
    builder). Start when: a sandbox token with 25 minutes left, and nothing else running `gs-admin`. From this
@@ -6538,7 +6550,8 @@ rate divided by its calls in flight (`sharedSecondsTable`), and a pace file's ra
    says how many sample rows differ and nothing else differs. Then read the progress lines of the pass at 4: each
    ends `, 4 calls at a time`, and from the line where no family is still priced from the plan, "left" is within a
    minute of what the pass then took. The first lines' "left" is the plan's price for families not yet seen: say how
-   far it was from the truth (the builder's fix divides it by the calls in flight; it has not been seen live).
+   far it was from the truth (with no knowledge base the judge's plan prices from the fitted constants divided by
+   the calls in flight; the builder saw the dashboard's own estimate live on production, above, not the judge's).
 2. The settings. Tenant: sandbox for (a) and (b), none for (c). Login: needed. Minutes: 6. Start when: arm 1's
    token still has 10 minutes. (a) `GS_SUPERADMIN_CLI_ROUTE=spawn node plugins/gs-superadmin/scripts/engagement.mjs
    plan --workspace <a scratch folder holding an empty .gs-superadmin> --from 2025-12 --to 2026-11`: `cliRoute.ran`
@@ -6563,8 +6576,9 @@ rate divided by its calls in flight (`sharedSecondsTable`), and a pace file's ra
   templates to re-document; a refresh the day after has less). Start when: a production token with 30 minutes left.
   Ask with the page open for anything judged by looking. Bar: the session starts the refresh in the background and
   runs nothing else with `gs-admin`; it relays the progress as the line stands, ending `, 4 calls at a time`, and
-  never divides or multiplies the minutes by 4; the opening "the refresh needs about N minutes" is within a factor
-  of two of what it took (this is the first live reading of the pricing fix); the summary's `pull.cliRoute` reads
+  never divides or multiplies the minutes by 4; the pull's first progress line's "left" is within a factor of two of
+  what the pull then took (the builder's second refresh read "about 3 min" against about three and a quarter), and a
+  "needs about N minutes" line, if one prints, is within the same factor; the summary's `pull.cliRoute` reads
   ran process, fellBack false, overlap 4 and the session says nothing about a fallback; `pull.reconciled` is true.
   Independent source for the figures: the page's closed months against the previous snapshot's (the summary's
   `delta`), which a faster pull must not move.

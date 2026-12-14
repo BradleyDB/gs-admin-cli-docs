@@ -37,7 +37,7 @@ import { STEP_REMAINDER,
   SAMPLES_PER_PROGRAM, SAMPLE_PROGRAM_CAP, SAMPLE_PAGE, MAX_PAGES, sampleTargets, matchCategory,
   templatesReferenced, templateGap, templateContentOf, TEMPLATE_GAP_LIST_FILE, TEMPLATE_GAP_STALE_FILE, TEMPLATE_GAP_KEYS_FILE,
   resolveAccountParams, reduceAccountTimeline, loadAccountRun, parseLast, accountResolutionText, reconcileWithDashboard,
-  rankFromStore, accountStoreText, decodeAccountStore,
+  rankFromStore, accountStoreText, decodeAccountStore, sharedSecondsTable,
 } from "../scripts/engagement.mjs";
 import { readLinkTracking, CLI_OVERLAP_DEFAULT } from "../scripts/doc-lib.mjs";
 import { buildReport } from "../scripts/engagement-report.mjs";
@@ -635,6 +635,14 @@ try {
         planThree.thisRun.seconds < planOne.thisRun.seconds * 0.5 && planThree.thisRun.seconds > planOne.thisRun.seconds / 3 - 1 &&
         planThree.kb.refreshSeconds === planOne.kb.refreshSeconds && planThree.templates.secondsEach === planOne.templates.secondsEach && planThree.templates.seconds === planOne.templates.seconds,
       [planThree.atATime, planThree.thisRun.seconds, planOne.thisRun.seconds, planThree.kb.refreshSeconds, planOne.kb.refreshSeconds]);
+    // The table itself, family by family (the plan's recorded table names only the families it counts, so the
+    // report runs a pull never asks for side by side are held here): shared, a family the pull runs in its lanes;
+    // at its own length, every read that decides what is asked next, named in the table or not.
+    const sharedAt3 = sharedSecondsTable({ account: 6, "sent-since": 6, "account-lookup": 6, "account-pick": 6, "account-days": 6, whoami: 6, programs: 6, schema: 6, describe: 6 }, 3);
+    check("the price table for three calls in flight: a family the pull asks for side by side at a third; sent-since, the account timeline's lookup, pick and day reads, the token read, the program list, the schemas and the describes at their own; a report-run family no table names at a third of the unpriced 7 s; and with one call in flight the table as it was given",
+      sharedAt3.account === 2 && ["sent-since", "account-lookup", "account-pick", "account-days", "whoami", "programs", "schema", "describe"].every((f) => sharedAt3[f] === 6) &&
+        sharedAt3["click-json"] === Math.round((7 / 3) * 1000) / 1000 && isDeepStrictEqual(sharedSecondsTable({ account: 6 }, 1), { account: 6 }),
+      sharedAt3);
     // Failures are listed in the plan's order, not in the order the answers landed. Two kinds of fact call fail (the
     // click detail, and every read of the survey object); the kind the plan makes FIRST is made to land last.
     const CLICK = '"LinkClickedJson"';
