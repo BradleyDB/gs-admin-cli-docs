@@ -3961,13 +3961,14 @@ What: check-stale-facts fails a bare v-prefixed PLUGIN version in bus or VALIDAT
 Repro: Write the letter v joined to a released plugin version (the 0.62.0 release tag's spelling) in a dev/VALIDATION.md or dev/FEEDBACK.md prose line and run node build/check-stale-facts.mjs: it fails the line as a CLI version that is not the pin
 Expected: Either the checker passes a v-prefixed version it can prove is the plugin's own (a heading in plugins/gs-superadmin/CHANGELOG.md), or WONTFIX on F-389's convention as written. Owner: the next builder round that touches build/check-stale-facts.mjs; the release ceremony auto-defers it once
 
-## F-638 — OPEN
+## F-638 — DEFERRED (past 0.63.5)
 Reported: 2026-12-14 (builder)
 Severity: normal — the dependency and email reports go on naming rules and programs that no longer exist, and a describe batch over them aborts; nothing is lost and the same holds in the released 0.62.0
 Source: Noticed (hb-20261213-02) item 1, session C's production refresh and setup walk (VALIDATION, F-636 and F-630, tester round at hb-20261213-02); logged at session R2's kickoff, tier the builder's call
 What: a knowledge base keeps assets the tenant has deleted, and no path removes them
 Repro: On a knowledge base last listed weeks ago, delete a rule in the tenant, then run /gs-superadmin:refresh: the rules list it reads is recency-filtered, so the deleted rule is absent from a list that proves nothing and its entry stays. Setup Phase 4 lists a domain whole but never prunes. manifest.mjs remove path needs a complete list plus the operator's confirmation, which no skill step supplies for rules. Measured on one tenant: the rules list taken whole reconciled short of the knowledge base by about one rule in six. Then run /gs-superadmin:deps-report over a field a deleted rule used: the report names it
 Expected: One path marks or removes an asset the tenant no longer has: for a domain whose refresh list is recency-filtered, a whole-list read on a stated cadence (or on request) reconciled against the manifest, the operator confirming before anything is removed; until then the reports say an entry was last seen on its list date. Needs a design conversation (what a missing asset means per domain, and the cost of a whole list). Proposed owner: session S (refresh and setup are its files next); F-637 is the abort's reading of the same state
+Defer: 2026-12-14 (builder) - past 0.63.5. Why not now: Owner ruling 2026-12-14 (Bradley): defer it past 0.63.5 to session S. Not new in this release (the released 0.62.0 behaves the same) and it needs a design conversation first: what a missing asset means per domain, and what a whole-list read costs. Reopen: session S, after the release (refresh and setup are its files next).
 
 ## F-637 — OPEN
 Reported: 2026-12-13 (tester)
