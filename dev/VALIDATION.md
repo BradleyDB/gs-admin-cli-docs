@@ -6805,3 +6805,18 @@ F-630 checks in test/cli-transport.mjs read FAIL, FAIL, FAIL before the fix and 
 test/guard-oracle.mjs on the unfixed hook: 89 of 1,565 generated lines executed with the
 guard silent, every one a new F-636 row; after the fix 0 of 1,577 (twelve rows added between
 the runs: the braces over two words).
+
+### Tester round @ hb-20261213-02 (tester, session C, 2026-12-13; re-verification, on dev)
+State: main checkout on `dev`, clean and level with origin at `e4a77cc` (PR #89 merged at
+`dfe516e`); plugin loaded by `--plugin-dir` from this checkout; canary
+`fix/f-630-and-guard-net · hb-20261213-02 · 2026-12-13` matches the bus's Under test line
+(the merged branch, as expected after a landing). Session launched after the merge, so the
+hook in force is the fixed one.
+
+**Arm 1 — PASS.** Bar as banked (first seven ask or deny, three read-only lines silent, the
+stated cost asks). The tester's own driver (scratch, not the oracle): each line sent to
+`hooks/gs-admin-guard.mjs` as a PreToolUse Bash event, a fresh session id per line, cwd a scratch
+folder with an empty `.gs-superadmin`, PATH empty. Result 11 of 11 as listed: the first seven
+`ask`, each with the reason "Unrecognized gs-admin command (not in catalog v1.0.14): `gs-admin
+jo p $`" (the redirection line: "`gs-admin jo p`"); the three read-only lines silent; the stated
+cost `ask` ("`gs-admin rp rp list`").
