@@ -664,8 +664,8 @@ the decision record, including for the retired entries.
 > - *Not spelled as the binary.* `npx @gainsight/gs-admin-cli …` (covered instead by the
 >   workspace deny rule setup merges), a node path to the CLI's entry script, a shell
 >   alias, a variable holding the name or its path that was set by an EARLIER command
->   (`$x jo p save` on a line that never mentions gs-admin), and quote-, escape- or
->   brace-mangled spellings of the name — `g""s-admin`, `gs\-admin`, `gs-admi{n..n}`. A name the shell computes ON the
+>   (`$x jo p save` on a line that never mentions gs-admin), and quote- or escape-mangled
+>   spellings of the name, or one built by braces — `g""s-admin`, `gs\-admin`, `gs-admi{n..n}`. A name the shell computes ON the
 >   line is read: `$(which gs-admin) jo p save`, `` `which gs-admin` jo p save ``,
 >   `"$(which gs-admin)" jo p save`, `$'gs-admin' jo p save`, `n=gs-admin; $n jo p save`
 >   and PowerShell's `& (Get-Command gs-admin) jo p save` all ask.
