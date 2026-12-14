@@ -482,7 +482,7 @@
  * @property {{ok: boolean, checks: Array<{id: string, ok: boolean, compared: number, mismatches: number, examples: Array<Object<string, *>>, drift: number, driftExamples: Array<Object<string, *>>}>}} reconciliation
  *   ok, mismatches and examples are about CLOSED months only. A difference in a
  *   month on or after meta.incompleteFrom is counted in drift: that month is
- *   still being written while the calls are made one after another, so two
+ *   still being written while the pull's calls are made, so two
  *   calls minutes apart can disagree without anything being wrong.
  * @property {Array<{id: string, detail: Object<string, *>}>} caveats   this snapshot's own; metric caveats live with the metric definitions
  */
@@ -551,8 +551,8 @@
  * implements the same three steps and writes its own snapshot kind.
  * @typedef {object} EngagementSourceAdapter
  * @property {string} id
- * @property {(ctx: *) => object} plan     the cheap calls, then the estimate
- * @property {(ctx: *) => object} fetch    every call, to payload files
+ * @property {(ctx: *) => Promise<object>} plan     the cheap calls, then the estimate (asynchronous: await the summary)
+ * @property {(ctx: *) => Promise<object>} fetch    every call, to payload files (asynchronous: await the summary)
  * @property {(input: *) => T10Snapshot} reduce   pure
  */
 
@@ -2569,8 +2569,9 @@ export function takeKbPullLock(kbDir, { owner, nowMs = Date.now() }) {
 /** What a knowledge-base pull lock the release could not remove is said as: the same shape as the dashboard's lockLeft. @param {{ path: string, why: string }} left */
 export const kbLockLeftOf = (left) => ({ path: left.path, why: left.why, text: `the knowledge base's pull lock could not be removed at the end (${left.why}) and was left at ${left.path}: the next pull over it takes it over on its own, because this process is gone — nothing to do` });
 /**
- * The pace the files hold, overlaid in order (the later wins): per family the seconds per call, ONE CALL AT A TIME
- * (a rate kept with `atATime` is multiplied back to that). A file that cannot be
+ * The pace the files hold, overlaid in order (the later wins): per family the seconds per call — a call's OWN length,
+ * whatever was in flight beside it when it was measured; the pull that prices from it divides by its own number in
+ * flight (sharedSecondsTable). A file that cannot be
  * read is said once through `log` and stands for nothing until the next pull rewrites it.
  * @param {string[]} paths @param {(line: string) => void} [log] @returns {?Object<string, number>}
  */
@@ -2581,10 +2582,7 @@ export function readPaceFiles(paths, log = () => {}) {
     if (!existsSync(path)) continue;
     let kept;
     try { kept = readJsonFile(path); } catch (e) { log(`the pace file ${path} cannot be read (${e instanceof Error ? e.message : String(e)}): it stands for nothing until the next pull rewrites it`); continue; }
-    // What is handed on is the rate ONE CALL AT A TIME, the way the fitted constants are: a rate measured with
-    // `atATime` calls in flight is each call's share of the clock, so it is multiplied back. The pull that prices
-    // from it divides by its own number in flight (sharedSecondsTable), whatever number the measuring pull held.
-    for (const [f, x] of Object.entries(kept?.families ?? {})) if (typeof x?.seconds === "number" && x.seconds > 0) (out ??= {})[f] = Math.round(x.seconds * Math.max(1, Number(x.atATime) || 1) * 100) / 100;
+    for (const [f, x] of Object.entries(kept?.families ?? {})) if (typeof x?.seconds === "number" && x.seconds > 0) (out ??= {})[f] = x.seconds;
   }
   return out;
 }
@@ -2601,12 +2599,10 @@ export const PACE_MEMORY_CALLS = 50;
  * measured (the kept weight capped at PACE_MEMORY_CALLS), `run` the last pull that moved it; families this pull did
  * not make are kept as they were. The write is BOOKKEEPING (F-563): a file that cannot be written is handed back as
  * `left`, never thrown — the pull it belongs to is complete whatever became of its pace.
- * A rate is one way of running's: `atATime` says how many calls were in flight side by side when it was measured
- * (absent: one at a time), and the seconds are what one more call adds to a pull run that way. A rate measured
- * another way is not averaged with this pull's: it is REPLACED (a tenant pulled one call at a time for months would
- * otherwise price the first overlapped pulls, and the plans after them, several times too long).
- * @param {string} path @param {string} run the pull's run directory name @param {?Object<string, {calls: number, seconds: number, atATime?: number}>} measured the summary's `measuredPace`
- * @returns {{ written: ?{measuredAt: string, families: Object<string, {calls: number, seconds: number, run: string, atATime?: number}>}, left: ?import("./doc-lib.mjs").BookkeepingLeft }} what the file holds now (null when nothing was measured), and the write's failure when it failed
+ * A rate is a call's own length (how long the call took, whatever was in flight beside it), so rates measured one
+ * call at a time and with calls in flight merge as they are; a pull divides by its number in flight when it prices.
+ * @param {string} path @param {string} run the pull's run directory name @param {?Object<string, {calls: number, seconds: number}>} measured the summary's `measuredPace`
+ * @returns {{ written: ?{measuredAt: string, families: Object<string, {calls: number, seconds: number, run: string}>}, left: ?import("./doc-lib.mjs").BookkeepingLeft }} what the file holds now (null when nothing was measured), and the write's failure when it failed
  */
 export function writePaceFile(path, run, measured, nowMs = Date.now()) {
   const entries = Object.entries(measured ?? {}).filter(([, x]) => x.calls > 0 && x.seconds > 0);
@@ -2616,10 +2612,9 @@ export function writePaceFile(path, run, measured, nowMs = Date.now()) {
   const families = { ...(kept?.families ?? {}) };
   for (const [f, x] of entries) {
     const k = families[f];
-    const sameWay = (k?.atATime ?? 1) === (x.atATime ?? 1);
-    const w = sameWay && k && typeof k.calls === "number" && k.calls > 0 && typeof k.seconds === "number" && k.seconds > 0 ? Math.min(k.calls, PACE_MEMORY_CALLS) : 0;
+    const w = k && typeof k.calls === "number" && k.calls > 0 && typeof k.seconds === "number" && k.seconds > 0 ? Math.min(k.calls, PACE_MEMORY_CALLS) : 0;
     const seconds = w ? Math.round(((w * k.seconds + x.calls * x.seconds) / (w + x.calls)) * 100) / 100 : x.seconds;
-    families[f] = { calls: Math.min(w + x.calls, PACE_MEMORY_CALLS), seconds, run, ...((x.atATime ?? 1) > 1 ? { atATime: x.atATime } : {}) };
+    families[f] = { calls: Math.min(w + x.calls, PACE_MEMORY_CALLS), seconds, run };
   }
   const out = { measuredAt: new Date(nowMs).toISOString(), families };
   const left = writeBookkeepingSync(path, JSON.stringify(out, null, 2) + "\n", "pace file");
@@ -2644,8 +2639,10 @@ const isRpRun = (d) => d.family in FAMILIES;
  * calls do not wait on each other's answers: the fact calls, the account names, the health reads and the samples.
  * The token read, the program list, the schemas and the describes run one after another, since each decides what
  * comes next. Each answer goes to its own file under `<runDir>/calls/`, and a call whose file is already there is
- * not made again. Which calls are made, and what each answer becomes, does not depend on how many were in flight:
- * only the order they land in the fetch log does.
+ * not made again. On a run that neither stops nor fails, which calls are made, and what each answer becomes, does
+ * not depend on how many were in flight: only the order they land in the fetch log does. On a stop or a failure the
+ * calls already in flight beside it are made and kept, so a run directory can hold a few more answers than a
+ * one-at-a-time run stopped at the same call would.
  * Stops cleanly (status "token-expired") when the next call would outlast the
  * token or the CLI says the token died; the calls already in flight then finish and are kept, and the run directory
  * stays resumable.
@@ -2658,7 +2655,14 @@ const isRpRun = (d) => d.family in FAMILIES;
  */
 export async function fetchEngagement(ctx) {
   const { params, runDir, transport, gate, kbDir = null, previous: given = null, previousStore = null, phase = "all", now = Date.now, onCall = () => {}, onProgress = () => {}, onNote = () => {}, pace = null } = ctx;
-  /** How many calls the transport holds in flight right now (it is one until a run on the long-lived process has decided its route). */
+  /**
+   * How many calls the transport holds in flight right now. The shared CLI transport answers with its overlap number
+   * until a run decides to start the CLI once per call (the switch, or a fallback), and with 1 from then on. A
+   * resumed run can reach its first batch before any call has decided the route (the program list and the schemas
+   * are reused): it is planned and laned for the overlap number, and if its first call then falls back, the lanes
+   * thin out (overlapped) and the calls are timed at their own length (execute). Its plan's minutes stay priced for
+   * the overlap it did not get; the progress line prices from what the run measures.
+   */
   const atATime = () => Math.max(1, Math.floor(Number(transport.concurrency) || 1));
   /**
    * Run `work` over `items`, at most atATime() of them at once, asked for in the list's order; the results come back
@@ -2673,20 +2677,24 @@ export async function fetchEngagement(ctx) {
     let next = 0;
     /** @type {?{error: unknown}} */
     let threw = null;
-    const lane = async () => {
-      while (next < items.length && !stop && !threw) {
+    // A lane beyond what the transport holds NOW takes nothing more (the number can only drop, to one, when a run
+    // falls back inside a batch): its calls would only wait in the transport's queue.
+    const lane = async (/** @type {number} */ k) => {
+      while (next < items.length && !stop && !threw && k < atATime()) {
         const i = next++;
         try { out[i] = await work(items[i], i); } catch (error) { threw ??= { error }; }
       }
     };
-    await Promise.all(Array.from({ length: lanes }, lane));
+    await Promise.all(Array.from({ length: lanes }, (_, k) => lane(k)));
     if (threw) throw threw.error;
     return out;
   };
   // What a call cost in wall-clock time when others were in flight beside it: its own length, shared among the calls
-  // in flight through each moment of it. The shares of every call add up to the time the pull was busy, so a pace made
-  // of them prices the calls still to make in wall-clock time at the same overlap (owner ruling 2026-12-13: elapsed,
-  // left and the next plan's estimate stay true with overlap). With one call at a time a call's share is its length.
+  // in flight through each moment of it. The shares of every call add up to the time the pull was busy, so the
+  // progress line prices the calls still to make from them, in clock time (owner ruling 2026-12-13: elapsed and left
+  // stay true with overlap). With one call at a time a call's share is its length. The pace a pull KEEPS (the
+  // summary's, the pace files') is each call's own length, as it always was: the plan that prices from it divides by
+  // the calls in flight then (sharedSecondsTable).
   /** @type {Set<{share: number}>} */
   const inFlight = new Set();
   let flightClock = performance.now();
@@ -2721,14 +2729,13 @@ export async function fetchEngagement(ctx) {
   const counts = { made: 0, reused: 0, split: 0, retried: 0 };
   /**
    * This run's own pace per family, over the calls it made (F-575): the summary carries it as the calls and the
-   * seconds per call, and a dashboard keeps it as the price of its next plan. A call's milliseconds here are its SHARE
-   * of the wall clock (flown above), so with calls in flight side by side the seconds per call are what one more call
-   * adds to the pull's length; `atATime` is the most the family's calls had in flight beside them (said only when
-   * more than one), and a pace file keeps a rate apart from one measured another way (writePaceFile).
-   * @type {Object<string, {calls: number, ms: number, atATime: number}>}
+   * seconds per call, and a dashboard keeps it as the price of its next plan. `ms` is the calls' own length (what
+   * is kept); `shareMs` their share of the wall clock while others were in flight beside them (flown above), which
+   * the progress line prices what is left from.
+   * @type {Object<string, {calls: number, ms: number, shareMs: number}>}
    */
   const paceOf = {};
-  const measuredPace = () => Object.fromEntries(Object.entries(paceOf).map(([f, x]) => [f, { calls: x.calls, seconds: Math.round(x.ms / x.calls / 10) / 100, ...(x.atATime > 1 ? { atATime: x.atATime } : {}) }]));
+  const measuredPace = () => Object.fromEntries(Object.entries(paceOf).map(([f, x]) => [f, { calls: x.calls, seconds: Math.round(x.ms / x.calls / 10) / 100 }]));
   const failed = [];
   /** @type {?{reason: string, detail: string}} */
   let stop = null;
@@ -2787,7 +2794,6 @@ export async function fetchEngagement(ctx) {
         stop = { reason: "token-expired", detail: "the token would expire before the next call returns" };
         return null;
       }
-      const lanes = atATime();
       const { r, part } = await flown(() => transport.run({ id, argv, timeoutMs: params.timeoutMs }));
       counts.made++;
       // The progress line says what was RECORDED for the call, once that is
@@ -2799,11 +2805,13 @@ export async function fetchEngagement(ctx) {
       if (r.ok) {
         // The pace is the price of a call that ANSWERED (F-575 review): a timed-out or dead attempt would price the
         // family at the timeout, or at a second.
-        const paced = (paceOf[d.family] ??= { calls: 0, ms: 0, atATime: 1 });
+        const paced = (paceOf[d.family] ??= { calls: 0, ms: 0, shareMs: 0 });
         paced.calls++;
-        paced.ms += r.ms * part;
-        // Something was in flight beside it: the family's rate is one measured at this overlap.
-        if (part < 1) paced.atATime = Math.max(paced.atATime, lanes);
+        paced.ms += r.ms;
+        // Its share of the clock, when the transport really holds more than one call in flight. On a transport that
+        // runs one at a time the call's own length is the clock (r.ms leaves out any wait for its turn), whatever
+        // was waiting beside it here.
+        paced.shareMs += r.ms * (atATime() > 1 ? part : 1);
         const file = `calls/${id}.${TEXT_FAMILIES.has(d.family) ? "txt" : "json"}`;
         if (TEXT_FAMILIES.has(d.family)) {
           say("ok");
@@ -3204,7 +3212,7 @@ export async function fetchEngagement(ctx) {
   // through the dashboard's pace file.
   const liveTable = () => {
     const t = { ...table };
-    for (const [f, x] of Object.entries(paceOf)) if (x.calls) t[f] = x.ms / x.calls / 1000;
+    for (const [f, x] of Object.entries(paceOf)) if (x.calls) t[f] = x.shareMs / x.calls / 1000;
     return t;
   };
   // The one remainder: the plan prices it now, and a stop prices it again over the records as they stand then. The
@@ -3533,8 +3541,8 @@ async function accountHistoryCalls({ params, runDir, kbDir, whoami, pages, runUn
     ...params.internalDomains.flatMap((domain) => tenant("internal", { domain })),
     ...(params.testAccounts.length ? [...tenant("test", { testAccounts: params.testAccounts }), ...params.internalDomains.flatMap((domain) => tenant("test-internal", { domain, testAccounts: params.testAccounts }))] : []),
   ];
-  // The comparison's reads do not wait on each other: side by side where the transport allows. As one after another
-  // did, nothing more is asked for once one of them has failed.
+  // The comparison's reads do not wait on each other: side by side where the transport allows. Nothing more is asked
+  // for once one of them has failed (the reads already in flight beside it finish).
   let oneFailed = false;
   if (!stopped()) {
     await runUnits(tenantUnits, async (u, sink) => {
@@ -5503,7 +5511,7 @@ async function main() {
       throw e;
     }
     await accountTransport.close();
-    const head = { mode, runDir, status: summary.status, calls: summary.calls, failed: summary.failed, ...(summary.stopped ? { stopped: summary.stopped } : {}), resolution: summary.resolution ?? null };
+    const head = { mode, runDir, status: summary.status, calls: summary.calls, ...(summary.cliRoute ? { cliRoute: summary.cliRoute } : {}), failed: summary.failed, ...(summary.stopped ? { stopped: summary.stopped } : {}), resolution: summary.resolution ?? null };
     if (summary.status !== "ok") await finish({ ok: false, ...head }, EXIT[summary.status] ?? EXIT.failed);
     const said = accountResolutionText(summary.resolution);
     if (said) await finish({ ok: false, ...head, status: "needs-pick", error: said }, EXIT["needs-pick"]);

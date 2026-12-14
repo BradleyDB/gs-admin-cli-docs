@@ -103,14 +103,14 @@ const argvLines = () => (existsSync(join(STATE, "argv.jsonl")) ? readFileSync(jo
 const argvRecords = () => (existsSync(join(STATE, "argv.jsonl")) ? readFileSync(join(STATE, "argv.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
 /**
  * The seconds one more call of each family adds to a pull holding `n` calls in flight, summed up here apart from the
- * engine: the fitted constants with the pace files laid over them (a rate kept with `atATime` is a call's share of the
- * clock, so it is multiplied back to its one-at-a-time length), and every family a pull asks for side by side divided
- * by `n`. The families it never asks for side by side are listed HERE, by hand, not read from the engine.
+ * engine: the fitted constants with the pace files laid over them (each a call's own length), and every family a pull
+ * asks for side by side divided by `n`. The families it never asks for side by side are listed HERE, by hand, not
+ * read from the engine.
  */
 const ONE_AFTER_ANOTHER = new Set(["whoami", "programs", "schema", "describe", "sent-since", "account-lookup", "account-pick", "account-days"]);
 const paceTableBy = (files, n) => {
   const t = { ...CALL_SECONDS };
-  for (const f of files) if (existsSync(f)) for (const [fam, x] of Object.entries(readJson(f).families)) if (x.seconds > 0) t[fam] = Math.round(x.seconds * (x.atATime ?? 1) * 100) / 100;
+  for (const f of files) if (existsSync(f)) for (const [fam, x] of Object.entries(readJson(f).families)) if (x.seconds > 0) t[fam] = x.seconds;
   const share = (/** @type {string} */ fam, /** @type {number} */ s) => (ONE_AFTER_ANOTHER.has(fam) ? s : Math.round((s / n) * 1000) / 1000);
   /** @type {Record<string, number>} */
   const shared = Object.fromEntries(Object.entries(t).map(([fam, s]) => [fam, share(fam, s)]));
@@ -493,25 +493,13 @@ try {
   check("F-575 (4) the pace merge is the calls-weighted mean (a: 2 calls at 1 s then 2 at 3 s read 2 s over 4 calls), the kept weight capped at PACE_MEMORY_CALLS (b: 100 calls at 10 s weigh 50 against 50 at 20 s: 15 s, 50 calls kept), a family first seen taken as measured (c: 5 s, 1 call), every family naming the pull that moved it; the write hands back what the file holds and no failure",
     PACE_MEMORY_CALLS === 50 && m.a.seconds === 2 && m.a.calls === 4 && m.a.run === "run-2" && m.b.seconds === 15 && m.b.calls === 50 && m.b.run === "run-2" && m.c.seconds === 5 && m.c.calls === 1 && merged.written?.families.b.seconds === 15 && merged.left === null, m);
   mkdirSync(join(overlayDir, "dir.json"));
-  // A rate is one way of running's (calls in flight side by side, or one at a time): a pull that ran another way
-  // REPLACES the kept rate, never averages with it; one that ran the same way merges as above; a family the pull did
-  // not make keeps its rate and its mark.
-  writePaceFile(join(overlayDir, "ways.json"), "run-1", { a: { calls: 40, seconds: 9 }, b: { calls: 40, seconds: 9 }, c: { calls: 10, seconds: 4, atATime: 3 }, d: { calls: 5, seconds: 2, atATime: 2 } });
-  const ways = writePaceFile(join(overlayDir, "ways.json"), "run-2", { a: { calls: 10, seconds: 3, atATime: 3 }, b: { calls: 10, seconds: 3 }, c: { calls: 10, seconds: 2, atATime: 3 }, e: { calls: 1, seconds: 1, atATime: 3 } }).written?.families ?? {};
-  const back = writePaceFile(join(overlayDir, "ways.json"), "run-3", { a: { calls: 4, seconds: 9 }, c: { calls: 2, seconds: 5, atATime: 2 } }).written?.families ?? {};
-  check("the pace of a pull that ran another way (three calls in flight after one at a time, or back) replaces the kept rate and takes its mark; the same way merges by the calls-weighted mean; a family not made keeps its rate and mark",
-    ways.a.seconds === 3 && ways.a.calls === 10 && ways.a.atATime === 3 && ways.a.run === "run-2" &&
-      ways.b.seconds === 7.8 && ways.b.calls === 50 && ways.b.atATime === undefined &&
-      ways.c.seconds === 3 && ways.c.calls === 20 && ways.c.atATime === 3 &&
-      ways.d.seconds === 2 && ways.d.atATime === 2 && ways.d.run === "run-1" && ways.e.atATime === 3 &&
-      back.a.seconds === 9 && back.a.calls === 4 && back.a.atATime === undefined && back.c.seconds === 5 && back.c.calls === 2 && back.c.atATime === 2,
-    { ways, back });
-  // What a plan reads from the files is each family's rate ONE CALL AT A TIME: a rate kept with atATime is a call's
-  // share of the clock and is multiplied back; a later quote of a plan made with calls in flight divides the families
-  // a pull asks for side by side by that number again, and no other.
-  const readBack = readPaceFiles([join(overlayDir, "ways.json")]);
-  check("a pace file's rates are read back one call at a time: seconds times atATime for a rate measured with calls in flight, the seconds as they are otherwise",
-    readBack?.a === 9 && readBack.b === 7.8 && readBack.c === 10 && readBack.d === 4 && readBack.e === 3, readBack);
+  // A kept rate is a call's own length, however the pull that measured it ran, so rates from a pull with calls in
+  // flight and from one at a time merge as they are; the files carry no mark of how a pull ran, and a later quote of a
+  // plan made with calls in flight divides the families a pull asks for side by side by that plan's number.
+  writePaceFile(join(overlayDir, "ways.json"), "run-1", { a: { calls: 40, seconds: 9 } });
+  const ways = writePaceFile(join(overlayDir, "ways.json"), "run-2", { a: { calls: 10, seconds: 3 } }).written?.families ?? {};
+  check("a pace file keeps each call's own length and nothing about how the pull ran: two pulls merge by the calls-weighted mean (40 calls at 9 s, 10 at 3 s: 7.8 s over 50) and an entry holds calls, seconds and run alone",
+    ways.a.seconds === 7.8 && ways.a.calls === 50 && Object.keys(ways.a).sort().join() === "calls,run,seconds" && readPaceFiles([join(overlayDir, "ways.json")])?.a === 7.8, ways);
   const estAt = (atATime) => ({ mode: "full", full: { calls: 12, seconds: 1, byFamily: { account: 10, programs: 2 } }, thisRun: { calls: 12, seconds: 1, byFamily: { account: 10, programs: 2 } }, secondsPerCall: {}, ...(atATime ? { atATime } : {}) });
   check("a quote of a plan made with four calls in flight re-prices the families a pull asks for side by side at a quarter of the rate read (10 account calls at 8 s: 20 s) and the one-after-another reads at theirs (2 program lists at 3 s: 6 s); a plan made one at a time at the full rate (86 s)",
     repriceEstimate(estAt(4), { account: 8, programs: 3 })?.full.seconds === 26 && repriceEstimate(estAt(0), { account: 8, programs: 3 })?.full.seconds === 86,
@@ -769,6 +757,7 @@ try {
         matches?.ok === true && matches.compared > 0 && acct.json.against?.basis === "class" && isDeepStrictEqual(readJson(page.replace(/[.]html$/, ".json")).meta.params.internalDomains, spec.sources[0].params.internalDomains) &&
         made.every((a) => a === "whoami" || /^--json (rp (run|schema)|jo p (list|describe)) /.test(a)) && readFileSync(page, "utf8").includes(`dashboard.mjs account ${SLUG} --account-id ${kept} --kb acme-prod`),
       [kept, acct.json ?? acct.stderr.slice(-400)]);
+    check("ACC-2 the dashboard's account timeline names the route its calls ran on, as the refresh's pull block does", acct.json?.cliRoute?.ran === "process" && acct.json.cliRoute.fellBack === false && acct.json.cliRoute.calls.process > 0, acct.json?.cliRoute);
     check("ACC-2 the timeline page takes the dashboard's look (its theme's tokens and logo, when the dashboard has them) and names no contact", !spec.theme || (readFileSync(page, "utf8").includes(spec.theme.logo ?? "") && !/[\w.+-]+@[\w-]+\.[\w.]+/.test(readFileSync(page, "utf8").split('<script type="module">')[0])));
     const pick = run("account", [SLUG, "--account-name", "Acme Customer 05"]);
     check("ACC-2 a name two accounts share answers with a pick list and its own exit code: each candidate's GSID and sends over the same days, nothing pulled and no page written",

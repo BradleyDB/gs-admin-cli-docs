@@ -27,10 +27,12 @@
 //   FAKE_STATE   a directory: fault counters persist in faults.json, every
 //                call appends its argv to argv.jsonl (with `route`: "spawn" or
 //                "process"), and a lock file marks a CLI START in flight (a
-//                second start that finds it records an overlap — the suite
-//                asserts there is none; a tool call on the long-lived process
-//                starts nothing and records instead `inFlight`, how many tool
-//                calls the server held when it arrived, itself included);
+//                second start that finds it, or one that arrives while the
+//                long-lived server holds a tool call, records an overlap — the
+//                suite asserts there is none; a tool call on the long-lived
+//                process starts nothing and records instead `inFlight`, how
+//                many tool calls the server held when it arrived, itself
+//                included, which the suite holds to the overlap asked for);
 //                saved reports (rp create / update, NAT-2) persist in
 //                reports.json
 // `--mcp` mode only:
@@ -96,7 +98,14 @@ if (!process.argv.includes("--mcp")) {
   const argv = process.argv.slice(2);
   const lock = state ? join(state, "in-flight.lock") : null;
   if (state) {
-    appendFileSync(join(state, "argv.jsonl"), JSON.stringify({ argv, overlap: existsSync(lock), route: "spawn" }) + "\n");
+    // A CLI start overlaps when another start is in flight, or when a long-lived server holds tool calls right now.
+    const heldFile = join(state, "server-held");
+    // The file holds "<calls held> <server pid>": a server that was killed left it behind, and holds nothing.
+    const [n, pid] = existsSync(heldFile) ? readFileSync(heldFile, "utf8").split(" ").map(Number) : [0, 0];
+    let alive = false;
+    try { alive = pid > 0 && process.kill(pid, 0); } catch { /* gone */ }
+    const held = alive ? n || 0 : 0;
+    appendFileSync(join(state, "argv.jsonl"), JSON.stringify({ argv, overlap: existsSync(lock) || held > 0, route: "spawn" }) + "\n");
     writeFileSync(lock, String(process.pid));
   }
   const res = answerCall(argv, { route: "spawn" });
@@ -118,6 +127,10 @@ if (!process.argv.includes("--mcp")) {
   const delayMs = Number(process.env.FAKE_MCP_DELAY_MS ?? 0);
   const hangOn = process.env.FAKE_MCP_HANG ? JSON.parse(process.env.FAKE_MCP_HANG) : [];
   let held = 0;
+  // How many tool calls this server holds right now, kept where a CLI start can read it (the spawn branch above):
+  // a start beside held calls is an overlap. Cleared when the server leaves.
+  const noteHeld = () => { if (state) writeFileSync(join(state, "server-held"), `${held} ${process.pid}`); };
+  process.on("exit", () => { if (state) try { rmSync(join(state, "server-held"), { force: true }); } catch { /* the folder is gone */ } });
   let toolCalls = 0;
   /** A call's flags and values as one string: what stays equal when its path is spelled another way. @param {string[]} a */
   const flagTail = (a) => { const i = a.findIndex((t, k) => k > 0 && t.startsWith("-")); return i < 0 ? "" : a.slice(i).join(" "); };
@@ -126,6 +139,7 @@ if (!process.argv.includes("--mcp")) {
       const argv = toolCallToArgv(catalog, m.params?.name, m.params?.arguments, harnessFault);
       if (!argv) { send({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: `fake: tool ${m.params?.name} not found` } }); return; }
       held++;
+      noteHeld();
       // The transport's first-call comparison: this server's FIRST tool call, carrying the flags of the CLI start
       // logged just before it. It is the caller's same call asked a second way, and is marked so (`compare`): a
       // suite that counts what a run fetched leaves it out.
@@ -146,6 +160,7 @@ if (!process.argv.includes("--mcp")) {
       const res = answerCall(argv, { route: "process" });
       const answerNow = () => {
         held--;
+        noteHeld();
         // A failure is re-wrapped as the CLI wraps a thrown error (mcp-generator.js at 1.0.14): the message is the
         // stderr text with BaseCommand.catch's `Error: ` prefix removed, so the sentences are the captured ones the
         // spawn side prints, never written for this route. A warning beside a good answer went to the server's own

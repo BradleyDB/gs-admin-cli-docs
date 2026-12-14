@@ -39,7 +39,7 @@ import { STEP_REMAINDER,
   resolveAccountParams, reduceAccountTimeline, loadAccountRun, parseLast, accountResolutionText, reconcileWithDashboard,
   rankFromStore, accountStoreText, decodeAccountStore,
 } from "../scripts/engagement.mjs";
-import { readLinkTracking } from "../scripts/doc-lib.mjs";
+import { readLinkTracking, CLI_OVERLAP_DEFAULT } from "../scripts/doc-lib.mjs";
 import { buildReport } from "../scripts/engagement-report.mjs";
 // The T-10 read floor and the tables the adapter counts with live in the query
 // module (ENG-4); the adapter imports them, and so does this suite.
@@ -115,11 +115,11 @@ const mapSeq = async (list, f) => { const out = []; for (let i = 0; i < list.len
 const copyOf = (s) => withStore(JSON.parse(JSON.stringify(s)), storeOf(s));
 /**
  * One pull through the in-process transport. Returns everything a check may want.
- * @param {{variant?: *, raw?: *, faults?: Array<*>, previous?: *, previousStore?: *, kb?: boolean|string, phase?: "all"|"plan", runDir?: ?string, now?: () => number, gate?: (argv: string[]) => ?string, linkSettings?: *, overlap?: number, delayMs?: number, slow?: ?{match: string, ms: number}}} [opts]
+ * @param {{variant?: *, raw?: *, faults?: Array<*>, previous?: *, previousStore?: *, kb?: boolean|string, phase?: "all"|"plan", runDir?: ?string, now?: () => number, gate?: (argv: string[]) => ?string, linkSettings?: *, overlap?: number, delayMs?: number, slow?: ?{match: string, ms: number}, saidMs?: ?number, dropAfter?: ?number}} [opts]
  *   kb: true for the suite's KB, or a KB directory; overlap and delayMs: how many calls the transport holds in
  *   flight, and how long after it was asked for each answer lands (one at a time and at once, unless given)
  */
-async function pull({ variant = {}, raw = {}, faults = [], previous = null, previousStore = storeOf(previous), kb = false, phase = "all", runDir = null, now, gate = GATE, linkSettings = null, overlap = 1, delayMs = 0, slow = null } = {}) {
+async function pull({ variant = {}, raw = {}, faults = [], previous = null, previousStore = storeOf(previous), kb = false, phase = "all", runDir = null, now, gate = GATE, linkSettings = null, overlap = 1, delayMs = 0, slow = null, saidMs = null, dropAfter = null } = {}) {
   const tenant = buildTenant(variant);
   const dir = runDir ?? join(ROOT, `run-${++runSeq}`);
   const argv = [];
@@ -129,21 +129,26 @@ async function pull({ variant = {}, raw = {}, faults = [], previous = null, prev
   // `overlap` more than 1 with a `delayMs`: the transport holds that many calls in flight (each answer lands
   // delayMs after it was asked for), and `flight.most` is the most it ever held. One at a time otherwise, as a
   // plain function, exactly as before the pull could overlap.
-  const flight = { now: 0, most: 0 };
+  const flight = { now: 0, most: 0, asked: 0, mostAfterDrop: 0 };
   const answerOf = (req) => {
     argv.push(req.argv);
     let r = applyFaults(faults, counts, req.argv);
     let warn = "";
     if (r?.warn) { warn = r.stderr; r = null; }
     r ??= answer(req.argv, tenant);
-    return { ok: r.status === 0, status: r.status, stdout: r.stdout, stderr: [warn, r.stderr].filter(Boolean).join("\n"), timedOut: false, ms: delayMs };
+    return { ok: r.status === 0, status: r.status, stdout: r.stdout, stderr: [warn, r.stderr].filter(Boolean).join("\n"), timedOut: false, ms: saidMs ?? delayMs };
   };
   const transport = {
     name: "fake",
-    concurrency: overlap,
+    // `dropAfter`: the transport holds `overlap` calls in flight until it has been asked for that many calls, and one
+    // from then on (a run that falls back to one CLI start per call inside a batch). `flight.mostAfterDrop` is the
+    // most it then held among calls asked for once the ones in flight at the drop had landed.
+    get concurrency() { return dropAfter != null && flight.asked >= dropAfter ? 1 : overlap; },
     run(req) {
       if (!(delayMs > 0)) return answerOf(req);
+      flight.asked++;
       flight.most = Math.max(flight.most, ++flight.now);
+      if (dropAfter != null && flight.asked > dropAfter + overlap) flight.mostAfterDrop = Math.max(flight.mostAfterDrop, flight.now);
       const r = answerOf(req);
       // `slow`: the calls whose command line holds its `match` land that much later, so answers land out of the plan's order.
       const ms = slow && req.argv.join(" ").includes(slow.match) ? slow.ms : delayMs;
@@ -580,16 +585,38 @@ try {
     // The two fact families with the most calls: every call of theirs had others in flight beside it.
     const busiest = ["template", "account"].filter((f) => (three.summary.measuredPace[f]?.calls ?? 0) >= 6);
     const secondsOf = (run) => Object.values(run.summary.measuredPace).reduce((s, x) => s + x.calls * x.seconds, 0);
-    check("overlap pace: one at a time every family's seconds per call are the call's own length, and no rate says it was shared",
-      Object.values(one.summary.measuredPace).every((x) => x.seconds === DELAY / 1000 && x.atATime === undefined), one.summary.measuredPace);
-    check("overlap pace: with three in flight a family's seconds per call are its share of the wall clock (about a third), marked as measured three at a time; a read that ran alone keeps its own length",
-      busiest.length === 2 && busiest.every((f) => three.summary.measuredPace[f].seconds <= (DELAY / 1000) * 0.5 && three.summary.measuredPace[f].atATime === 3) &&
-        three.summary.measuredPace.whoami.seconds === DELAY / 1000 && three.summary.measuredPace.whoami.atATime === undefined && secondsOf(three) < secondsOf(one) * 0.6,
+    // What a pull KEEPS as its pace is each call's own length, whatever was in flight beside it (the plan that prices
+    // from it divides by the calls in flight then): the same figures one at a time and three at once.
+    check("overlap pace: the pace a pull keeps is each call's own length, the same with three in flight as one at a time, and carries no mark of how it ran",
+      busiest.length === 2 && Object.values(one.summary.measuredPace).every((x) => x.seconds === DELAY / 1000 && Object.keys(x).sort().join() === "calls,seconds") &&
+        Object.values(three.summary.measuredPace).every((x) => x.seconds === DELAY / 1000 && Object.keys(x).sort().join() === "calls,seconds") && secondsOf(three) === secondsOf(one),
       [three.summary.measuredPace, secondsOf(three), secondsOf(one)]);
+    // What the PROGRESS line prices the calls left from is each call's share of the clock. The transport here says
+    // every call took 6 s (and answers in a few milliseconds): once no family is priced from the plan any more, a
+    // call left costs about 6 s one at a time and about 2 s with three in flight.
+    const SAID = 6000;
+    // The part of "left" priced from what the run measured (left less the plan's part), at its largest over the run:
+    // the same calls are left at that point either way, so the two runs differ by the price of a call alone.
+    const measuredLeft = (run) => Math.max(0, ...run.progressLines.map((x) => x.p.leftSeconds - x.p.planSeconds));
+    // A mass-send day at a small page: the account family is cut into many calls, so many are still left once every family has been seen.
+    const manyCalls = { variant: { massDay: true }, raw: { pageSize: 20 } };
+    const leftOne = measuredLeft((await pull({ ...manyCalls, delayMs: 5, saidMs: SAID })));
+    const leftThree = measuredLeft((await pull({ ...manyCalls, overlap: 3, delayMs: 5, saidMs: SAID })));
+    check("overlap progress: what is left is priced at each call's share of the clock — with three in flight the measured part of \"left\" is about a third of what it is one at a time, for the same calls",
+      leftOne > 120 && leftThree / leftOne > 0.2 && leftThree / leftOne < 0.5,
+      [leftOne, leftThree]);
     check("overlap progress: the line ends by saying how many calls are in flight, and the record carries it; one at a time neither does (owner ruling 2026-12-13)",
       three.progressLines.length >= 2 && three.progressLines.every((x) => x.p.atATime === 3 && x.line.endsWith(", 3 calls at a time") && /^progress: \d+ of about \d+ calls made this run · /.test(x.line)) &&
         one.progressLines.length >= 2 && one.progressLines.every((x) => !("atATime" in x.p) && !/calls at a time/.test(x.line) && / at this run's pace(?: \(.*\))?$|not yet seen\)$/.test(x.line)),
       [three.progressLines.at(-1)?.line, one.progressLines.at(-1)?.line]);
+    // A transport that stops holding calls side by side in the middle of a batch (a run that falls back to one CLI
+    // start per call there): the lanes thin out to one instead of queueing calls behind it, the progress line stops
+    // saying how many at a time, and the pull still reduces to the same snapshot.
+    const dropped = (await pull({ kb: true, overlap: 3, delayMs: 10, dropAfter: 30 }));
+    check("overlap dropped mid-batch: once the transport holds one call at a time the pull asks for one at a time (no call queued beside another), its later progress lines say nothing of calls at a time, and the snapshot is the same",
+      dropped.flight.most === 3 && dropped.flight.mostAfterDrop === 1 && dropped.summary.status === "ok" && isDeepStrictEqual(dropped.snapshot, base.snapshot) &&
+        dropped.progressLines.length >= 2 && !/calls at a time/.test(dropped.progressLines.at(-1).line),
+      [dropped.flight, dropped.summary.status, dropped.progressLines.at(-1)?.line]);
     // The PLAN is priced for the calls the pull holds in flight: a family the pull asks for side by side at a third
     // of its one-at-a-time price with three in flight; the reads that always run one after another, and what the
     // plan proposes describe-batch should fetch (one after another too), at their own.
@@ -1376,7 +1403,14 @@ try {
       // once on each route.
       resumed.code === 0 && resumed.json?.ok === true && resumed.json.calls.reused >= 15 && lines.length - before === resumed.json.cliRoute.calls.spawn + resumed.json.cliRoute.calls.process &&
         lines.length - before === resumed.json.calls.made + (resumed.json.cliRoute.ran === "process" ? 1 : 0) && existsSync(out) && resumed.json.reconciled === true, resumed.json ?? resumed.stderr);
-    check("gs-admin calls run one at a time: across both invocations no call started while another was in flight", lines.length >= 30 && lines.every((l) => l.overlap === false), [lines.length, lines.filter((l) => l.overlap).length]);
+    // A CLI START never has company: no other start, and no tool call held by the long-lived process (the stand-in
+    // marks either as an overlap). Tool calls on the one process may: never more than the overlap asked for (the
+    // default here), and with the stand-in answering at once, in fact one at a time.
+    const cliStarts = lines.filter((l) => l.route === "spawn");
+    const toolCalls = lines.filter((l) => l.route === "process");
+    check("gs-admin calls run one at a time wherever a call is a CLI start: across both invocations no CLI start began while another start, or a tool call on the long-lived process, was in flight; and the process never held more tool calls than the overlap asked for",
+      lines.length >= 30 && cliStarts.length >= 4 && cliStarts.every((l) => l.overlap === false) && toolCalls.length >= 20 && toolCalls.every((l) => l.inFlight >= 1 && l.inFlight <= CLI_OVERLAP_DEFAULT) && cliStarts.length + toolCalls.length === lines.length,
+      [lines.length, cliStarts.filter((l) => l.overlap).length, Math.max(0, ...toolCalls.map((l) => l.inFlight))]);
     check("the summary a caller sees carries counts and verdicts, never rows: bulk JSON does not reach stdout (the bound grew by the per-family pace table, F-575: calls and seconds per call, counts again; and once more by the plan's full pull by family with the table it priced at — the re-pricing inputs, F-575's owed item — counts and seconds again, never rows; and by the route the run's calls took, cliRoute: counts and one reason, never rows)", JSON.stringify(resumed.json).length < 10000 && resumed.json.rows.byTemplate > 0 && !("facts" in resumed.json) && !JSON.stringify(resumed.json).includes("Welcome to Acme"), JSON.stringify(resumed.json).length);
     const snap = JSON.parse(readFileSync(out, "utf8"));
     const golden = { ...snap, meta: { ...snap.meta, cliVersion: "fixture", pluginVersion: "fixture" } };
@@ -2526,6 +2560,8 @@ try {
     const produced = proc.code === 0 ? JSON.parse(readFileSync(tlOut, "utf8")) : null;
     const tlGolden = produced ? { ...produced, meta: { ...produced.meta, cliVersion: "fixture", pluginVersion: "fixture" } } : null;
     if (WRITE_GOLDEN && tlGolden) writeFileSync(TL_GOLDEN, JSON.stringify(tlGolden, null, 1) + "\n");
+    check("ACC-1 through the real process: the account command's summary names the route its calls ran on (the long-lived process, no fallback), as a pull's does",
+      proc.json?.cliRoute?.ran === "process" && proc.json.cliRoute.fellBack === false && proc.json.cliRoute.calls.process > 0 && proc.json.cliRoute.overlap === CLI_OVERLAP_DEFAULT, proc.json?.cliRoute ?? proc.stderr.slice(-300));
     check("ACC-1 through the real process: the account command exits 0 with a summary of counts and verdicts (never rows), and its timeline equals the committed fixture timeline (versions aside) and the in-process pull's",
       proc.code === 0 && proc.json?.ok === true && proc.json.account?.key === "co-01" && proc.json.sent > 0 && !("facts" in proc.json) && isDeepStrictEqual(tlGolden, JSON.parse(readFileSync(TL_GOLDEN, "utf8"))) && isDeepStrictEqual(tlGolden?.facts, one.timeline.facts),
       proc.json ?? proc.stderr.slice(-400));

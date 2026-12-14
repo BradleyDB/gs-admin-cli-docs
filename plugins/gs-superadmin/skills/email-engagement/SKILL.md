@@ -37,11 +37,9 @@ Each is a one-line reminder; the full rule lives where the pointer says.
 - **Read-only tenant.** The pull issues only catalogued non-mutating commands (`whoami`,
   `rp run`, `rp schema`, `jo p list`, `jo p describe`, `jo email template`) and its scripts
   refuse any other (rule canon: operating model, "Read-only by default").
-- **One `gs-admin` command at a time.** Never start a second `gs-admin` command, or a
-  second script that makes CLI calls, while one is running (rule canon:
-  `/gs-superadmin:email-report`, Ground rules). What a script does inside its own run is
-  the script's: a pull sends its report runs to one long-lived CLI process it starts
-  itself, a few in flight at once, and that is still one command to you.
+- **One `gs-admin` command at a time.** Never start a second `gs-admin` command or
+  script while one is running; a pull's own calls in flight are still one command (rule
+  canon: `/gs-superadmin:email-report`, Ground rules).
 - **Single-quote every name and value** you pass (rule canon: operating model, "How to
   drive gs-admin", shell quoting).
 - **Bulk JSON stays on disk.** Payloads, snapshots and specs are files; read only the
@@ -661,9 +659,10 @@ call and every tenth made call after, or after a minute with no line; the "left"
 prices each remaining call family at the pace this run has measured for it and the plan's
 price for a family not yet seen, and the line shows the split (`<measured> at this run's
 pace; the plan's <guess> for N families not yet seen`) — and keeps the same figures in the
-run's `progress.json`. When the pull holds more than one call in flight the line ends
-`, <N> calls at a time` (`atATime` in `progress.json`); elapsed and left are clock time
-either way, so quote them as they stand and never divide or multiply them by N. On the first pull ever made on a knowledge base the plan's part is
+run's `progress.json`. When the pull may hold more than one call in flight the line ends
+`, <N> calls at a time` (`atATime` in `progress.json`: the most it holds at once, not a
+count of the moment); elapsed and left are clock time either way, so quote them as they
+stand and never divide or multiply them by N. On the first pull ever made on a knowledge base the plan's part is
 the fitted constants and can read high; every later plan on that knowledge base, a new
 dashboard's first included, prices from the pulls already measured there. When the user asks how long is left, run
 `node .gs-superadmin/plugin/scripts/dashboard.mjs status <dash> --kb <slug>` and quote its
@@ -677,10 +676,9 @@ pull on the knowledge base (`<kb>/engagement-pace.json`, which every pull over i
 under the dashboard's own `pace.json` beside its spec; only the first pull ever made on
 the knowledge base is priced from the plan's own figures. A plan's minutes are clock
 time for the number of calls the pull holds in flight: the kept rates are divided by that
-number for the report runs a pull asks for side by side, which is a first estimate until
-a pull has run that way on the knowledge base (the first pull on this plugin version, or
-after `GS_SUPERADMIN_CLI_OVERLAP` or `GS_SUPERADMIN_CLI_ROUTE` was set or unset); the
-pull's own progress line prices from what it measures as it runs.
+number for the report runs a pull asks for side by side, which is an estimate (a report
+run takes a little longer with others in flight beside it); the pull's own progress line
+prices from what it measures as it runs.
 
 By exit code:
 

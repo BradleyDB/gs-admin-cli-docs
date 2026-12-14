@@ -438,6 +438,22 @@ for (const [label, fakeEnv, opts, whyRe] of /** @type {Array<[string, Record<str
     { crashed, after: after.ok }
   );
 }
+// The line the rule draws: a process that dies BEFORE it has answered any
+// tool call is still at its start, and its words are the call's. A fresh
+// process that prints the re-login sentence and exits on its first call is a
+// dead token, whichever call meets it.
+{
+  const { t, call } = make({ FAKE_MCP_EXIT_ON: "2,3", FAKE_MCP_WARN_ON: "3" });
+  await call("r-1");
+  const crashed = await call("r-2");
+  const dead = await call("r-3");
+  await t.close();
+  check(
+    "F-615: a process that had answered (the run's first call) and then crashes keeps its words apart; the FRESH process that exits on its first call with the re-login sentence is an auth death",
+    crashed.ok === false && crashed.stderr === "" && !isAuthDeath(crashed) && dead.ok === false && dead.route === "process" && isAuthDeath(dead) && /Run `gs-admin login` to authenticate/.test(dead.stderr) && dead.processStderr === undefined,
+    { crashed, dead }
+  );
+}
 // The same rule through the engagement pull's own adapter (engagement.mjs
 // pullTransport), whose classifier reads the adapter's `stderr`: the crash is
 // not a dead token there either, a tool error that IS the re-login sentence
@@ -585,6 +601,30 @@ const mostInFlight = (lines) => {
   );
   check("overlap timeout: nothing is spawned for it, and the run stays on the process", count("spawn") === 1 && rep.route === "process" && rep.fellBack === false, rep);
 }
+// A call sent again that is caught by another call's timeout a SECOND time
+// comes back as a timeout itself, never as a failure with nothing said.
+{
+  // Tool calls 2, 3 and 4 go out together and 3 hangs: its timeout ends the process under 2 and 4, which are sent
+  // again as calls 5 and 6 (each answer is due 900 ms after it arrives). A little later a second hung call, 7, is
+  // asked for beside them with a short timeout: it ends the fresh process under the two calls already sent again.
+  const { t, count } = make({ FAKE_MCP_DELAY_MS: "900", FAKE_MCP_HANG: "3,7" }, { concurrency: 3 });
+  const run = (id, timeoutMs) => t.run({ argv: [...DESCRIBE, "--id", id], timeoutMs });
+  await run("r-0", 20_000);
+  const bystanders = [run("r-1", 20_000), run("r-3", 20_000)];
+  const hung1 = await run("r-2", 300);
+  await new Promise((r) => setTimeout(r, 100));
+  const hung2 = await run("r-4", 300);
+  const [a, b] = await Promise.all(bystanders);
+  const rep = t.report();
+  const after = await run("r-5", 20_000);
+  await t.close();
+  check(
+    "overlap timeout twice: a call sent again and then caught by another call's timeout a second time comes back as a timeout (the caller's own rule for one applies), not as a failure with nothing said, and is not sent a third time",
+    hung1.timedOut === true && hung2.timedOut === true && [a, b].every((r) => r.ok === false && r.timedOut === true && r.route === "process" && r.why === "timed out after 300ms" && r.stderr === "") &&
+      rep.resent === 2 && rep.processStarts === 2 && count("mcp-call") === 1 + 3 + 2 + 1 + 1 && after.ok,
+    { a, b, rep, calls: count("mcp-call") }
+  );
+}
 // A process that exits with several calls in flight cannot say which it died
 // of: each is sent again once. One in flight at a second death fails.
 {
@@ -605,8 +645,8 @@ const mostInFlight = (lines) => {
   const next = await twice.call("r-4");
   await twice.t.close();
   check(
-    "overlap exit: a call in flight when the process dies a SECOND time fails with that exit, and is not sent a third time",
-    got2.every((r) => r.ok === false && r.route === "process" && /^the CLI process exited \(3\)/.test(r.why ?? "") && r.stderr === "" && !r.timedOut) && rep2.resent === 3 && twice.count("mcp-call") <= 1 + 3 + 3 + 1 && next.ok,
+    "overlap exit: a call in flight when the process dies a SECOND time fails with that exit, and is not sent a third time (the second process had answered nothing, so its words are the calls')",
+    got2.every((r) => r.ok === false && r.route === "process" && /^the CLI process exited \(3\)/.test(r.why ?? "") && /simulated CLI crash/.test(r.stderr) && r.processStderr === undefined && !r.timedOut) && rep2.resent === 3 && twice.count("mcp-call") <= 1 + 3 + 3 + 1 && next.ok,
     { got2, rep2 }
   );
 }

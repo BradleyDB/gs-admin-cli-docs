@@ -2589,19 +2589,25 @@ export function resolveCliArgv({ binOpt, fail }) {
 // say which of them it died of, so each is sent again once; one that is in
 // flight when a process dies a second time fails with that exit. A lone call
 // in flight is never sent again: that is the one-at-a-time behaviour, unmoved.
+// A call sent again that is caught by ANOTHER call's timeout a second time
+// comes back as a timeout itself (the caller's own rule for a timeout then
+// applies to it), never as a failure of its own with nothing said.
 //
 // Which error text belongs to which call (bus F-615). A result's `stderr` is
 // what every classifier reads (isAuthDeath, the callers' own), so it carries
 // only text that is ABOUT THAT CALL: a spawn's stderr; a tool error's message;
-// and, for a process that never finished its handshake, what it wrote, since
-// nothing but its start can be meant. A process that dies AFTER it has
-// answered wrote its stderr about no call in particular (a warning beside an
-// earlier answer, a crash under several calls at once): the calls it fails
-// carry that text in `processStderr`, for a person, and an empty `stderr`. So
-// a re-login sentence printed beside an answered call can never make a later
-// crash read as a dead token; a token that really died is reported by the
-// CLI as a tool error on the call that met it, and a fresh process meets it
-// again on its first call.
+// and, for a process that has answered NOTHING yet (its handshake failed, or
+// it died before its first tool answer), what it wrote: nothing but its start
+// and the calls that met it can be meant, and a server that exits at once
+// with the re-login sentence is a dead token. A process that dies AFTER it
+// has answered a call wrote its stderr about no call in particular (a warning
+// beside an earlier answer, a crash under several calls at once): the calls
+// it fails carry that text in `processStderr`, for a person, and an empty
+// `stderr`. So a re-login sentence printed beside an answered call can never
+// make a later crash read as a dead token; a token that dies mid-run is
+// reported by the CLI as a tool error on the call that met it, and if a
+// server exited on it instead, the fresh process the next call starts would
+// meet it before answering anything.
 //
 // The child is ended on every exit path: close() ends its stdin (the CLI's
 // server exits on that) and kills it after a grace period; the child and its
@@ -2640,11 +2646,13 @@ export function resolveCliRoute({ env = process.env, fail }) {
 // several times its own length). The default is the best of 1 to 4 as
 // measured on the finished code with build/pull-route-judge.mjs (owner ruling
 // 2026-12-13: from a production tenant, after a sandbox pass). Measured
-// 2026-12-13 at CLI 1.0.14, one pull of about a hundred calls over twelve
-// closed months with health, the same facts on every pass: on a production
-// tenant 479 s by one CLI start per call, then 325 s, 168 s, 119 s and 96 s
-// with 1, 2, 3 and 4 calls in flight; on a sandbox 387 s, then 232 s, 125 s,
-// 111 s and 97 s. No call failed or was sent again at any of them. Read by
+// 2026-12-13 at CLI 1.0.14, the same pull over twelve closed months with
+// health made five ways (107 calls on a production tenant, 80 on a sandbox):
+// production 479 s by one CLI start per call, then 325 s, 168 s, 119 s and
+// 96 s with 1, 2, 3 and 4 calls in flight; the sandbox 387 s, then 232 s,
+// 125 s, 111 s and 97 s. Every fact was equal on all five except the health
+// samples (pages of a tenant's newest failures), which differed as much
+// between two pulls made the same way. No call failed or was sent again. Read by
 // the pull alone: describe-batch does not overlap and does not read it.
 export const CLI_OVERLAP_ENV = "GS_SUPERADMIN_CLI_OVERLAP";
 export const CLI_OVERLAP_MAX = 4;
@@ -2670,7 +2678,7 @@ export function resolveCliOverlap({ env = process.env, fail }) {
  *   stderr: what the CLI said ABOUT THIS CALL (a spawn's stderr; a tool error's
  *   message; the text of a process that never finished starting) — the field
  *   every classifier reads. processStderr: only on a call failed by a process
- *   that died after it had answered its handshake — the last of what that
+ *   that died after it had answered a tool call — the last of what that
  *   process wrote, for a person to read; it belongs to no one call, so no
  *   classifier reads it (bus F-615)
  * @typedef {{kind: "refused", why: string}
@@ -2888,8 +2896,9 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
    * @property {number} nextId
    * @property {string} errTail  the last of the child's stderr
    * @property {?string} dead    why it is gone; null while it runs
+   * @property {boolean} answered  it has answered at least one tool call
    * @property {Promise<void>} ready  the handshake
-   * @property {(why: string) => void} end  kill it and fail whatever is in flight
+   * @property {(why: string, byTimeout?: boolean) => void} end  kill it and fail whatever is in flight
    *   (every call it fails was ended by ANOTHER call, so each is sent again)
    */
   /** @type {?StdioClient} */
@@ -2928,9 +2937,9 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
     // Linux, so nothing fails if it is removed.
     const onParentExit = () => { try { child.kill(); } catch { /* already gone */ } };
     /** @type {StdioClient} */
-    const c = { child, pending: new Map(), nextId: 1, errTail: "", dead: null, ready: Promise.resolve(), end: () => {} };
-    /** @param {string} why @param {boolean} [ended]  ended here, for a reason that is none of the waiting calls' */
-    const gone = (why, ended = false) => {
+    const c = { child, pending: new Map(), nextId: 1, errTail: "", dead: null, answered: false, ready: Promise.resolve(), end: () => {} };
+    /** @param {string} why @param {boolean} [ended]  ended here, for a reason that is none of the waiting calls' @param {boolean} [byTimeout]  ended by a call's timeout */
+    const gone = (why, ended = false, byTimeout = false) => {
       if (c.dead !== null) return;
       c.dead = why;
       process.removeListener("exit", onParentExit);
@@ -2941,9 +2950,9 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
       // of the waiting calls can be said to be the cause. A lone call in flight
       // when the process dies on its own is failed by it, as ever.
       const collateral = ended || waiting.length > 1;
-      for (const settle of waiting) settle({ dead: why, collateral });
+      for (const settle of waiting) settle({ dead: why, collateral, byTimeout });
     };
-    c.end = (why) => { try { child.kill(); } catch { /* already gone */ } gone(why, true); };
+    c.end = (why, byTimeout = false) => { try { child.kill(); } catch { /* already gone */ } gone(why, true, byTimeout); };
     process.once("exit", onParentExit);
     let buf = "";
     child.stdout.setEncoding("utf8");
@@ -3002,10 +3011,19 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
       // the next call starts a fresh one. Ended inside the timer, once this
       // request has left the pending set: the calls still in it are the ones
       // the process is ended UNDER, and each is sent again below.
-      m = await rpc(c, "tools/call", { name: p.tool, arguments: p.args }, timeoutMs, () => c.end(`timed out after ${timeoutMs}ms`));
+      m = await rpc(c, "tools/call", { name: p.tool, arguments: p.args }, timeoutMs, () => c.end(`timed out after ${timeoutMs}ms`, true));
       if (m.timedOut) return failed(`timed out after ${timeoutMs}ms`, "", true);
-      if (!m.dead) break;
+      if (!m.dead) { c.answered = true; break; }
       if (m.collateral && !sentAgain) { resent++; continue; }
+      // Sent again once already, and the process was ended under it by another
+      // call's timeout a second time: it comes back as a timeout, which every
+      // caller has a rule for (one more try, then a smaller question), never
+      // as a failure of its own with nothing said.
+      if (m.collateral && m.byTimeout) return failed(m.dead, "", true);
+      // A process that had answered nothing yet is still at its start: what it
+      // wrote is this call's text, as a failed handshake's is (a server that
+      // exits on its first call with the re-login sentence is a dead token).
+      if (!c.answered) return failed(m.dead, c.errTail);
       // Dead after it had answered: its stderr is about no one call (the
       // header, bus F-615). `why` keeps the last of it for a person.
       return { ...failed(m.dead, ""), processStderr: c.errTail };

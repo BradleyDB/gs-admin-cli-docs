@@ -77,7 +77,9 @@
 //                    stderr AND answer the call (bus F-615: text a living
 //                    server wrote beside an answer is about no later call).
 //                    Not a captured CLI behaviour: the server was never seen
-//                    printing that sentence while it answered.
+//                    printing that sentence while it answered. Named together
+//                    with FAKE_MCP_EXIT_ON for one call, the sentence is
+//                    written and the server exits without answering.
 //   FAKE_MCP_DELAY_MS=150   answer every tool call that long after it arrived
 //                    (the server stays free to take the next), logging
 //                    `mcp-done\t<n>` when it does: calls in flight overlap,
@@ -306,9 +308,10 @@ if (!process.argv.includes("--mcp")) {
         };
         const n = callsSoFar() + 1;
         routeLog("mcp-call\t" + m.params?.name + "\t" + JSON.stringify(m.params?.arguments ?? {}));
+        // Both on one call: the sentence, then the exit, with no answer (a server that dies of its token).
+        if (warnOn.has(n)) process.stderr.write("Error: " + AUTH_LITERALS[0] + "\n");
         if (exitOn.has(n)) { process.stderr.write("boom: simulated CLI crash\n", () => process.exit(3)); return "stop"; }
         if (hangOn.has(n)) return;
-        if (warnOn.has(n)) process.stderr.write("Error: " + AUTH_LITERALS[0] + "\n");
         const argv = toolCallToArgv(catalog, m.params?.name, m.params?.arguments, harnessFault);
         if (!argv) { send({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: `fake: tool ${m.params?.name} not found` } }); return; }
         // The first-call comparison (header, FAKE_SPAWN_LOG): this server's

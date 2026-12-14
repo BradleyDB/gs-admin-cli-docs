@@ -10,11 +10,12 @@ history when this file was introduced.
 - **An email engagement pull no longer starts the CLI once per call.** A pull, a dashboard
   refresh and an account timeline now send their report runs to one long-lived CLI
   process the script starts itself, the same way `describe-batch.mjs` has sent its
-  describes since 0.63.0, and hold a few report runs in flight on it at once. The run's
-  first call is still an ordinary CLI start, compared with the same call through the
-  process; if the two differ, or the process will not start, the whole run starts the CLI
-  once per call as before and its summary says why (`cliRoute`, in the pull's summary and
-  in a refresh's `pull` block). Reads only, as ever: the script runs a command on either
+  describes since 0.63.0, and hold a few report runs in flight on it at once. The first
+  call of a run that the process can carry (the program list, in a pull) is still made as
+  an ordinary CLI start and compared with the same call through the process; if the two
+  differ, or the process will not start, the whole run starts the CLI
+  once per call as before and its summary says why (`cliRoute`, in a pull's and an account
+  timeline's summary and in a refresh's `pull` block). Reads only, as ever: the script runs a command on either
   route only when its read-only check against the catalog admitted it.
 - **Two settings, both environment variables** (the shell, or the `env` block of the
   workspace's `.claude/settings.json`). `GS_SUPERADMIN_CLI_ROUTE=spawn`, the rollback
@@ -22,20 +23,22 @@ history when this file was introduced.
   `GS_SUPERADMIN_CLI_OVERLAP` is new: how many report runs a pull holds in flight, 1 to 4,
   where 1 is one at a time on the long-lived process. Lower it if a tenant answers slowly
   or with errors when several report runs arrive together.
-- **The progress line says how many calls are in flight.** With more than one, it ends
-  `, <N> calls at a time`; with one it reads as before. Elapsed and "left" are clock time
-  either way.
-- **A plan's minutes are for the calls the pull holds in flight.** The rates earlier pulls
-  measured on a knowledge base were measured one call at a time; a plan now divides them
-  by the number in flight for the report runs a pull asks for side by side, so the minutes
-  it quotes, and whether the pull fits the login, are clock time from the first plan after
-  the update. That division is a first estimate: once a pull has run with calls in flight
-  on the knowledge base, later plans are priced from what it measured.
-- **Measured.** One pull of about a hundred calls (twelve closed months, health figures
-  on), the same facts every time: on a production tenant 479 s with one CLI start per
+- **The progress line says how many calls the pull may hold in flight.** With more than
+  one, it ends `, <N> calls at a time`; with one it reads as before. Elapsed and "left"
+  are clock time either way.
+- **A plan's minutes are for the calls the pull holds in flight.** A knowledge base's kept
+  rates are how long one call of each kind takes; a plan now divides them by the number in
+  flight for the report runs a pull asks for side by side, so the minutes it quotes, and
+  whether the pull fits the login, are clock time. That division is an estimate (a report
+  run takes a little longer with others beside it); the progress line prices what is left
+  from what the pull itself measures.
+- **Measured.** The same pull made five ways (twelve closed months, health figures on; 107
+  calls on a production tenant, 80 on a sandbox). Production: 479 s with one CLI start per
   call, 325 s on the long-lived process one call at a time, and 168 s, 119 s and 96 s with
-  2, 3 and 4 in flight; on a sandbox 387 s, 232 s, then 125 s, 111 s and 97 s. The default
-  is 4. One refresh of a saved dashboard on production (578 pull calls and 50 describes
+  2, 3 and 4 in flight. Sandbox: 387 s, 232 s, then 125 s, 111 s and 97 s. Every figure
+  pulled was equal on all five except the samples of recent failures, which are pages of a
+  tenant's newest rows and differed just as much between two pulls made the same way. The
+  default is 4. One refresh of a saved dashboard on production (578 pull calls and 50 describes
   of programs and templates the knowledge base was behind on) took seven and a half
   minutes. Your tenant's figures will differ.
 - **A crashed CLI process is not read as an expired login.** When the long-lived process

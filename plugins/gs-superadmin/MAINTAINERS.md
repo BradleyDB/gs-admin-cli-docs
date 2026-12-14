@@ -140,8 +140,10 @@ node build/pull-route-judge.mjs --from <YYYY-MM> --to <YYYY-MM> --progress -- --
 
 It makes the same pull once per pass (one CLI start per call, then the long-lived process
 with 1, 2, 3 and 4 calls in flight), over a window of whole months that has ENDED and
-holds sends on that tenant, compares each pass's snapshot whole with the first pass's and
-prints each pass's seconds. A pass that reads DIFFERS names the snapshot keys under which
+holds sends on that tenant, compares every fact of each pass's snapshot with the first
+pass's except the health samples and what is derived from them (pages of the tenant's
+newest failures, which differ between any two pulls; the judge says how many sample rows
+moved), and prints each pass's seconds. A pass that reads DIFFERS names the snapshot keys under which
 it differs; run it again before reading anything into it (a closed window should not
 move), and a difference that stays is the new CLI answering the long-lived process
 differently, with the same rollback as above. The seconds are also where the default of

@@ -21,9 +21,10 @@
 // The VERDICT: every pass finished, ran on the route it was asked for with no
 // fallback and held the calls in flight it was asked for, and its snapshot
 // equals the reference's — the whole file: the pull stamp and the day are
-// given, so two pulls of an unchanged window are the same facts. One part is
-// reported instead of judged row by row, the failure samples a `--health` pull
-// reads (why is said where `judged` is defined, below). The health counts read
+// given, so two pulls of an unchanged window are the same facts. The health
+// SAMPLES a `--health` pull reads, and what is derived from them (the refusals
+// grouped per program, the samples' bookkeeping, one caveat's detail), are
+// reported instead of judged (why is said where `judged` is defined, below). The health counts read
 // a lookback that ends today, so with `--health` a busy tenant can move them
 // between passes too. A snapshot that differs is the tenant's data moving between two
 // passes (a closed window should not: run it again) or a route difference (it
@@ -65,7 +66,7 @@ const opt = (name) => { const i = argv.indexOf(name); return i >= 0 && argv[i + 
 /** @param {string} msg @returns {never} */
 const usage = (msg) => {
   console.error(`pull-route-judge: ${msg}`);
-  console.error("usage: node build/pull-route-judge.mjs --from YYYY-MM --to YYYY-MM [--passes spawn,1,2,3,4] [--workspace <dir>] [--bin <gs-admin entry>] [--keep] [-- <more engine flags>]");
+  console.error("usage: node build/pull-route-judge.mjs --from YYYY-MM --to YYYY-MM [--passes spawn,1,2,3,4] [--workspace <dir>] [--bin <gs-admin entry>] [--keep] [--progress] [-- <more engine flags>]");
   process.exit(2);
 };
 

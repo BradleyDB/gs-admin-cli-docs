@@ -2521,7 +2521,8 @@ function verbHealth(ctx, slug, opt) {
  * pull), reduced, and built into a page of its own. With a dashboard named, the dashboard's recipient classes and
  * company fields decide the pull, its latest snapshot is what the timeline is reconciled against, its look is the
  * page's, and the files sit beside its pages; without one, the flags decide and the files go to reports-adhoc. The
- * tenant is checked before any call; the pull is the adapter's, one call at a time, resumable after a login. A name
+ * tenant is checked before any call; the pull is the adapter's, through the shared CLI transport (its comparison reads
+ * side by side where they do not wait on each other; the summary's `cliRoute` names the route), resumable after a login. A name
  * that matches several accounts, or none exactly, is a pick list (exit 6): nothing is pulled and nothing guessed.
  */
 async function verbAccount(ctx, slug, opt, argv) {
@@ -2561,7 +2562,7 @@ async function verbAccount(ctx, slug, opt, argv) {
   writeFileAtomicSync(file, JSON.stringify(timeline));
   writeFileAtomicSync(page, built.html);
   if (built.report.warning) ctx.log(`account timeline page: ${built.report.warning}`);
-  return { ...timelineSummary(timeline, file), mode: "account", slug: slug ?? null, page, megabytes: built.report.megabytes, againstSnapshot: againstPath ? basename(againstPath) : null, calls: summary.calls };
+  return { ...timelineSummary(timeline, file), mode: "account", slug: slug ?? null, page, megabytes: built.report.megabytes, againstSnapshot: againstPath ? basename(againstPath) : null, calls: summary.calls, ...(summary.cliRoute ? { cliRoute: summary.cliRoute } : {}) };
 }
 
 // ── CLI ──────────────────────────────────────────────────────────────────────
