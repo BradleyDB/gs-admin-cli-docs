@@ -3894,6 +3894,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-628 — OPEN
+Reported: 2026-12-13 (builder)
+Severity: polish — clutter only: no call is made and the timestamped run id is never reused
+Source: P-V verdict report (PR 88 comment), Noticed 3, hb-20261213-01
+What: A plan or run refused for a bad overlap or route setting leaves an empty run directory behind
+Repro: In a workspace: GS_SUPERADMIN_CLI_OVERLAP=5, then an engagement plan. It exits 1 naming the variable and the range, and .gs-superadmin/tmp/engagement/<timestamp>/ now holds run.json alone, because prepareRun runs before pullTransportFromEnv reads the settings
+Expected: The settings are read before the run directory is made, so a refused value leaves the tmp folder as it was; or an owner WONTFIX. Owner: session L
+
 ## F-627 — OPEN
 Reported: 2026-12-13 (builder)
 Severity: polish — the progress line is a little off on a first pull and on its last lines; the error on the minutes is on the long side and no figure in a report is touched
