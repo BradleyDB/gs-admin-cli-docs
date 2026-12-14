@@ -1168,6 +1168,15 @@ const hits = [];
 const overrideHits = [];
 const unknowns = [];
 const varSubs = [];
+// A brace among a call's words (F-636, second round). bash builds words from a brace expression before it reads the
+// command: `{jo,}`, `{j..j}o`, `j{o..o}`, `{i..j}o` (two words) all put `jo` where the line shows none, and the lexer
+// reads `{` as the opener of a group, so every reader of words stopped there with nothing in hand. The guard does not
+// expand braces (a second expander is a second way to disagree with the shell). It reads an opening brace where a
+// word of the command can still stand as what it is, text the shell rewrites, and asks. Two homes, one rule: the
+// argument walk in scanWords (a real invocation: any opening brace among its words) and the plain-text net (quoted
+// text and prose: a brace before the command's words are settled, or anywhere past a value it cannot step over).
+// `${name}` is a parameter, never a brace expression, and `{name}>file` is a redirection's descriptor.
+const BRACE_WORDS = "{...} (a brace expression: the shell builds words from it, and they are not read here)";
 // Findings contributed ONLY by the quote-blind second pass (see below). The
 // balanced parse never saw them, so the flagged text may be inert (quoted
 // prose; a heredoc body is read by BOTH passes as operand text since the F-428
@@ -1632,6 +1641,9 @@ for (let i = 0; i < words.length; i++) {
   // span's inner words are the name, not later stages of the call.
   const masked = outerMasked || segmentMasked(words, segStartSet, argStart - 1, subs);
   let substitutedSubcommand = false;
+  // An opening brace among this call's words (BRACE_WORDS, F-636): as an argument, as a flag's value, as a
+  // redirection's target. A `{` that begins a segment (a group on the next line) ends the walk before it is read.
+  let braced = false;
   for (let j = argStart; j < words.length; j++) {
     const t = words[j];
     // `- target:` fidelity (F-431): an invocation's arguments never cross a
@@ -1668,6 +1680,7 @@ for (let i = 0; i < words.length; i++) {
     if (segStartSet.has(j)) break;
     if (inert.has(j) !== inert.has(i)) break;
     if (inert.has(i) && inert.get(j) !== inert.get(i)) break;
+    if (t === "{") { braced = true; break; }
     if (redirs.has(j)) continue;
     // An UNCLOSED substitution opener where the subcommand should be (`gs-admin
     // \`jo p save` — PowerShell's backtick escape; a `$(` never closed): no span
@@ -1681,7 +1694,11 @@ for (let i = 0; i < words.length; i++) {
       // Skip the flag's value: never a redirection word (the shell hands
       // `--format >f json` to the CLI as `--format json` — F-443), a
       // substitution whole.
-      if (valueFlags.has(t.split("=")[0]) && !t.includes("=")) { do { j++; } while (j < words.length && redirs.has(j)); if (subs.has(j)) j = subs.get(j).close; }
+      if (valueFlags.has(t.split("=")[0]) && !t.includes("=")) {
+        do { j++; } while (j < words.length && redirs.has(j) && words[j] !== "{");
+        if (words[j] === "{") { braced = true; break; } // the value is a brace expression: `--fields {i..j}o p save` hands the CLI `--fields io jo p save`
+        if (subs.has(j)) j = subs.get(j).close;
+      }
       // Secret-bearing flag values must not land in `rest`: `rest` becomes the
       // journal's `- target:` field and the unknown-command prompt text, so a
       // value the catalog doesn't declare (hence not in valueFlags) would be
@@ -1695,7 +1712,8 @@ for (let i = 0; i < words.length; i++) {
       // (v1.0.4 ships no such flag; the failure direction is an ask, not a leak).
       else if (isSecretFlag(t) && !t.includes("=")) {
         let v = j + 1;
-        while (v < words.length && redirs.has(v)) v++; // a redirection word is never the value (F-443)
+        while (v < words.length && redirs.has(v) && words[v] !== "{") v++; // a redirection word is never the value (F-443)
+        if (words[v] === "{") { braced = true; break; }
         if (words[v] !== undefined && !words[v].startsWith("-")) { j = v; if (subs.has(j)) j = subs.get(j).close; }
       }
       continue;
@@ -1716,8 +1734,8 @@ for (let i = 0; i < words.length; i++) {
     // elsewhere and nothing on this line can read them — fail closed (F-436
     // third pass, the oracle's xargs row). `which gs-admin` draws the same
     // ask; a spelling the guard cannot read is never silent.
-    if (cmdPos) continue;
-    const text = "(no subcommand words on this line — the enclosing command supplies them, as xargs and parallel do, or none run)";
+    if (cmdPos && !braced) continue;
+    const text = braced ? BRACE_WORDS : "(no subcommand words on this line — the enclosing command supplies them, as xargs and parallel do, or none run)";
     unknowns.push(text);
     operandOnly.add(text);
     if (masked) maskedText.set(text, masked);
@@ -1771,6 +1789,14 @@ for (let i = 0; i < words.length; i++) {
         )
     );
     if (ov) overrideHits.push({ cmd: matched, args: rest.slice(matchedLen), ov, operand: !cmdPos, masked });
+    // A read-only command, and then a brace: what the shell builds there may carry the command on (`list{,-all}`)
+    // or be another word of it, so the read is not the whole reading (BRACE_WORDS).
+    else if (braced) {
+      const text = `${rest.join(" ")} ${BRACE_WORDS}`;
+      unknowns.push(text);
+      if (!cmdPos) operandOnly.add(text);
+      if (masked) maskedText.set(text, masked);
+    }
   }
   // Fail closed: a gs-admin command the catalog doesn't know could be a
   // mutating action added in a newer CLI — ask instead of passing silently.
@@ -1780,7 +1806,7 @@ for (let i = 0; i < words.length; i++) {
   // the typo/newer-CLI message. (Matched commands never reach here — a
   // variable in a flag value like `--page $p` doesn't hide the subcommand.)
   else if (!matched) {
-    const text = rest.join(" ");
+    const text = braced ? `${rest.join(" ")} ${BRACE_WORDS}` : rest.join(" "); // the ask says why `jo` alone is not what runs
     if (nameFrom !== null) expansionNames.add(nameFrom);
     (rest.some((t) => /^[$@`]/.test(t)) ? varSubs : unknowns).push(text);
     if (!cmdPos) operandOnly.add(text);
@@ -1882,30 +1908,90 @@ if (mentions.length) {
     const globals = new Set((catalog.globalFlags ?? []).map((gf) => String(gf.flag ?? "").split(/[\s=<[]/)[0]));
     // Always the ask, never the variable-subcommand deny: its hint says to rewrite a command, and here there may be none.
     const doubt = (text) => { if (!blindOnly.has(text)) { unknowns.push(text); blindOnly.add(text); } };
-    for (const m of mentions) {
-      const at = m.index + m[0].toLowerCase().lastIndexOf("gs-admin");
-      const tail = command.slice(m.index + m[0].length, m.index + m[0].length + 400).replace(/[\\`]\r?\n/g, " ");
-      if (/^[:/.!?@]/.test(tail)) continue; // `gs-admin: …`, `gs-admin/…`: prose or a path
+    // A flag's value the second reading can step over whole: one run of plain characters, a simple variable or a
+    // <placeholder>, bare or in one pair of quotes, and after it whitespace, an operator or the end of the line
+    // (`a,b`, `json)`, `"$F"`). Nothing can stand INSIDE such a value, and nothing is joined onto it: a quote or a
+    // backtick touching it carries the same shell word on (`a,b' c'`), so that value is not plain. Any other value
+    // (quoted words, a substitution, a bracketed group, an escape) is not located at all: see `past` below (F-610).
+    const PLAIN_VALUE = /^(?:=|[ \t]+)(?:(["']?)(?:[\w.,:/?=+~-]+|\$\{?\w+\}?|%\w+%)\1|<[\w|/-]+>)(?=$|[\s);|&<>])/;
+    // An opening brace the shell may expand (BRACE_WORDS): not a parameter's (`${x}`), not a redirection's
+    // descriptor (`{fd}>f`). And every spelling of every command, to ask whether the words in hand can still go on.
+    const BRACE = /(?<!\$)\{(?![A-Za-z_]\w*\}[<>&])/;
+    const spelled = [...reads, ...phrases.keys()];
+    // What follows a gs-admin, or stands at a word that begins a command: the command's words, what ended them, and
+    // `past`, where the first flag whose value is not a plain one ends (-1 when there is none). `legacy` is the
+    // reading as it stood before F-610, kept to the letter: a value flag's next token is its value, whatever it is.
+    const readCall = (tail, { legacy = false } = {}) => {
       const words = [];
-      let end = "", skip = false;
+      let end = "", skip = false, past = -1;
       // A URL, a flag (with its =value), an output redirection (with its target), a variable or substitution, a word, an operator.
-      for (const lx of tail.matchAll(/https?:\/\/\S+|--?[A-Za-z][\w-]*(?:=[^\s"',)]*)?|>[>&|]?\s*[^\s;|&)"']*|\$\(|[$%@]\{?[\w:]+|`|[A-Za-z][\w-]*|[<|;&\n]/g)) {
+      // …and an opening brace (BRACE): where a word of the command can still stand, it ends the reading as `{`.
+      const lex = new RegExp([/https?:\/\/\S+|--?[A-Za-z][\w-]*(?:=[^\s"',)]*)?|>[>&|]?\s*[^\s;|&)"']*|\$\(|[$%@]\{?[\w:]+/, BRACE, /`|[A-Za-z][\w-]*|[<|;&\n]/].map((r) => r.source).join("|"), "g");
+      for (let lx; (lx = lex.exec(tail)); ) {
         const t = lx[0];
+        if (t === "{") {
+          // As a flag's value, before any word, or while the words in hand still begin some command the catalogs list:
+          // the shell may build the next word of the command here. Past a settled command it is an argument's text.
+          const sofar = words.join(" ");
+          if (skip || !words.length || spelled.some((p) => p.startsWith(sofar))) { end = "{"; break; }
+          continue;
+        }
         if (skip) skip = false; // a flag's value
         else if (t.startsWith("-")) {
           if ((words.length && !globals.has(t)) || /^(?:--(?:mcp|help|version)|-h$)/.test(t)) { end = t; break; }
-          skip = valueFlags.has(t);
+          const flag = t.split("=")[0];
+          if (legacy) skip = valueFlags.has(t);
+          else if (valueFlags.has(flag)) {
+            const after = lx.index + flag.length;
+            const plain = PLAIN_VALUE.exec(tail.slice(after));
+            if (plain) lex.lastIndex = after + plain[0].length;
+            else { if (past < 0) past = after; skip = !t.includes("="); }
+          }
         } else if (t.startsWith(">")) { if (words.length) break; }
         else if (/^[<|;&\n]/.test(t)) { end = /^<[\w /|-]+>/.test(tail.slice(lx.index)) ? "" : t; break; } // <command> is a placeholder
         else if (/^[$%@`]/.test(t)) { end = (t === "`" && !/\s/.test(tail[lx.index - 1] ?? "")) || /^\$\(\s*gs-admin\S* --version/.test(tail.slice(lx.index)) ? "" : "$"; break; } // `gs-admin` in markdown closes its own quote; a version report runs nothing else
         else if (!t.startsWith("http") && words.push(t) >= longest) break;
       }
-      if (!words.length) {
-        const fed = end === "<" || (!end.startsWith("-") && !/^["']/.test(tail) && /(?:^|[^|])\|&?\s*(?:&\s*)?$/.test(command.slice(Math.max(0, at - 20), at)));
-        if (end === "--mcp" || fed) doubt("--mcp (the CLI's MCP server: the tool calls it is sent are not read here)");
-        else if (end === "$") doubt("$…");
-      } else if (domains.has(words[0]) && !words.some((_, n) => reads.has(words.slice(0, n + 1).join(" ")))) {
-        doubt(words.join(" ") + (end === "$" ? " $…" : ""));
+      return { words, end, past };
+    };
+    const notARead = (words) => domains.has(words[0]) && !words.some((_, n) => reads.has(words.slice(0, n + 1).join(" ")));
+    for (const m of mentions) {
+      const at = m.index + m[0].toLowerCase().lastIndexOf("gs-admin");
+      const from = m.index + m[0].length;
+      const tail = command.slice(from, from + 400).replace(/[\\`]\r?\n/g, " ");
+      if (/^[:/.!?@]/.test(tail)) continue; // `gs-admin: …`, `gs-admin/…`: prose or a path
+      const judge = ({ words, end }) => {
+        if (end === "{") doubt([...words, BRACE_WORDS].join(" "));
+        else if (!words.length) {
+          const fed = end === "<" || (!end.startsWith("-") && !/^["']/.test(tail) && /(?:^|[^|])\|&?\s*(?:&\s*)?$/.test(command.slice(Math.max(0, at - 20), at)));
+          if (end === "--mcp" || fed) doubt("--mcp (the CLI's MCP server: the tool calls it is sent are not read here)");
+          else if (end === "$") doubt("$…");
+        } else if (notARead(words)) {
+          doubt(words.join(" ") + (end === "$" ? " $…" : ""));
+        }
+      };
+      // Two readings, and either may ask (tenet 3: a change here only adds). The first is the reading as it stood,
+      // to the letter. The second (F-610) fixes its one fault, a flag's value of more than one word, part of which
+      // the first takes for the command: it steps over a plain value whole, over 4,000 characters, not 400.
+      judge(readCall(tail, { legacy: true }));
+      const far = command.slice(from, from + 4000).replace(/[\\`]\r?\n/g, " ");
+      const second = readCall(far);
+      judge(second);
+      // A value that is not a plain one. Where it ends is the shell's to say, and a reader that guesses takes part
+      // of the value for the command, or the command for part of the value. So this one does not look for the end:
+      // every word past the flag that begins a command is read as a command standing there, and one that is no
+      // read-only command spelled out asks. Bounded: 4,000 characters past the name. A word begins after whitespace,
+      // a quote or an operator, and after a brace or a comma too (F-636): bash makes `{jo,}` and `{--json,jo}` the
+      // word jo, and the scans above stop at a brace that opens a word. A word the braces BUILD (`{j..j}o`, F-636's
+      // second round) is in no reader's hand, and past this value nothing says where the command's words stand: an
+      // opening brace anywhere in the stretch asks (BRACE_WORDS).
+      if (second.past >= 0) {
+        if (BRACE.test(far.slice(second.past))) doubt(BRACE_WORDS);
+        for (const c of far.slice(second.past).matchAll(/(?<=^|[\s"'`(;|&{,])[A-Za-z][\w-]*/g)) {
+          if (!domains.has(c[0])) continue;
+          const call = readCall(far.slice(second.past + c.index));
+          if (notARead(call.words)) { doubt(call.words.join(" ") + (call.end === "$" ? " $…" : "")); break; }
+        }
       }
     }
   }

@@ -588,7 +588,10 @@ PowerShell tools) checks every `gs-admin` command against the catalog's `mutatin
 silently. Reads pass through untouched, and the hook is inert outside gs-superadmin
 workspaces. The approval prompt names the tenant your login targets and flags it when it
 is **production** or unknown to the workspace; when it cannot be sure which tenant a
-command reaches, it names every tenant in the workspace instead. A small hand-maintained override list (`hooks/ask-overrides.json`) can
+command reaches, it names every tenant in the workspace instead. An approval card shown
+somewhere other than the desktop session (the mobile app driving it, for one) may show the
+command without this reason, so read the command and check the active tenant before
+approving there. A small hand-maintained override list (`hooks/ask-overrides.json`) can
 additionally force the prompt on commands whose catalog flag is a verified upstream
 mislabel. The list is **empty as of CLI 1.0.8**: upstream fixed the entire verified
 class (`re r run-now`, the scheduling-surface writers, `re r set-source-template` among
@@ -637,6 +640,18 @@ the decision record, including for the retired entries.
 > by a workspace permission rule setup merges instead, and node-path or shell-alias
 > spellings are out of scope. Your judgment at the approval prompt is the real gate.
 >
+> **The plugin's own scripts are outside the guard, by design.** The guard reads shell
+> commands. A CLI call a script makes from node is not one, so the guard never sees it:
+> not when the script starts the CLI once per call, and not when `describe-batch.mjs` or
+> an email engagement pull speaks to one long-lived `gs-admin --mcp` process over stdio,
+> which is the default for both (the environment variable `GS_SUPERADMIN_CLI_ROUTE=spawn`
+> puts them back to one CLI start per call; `GS_SUPERADMIN_CLI_OVERLAP`, 1 to 4, is how
+> many report runs a pull holds in flight on that process, 1 being one at a time). The
+> control there is the script's own gate: it runs only a
+> command its fail-closed read-only check against the catalog admitted, on either
+> route, and a command the catalog marks mutating is never sent to that process. A
+> `gs-admin --mcp` typed on a shell line is a shell command and the guard asks.
+>
 > **The parsing boundary, in full.** The guard finds `gs-admin` by reading the command
 > text, so the boundary is a parsing boundary, and you should be able to see it rather
 > than infer it. A mutating command the catalog lists draws the prompt wherever its words
@@ -650,7 +665,7 @@ the decision record, including for the retired entries.
 >   workspace deny rule setup merges), a node path to the CLI's entry script, a shell
 >   alias, a variable holding the name or its path that was set by an EARLIER command
 >   (`$x jo p save` on a line that never mentions gs-admin), and quote- or escape-mangled
->   spellings of the name — `g""s-admin`, `gs\-admin`. A name the shell computes ON the
+>   spellings of the name, or one built by braces — `g""s-admin`, `gs\-admin`, `gs-admi{n..n}`. A name the shell computes ON the
 >   line is read: `$(which gs-admin) jo p save`, `` `which gs-admin` jo p save ``,
 >   `"$(which gs-admin)" jo p save`, `$'gs-admin' jo p save`, `n=gs-admin; $n jo p save`
 >   and PowerShell's `& (Get-Command gs-admin) jo p save` all ask.
@@ -667,13 +682,33 @@ the decision record, including for the retired entries.
 > - *An unlisted command in unread text.* Spelled plainly, a command the catalog does not list
 >   draws the prompt (fail-closed). Inside double quotes (`x="$(gs-admin …)"`), in a payload
 >   stored in a variable (`eval "$s"`, `iex $s`), or past three nested interpreters, it does
->   not when its domain is unlisted too; nor does a `login`, `logout` or `config` there with
+>   not when its domain is unlisted too (a glob counts as such a word: `"$(gs-admin j? p save)"`
+>   runs `jo p save` only if the folder holds a file named `jo`); nor does a `login`, `logout` or `config` there with
 >   no `--base-url`. A heredoc fed straight to an interpreter (`bash <<'EOF' … EOF`) executes
 >   its body and asks, with the operand-position caveat.
 > - *A command in pieces.* A listed command whose words do not stand in a row (a word in a
 >   variable, a redirection between them), when the text after `gs-admin` does not lead to it
->   either: the name is in a variable too (`$GS jo p $verb`), or a global flag's value has
->   several words (`gs-admin --base-url (Get-Content u) jo p $verb`).
+>   either, because the name is in a variable too: `GS=gs-admin; x="$($GS jo p $verb)"`.
+>   There is no end of ways to spell that, so it is listed here and not chased. A global
+>   flag's value of several words no longer hides one (`gs-admin --base-url "$(cat u)" jo p
+>   $verb` and PowerShell's `--base-url (Get-Content u)` ask): past such a value the guard
+>   reads every word that begins a command as a command standing there. What stays silent
+>   after such a value is a command whose FIRST word is hidden as well (`--base-url "$(cat
+>   u)" $domain p $verb`), or one that starts more than about 4,000 characters after the
+>   name. The cost is a prompt on a read-only line that has a value of several words and,
+>   later, a bare command word (`gs-admin --fields 'id name' rp list | grep report`), or
+>   a command word right after a comma inside that value (`--fields "id name,rp"`).
+> - *Braces.* Bash builds words from a brace expression before it reads the command
+>   (`{jo,}`, `{j..j}o` and `j{o..o}` are all `jo`; `--fields {i..j}o` is `--fields io jo`),
+>   and the guard does not expand one: an opening brace among a call's words draws the
+>   prompt, with or without a flag before it, on any word of the command, in quotes too.
+>   The cost is a prompt on a read-only line with a brace among its words (`gs-admin
+>   {rp,} list`, `gs-admin rp list --fields {id,name}`, `gs-admin rp list {a,b}`), on text
+>   that puts a brace where the command would begin (`echo "usage: gs-admin {domain} list"`),
+>   and on a line that has a flag value of several words and a brace anywhere after it
+>   (`gs-admin --fields 'id name' rp list | jq '{id}'`). A group or script block around a
+>   call (`{ gs-admin rp list; }`), `${name}`, and a brace past the command's own words
+>   (`gs-admin rp list | jq '{id}'`) do not prompt.
 > - *Commands from a file or another program's output.* `bash script.sh`, `bash < script.sh`,
 >   `cat script.sh | bash`, `curl … | sh`: the line names a file or an upstream program, not
 >   the commands, so there is nothing to re-scan. The readable stdin shapes are covered — a

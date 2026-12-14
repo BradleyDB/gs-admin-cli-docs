@@ -116,9 +116,22 @@ Mutating actions are guarded on both surfaces, and both **prompt** rather than b
 - **MCP**: mutating tool names (see `.gs-superadmin/ask-rules.json`) are listed under
   `permissions.ask` in `.claude/settings.json`. MCP-lane mutations are **not** journaled —
   prefer the CLI for writes when change history matters.
+- **The plugin's scripts have a private route that is neither lane**: `describe-batch.mjs`
+  runs its describes, and an email engagement pull its report runs, through one
+  long-lived `gs-admin --mcp` process the script starts itself and speaks to over stdio.
+  It is not this workspace's MCP lane (no MCP server is connected by it, and no tool
+  appears in the session), it carries only commands the script's read-only gate
+  admitted, and it never carries a write. `GS_SUPERADMIN_CLI_ROUTE=spawn` (the shell, or
+  the `env` block of `.claude/settings.json`) puts both back to one CLI start per call.
+  A pull holds a few report runs in flight on that one process;
+  `GS_SUPERADMIN_CLI_OVERLAP` (set the same way, 1 to 4) is how many, and 1 is one at a
+  time.
 
 The explicit-override path is the approval prompt itself: state the intended write, run the
-command, and let the user approve or reject it there.
+command, and let the user approve or reject it there. An approval card shown somewhere other
+than the desktop session (the mobile app driving it, for one) may show the command without the
+guard's reason, so before a write say which command will run and which tenant is active, and
+the user reads both before approving.
 
 **Limits of the safeguards.** The guard and the permission rules reduce risk at the
 command-parsing layer; they are not a guarantee and cannot be exhaustive. The CLI itself
@@ -418,9 +431,12 @@ commands and output are still in this session.
   succeeds is this bug class, not a logged-out state. Prefer a sequential variant of the
   command or `gs-admin login` to mint a fresh token; do not conclude auth is broken or
   loop on re-login. On 1.0.11 and later the one known trigger (`sc measures --id`) is
-  fixed, so the same symptom there has no known cause: still prefer the sequential variant
-  or a fresh login, still never loop on re-login, and capture it with
-  `/gs-superadmin:report-bug`.
+  fixed, and one cause is measured (CLI 1.0.14, 2026-12-09): several `gs-admin` processes
+  started at the same time, where some lose the stored token while it is valid. So run
+  the calls one after another, never in parallel; a fresh login is not the fix for that
+  cause. (A pull's report runs in flight side by side are not this: they are calls on ONE
+  CLI process the script started, and no second process starts beside them.) If the symptom shows on calls that ran one at a time, it has no known cause:
+  still never loop on re-login, and capture it with `/gs-superadmin:report-bug`.
 
 ---
 

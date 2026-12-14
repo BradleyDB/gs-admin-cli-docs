@@ -27,8 +27,13 @@ from the tenant KB plus a fresh live status sweep:
 - **Read-only tenant.** Every `gs-admin` command this skill issues is catalogued
   non-mutating (`whoami`, `jo p list`, `jo p describe`, `jo email template`). Gap-fill
   writes only KB markdown + manifest entries in the workspace — never tenant state.
-- **Sequential `gs-admin` calls only** — on CLI 1.0.9 and earlier parallel calls trip its
-  token-refresh race; 1.0.10 has no refresh, but parallel calls are unmeasured there.
+- **One `gs-admin` command at a time** — never start a second `gs-admin` command, or a
+  second script that makes CLI calls, while one is running: on CLI 1.0.9 and earlier
+  parallel calls trip its token-refresh race; on 1.0.14 (measured 2026-12-09) `gs-admin`
+  processes started at the same time lose the stored token: some fail with "No stored
+  token found" while the token is valid. What a script does inside its own run is the
+  script's: an email engagement pull sends its report runs to ONE long-lived CLI process
+  it starts itself, a few in flight at once, and that is still one command to you.
 - **Single-quote every name/filter value** — Gainsight names contain `|` and spaces.
 - **Bulk JSON never enters model context.** List/describe payloads and the index live
   under `.gs-superadmin/tmp/`; you read only script stdout summaries and finished reports.
@@ -187,20 +192,34 @@ F-429 class; release-gate review of 0.37.0):
    ```
    node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest.json --keys-file .gs-superadmin/tmp/er-gap-stale.json --status stale --limit <program-budget>
    ```
-3. Describe stale + liveOnly (pending) programs — compact program docs, auto:
+3. Describe stale + liveOnly (pending) programs — compact program docs, auto. Never one
+   invocation for the whole program budget: a few hundred describes outrun the shell
+   timeout and the run is cut off with no summary. **The `<chunk>` rule, for every
+   `describe-batch.mjs` line of items 3 to 6:** `<chunk>` is 100, or what is left of that
+   item's budget when that is less (item 3: `<program-budget>`; item 4: what item 3 left
+   of it; item 5: `<template-budget>`; item 6: `<remaining-budget>`). Run the line, read
+   its summary, and run the same line again with `<chunk>` worked out afresh, until the
+   invocations' `documented` + `failed` counts add up to the item's budget, or a summary
+   reads `moreRemaining: false`, or one carries `aborted` (stop the item there and report
+   it in step 7). Read `cliRoute` in each summary: when `fellBack` is true, or `ran` is
+   not `"process"`, tell the user once and use 25 in place of 100 from then on, in every
+   item; an invocation cut off with no summary lost nothing (each asset was marked as its
+   doc landed), so run it again at 25 (sizing canon: setup Phase 5, "Batch execution"):
    ```
-   node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <journey-domain> --command "gs-admin --json jo p describe --id {id} --no-cache" --out-dir <slug>/<journey-domain> --limit <program-budget>
+   node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <journey-domain> --command "gs-admin --json jo p describe --id {id} --no-cache" --out-dir <slug>/<journey-domain> --limit <chunk>
    ```
-4. Upgrade stub programs (same command plus `--upgrade`, remaining program budget).
+4. Upgrade stub programs (item 3's line plus `--upgrade`, `<chunk>` by the rule above
+   against the remaining program budget).
 5. Missing referenced templates — register, mark the ones the manifest still holds as
    documented (their doc was deleted or moved by hand; `er-gap-templates-stale.json`,
    counted as `missingTemplatesHeld`, often empty) stale, then fetch (compact template
    docs, auto). Without the mark the fetch selects nothing for those; the fetch's
-   `--keys-file` spends the template budget on these templates alone:
+   `--keys-file` spends the template budget on these templates alone (the first two
+   lines once; the third by the `<chunk>` rule against `<template-budget>`):
    ```
    node .gs-superadmin/plugin/scripts/manifest.mjs upsert-batch --manifest <slug>/_manifest.json --domain <templates-domain> --file .gs-superadmin/tmp/er-gap-templates.json --id-field <journey-email-templates idField> --partial
    node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest.json --keys-file .gs-superadmin/tmp/er-gap-templates-stale.json --status stale
-   node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <templates-domain> --command "gs-admin --json jo email template --id {id}" --out-dir <slug>/<templates-domain> --keys-file .gs-superadmin/tmp/er-gap-templates-keys.json --limit <template-budget>
+   node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <templates-domain> --command "gs-admin --json jo email template --id {id}" --out-dir <slug>/<templates-domain> --keys-file .gs-superadmin/tmp/er-gap-templates-keys.json --limit <chunk>
    ```
 6. Token-metadata backfill (ER-15, last priority) — template docs predating
    token persistence (`er-gap-tokenless.json`): mark the first `<remaining-budget>`
@@ -210,10 +229,11 @@ F-429 class; release-gate review of 0.37.0):
    manifest changed since 4a ran — re-run 4a (not step 3) and retry once. If the 4a
    summary reported `tokenlessOrphanDocs` > 0, those docs have no manifest entry
    (rekey cleanup or list-invisible recovery docs); they are excluded from this
-   batch by design — report the count as a step-7 caveat instead of retrying:
+   batch by design — report the count as a step-7 caveat instead of retrying (the mark
+   once; the describe line by the `<chunk>` rule against `<remaining-budget>`):
    ```
    node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest.json --keys-file .gs-superadmin/tmp/er-gap-tokenless.json --status stale --limit <remaining-budget>
-   node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <templates-domain> --command "gs-admin --json jo email template --id {id}" --out-dir <slug>/<templates-domain> --keys-file .gs-superadmin/tmp/er-gap-tokenless.json --limit <remaining-budget>
+   node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <templates-domain> --command "gs-admin --json jo email template --id {id}" --out-dir <slug>/<templates-domain> --keys-file .gs-superadmin/tmp/er-gap-tokenless.json --limit <chunk>
    ```
 
 Read each batch's stdout summary only. The program batches (items 3 and 4) may also pick

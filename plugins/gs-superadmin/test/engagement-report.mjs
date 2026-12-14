@@ -108,7 +108,10 @@ try {
         plan.json.estimate.stepDetail.on === false && plan.json.estimate.stepDetail.addsCalls > 0 && !existsSync(offPath), plan.json ?? plan.stderr);
     const run = adapter("run", [...base, "--run", "rep-1", "--out", offPath]);
     check("run with the same --run continues the plan's run: the calls plan made are not made again, and the snapshot is written",
-      run.code === 0 && run.json?.ok === true && run.json.calls.reused >= afterPlan - 1 && callsMade() - afterPlan === run.json.calls.made && existsSync(offPath) && run.json.accounts === null && run.json.accountData.reason === "accounts-off",
+      run.code === 0 && run.json?.ok === true && run.json.calls.reused >= afterPlan - 2 &&
+        // What reached the CLI: the calls the run made, plus the one the long-lived process answers a second time (the
+        // run's first call, a CLI start compared against the process; the plan's run had its own, counted in afterPlan).
+        callsMade() - afterPlan === run.json.calls.made + (run.json.cliRoute?.ran === "process" ? 1 : 0) && run.json.cliRoute?.calls.spawn + run.json.cliRoute?.calls.process === callsMade() - afterPlan && existsSync(offPath) && run.json.accounts === null && run.json.accountData.reason === "accounts-off",
       [run.json?.calls, afterPlan, callsMade(), run.stderr?.slice(-300)]);
   }
   const OFF = openSnapshot(JSON.parse(readFileSync(offPath, "utf8")));

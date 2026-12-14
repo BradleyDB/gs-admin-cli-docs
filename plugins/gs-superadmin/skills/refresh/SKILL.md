@@ -121,11 +121,13 @@ Skip `query` (no list command) and `runtime` (CLI-hidden). Include **list-only d
 Run `upsert-batch` even when a list comes back empty (`--allow-empty` if the payload has
 no items array) so the domain's coverage stamp stays current.
 
-Then read each domain's recorded `idField` and `dateField` back from `report`'s
+Then read each domain's recorded `idField`, `nameField` and `dateField` back from `report`'s
 `domains_indexed` — **never re-derive them by eyeballing list items**: the index-time
 recording is authoritative, and a re-derived mismatch flips the whole domain falsely
 stale. The upsert invocation **omits `--date-field`** (the script applies the recording;
-`"dateFieldSource": "recorded"` — or `"recorded-none"` — in its output confirms), one
+`"dateFieldSource": "recorded"` — or `"recorded-none"` — in its output confirms) and
+**passes `--name-field` with the recorded `nameField`** (the script records that field
+but does not apply it: an upsert without the flag writes no names), one
 call per page file, and the script does the comparison deterministically (new →
 `pending`, newer `modified_date` → `stale`, unchanged → untouched):
 ```
@@ -136,6 +138,17 @@ node .gs-superadmin/plugin/scripts/manifest.mjs upsert-batch --manifest <slug>/_
 existed this backfills it — setup's candidate gate cannot compute its diff without it —
 and on an already-recorded domain it is harmless (omitting the flag would equally keep
 the recording, which carries forward like `describeCommand`).
+
+**A stamp with no `nameField` key** was written before the name field was recorded (or
+its domain was indexed without one). Derive the field once from one list row, as setup
+Phase 4 does, and pass it: this upsert records it, its summary's `nameField` confirms,
+and later refreshes read it back. A field no row carries is refused with the first row's
+keys (nothing is written), so a wrong guess costs one re-run. For a domain whose rows
+carry no name at all, omit `--name-field`. The same refusal on a RECORDED `nameField`
+means the list's rows changed shape since it was recorded (a CLI upgrade renamed the
+key): this is the one case where the name field is derived again from a row; pass the
+new field and the upsert records it. A domain whose list was empty when it was indexed
+has no recording until a list with rows passes one.
 
 **Legacy manifests** (indexed before the date field was recorded): a `domains_indexed`
 stamp with no `dateField` key — or a bare-timestamp stamp — predates the recording.
@@ -260,10 +273,25 @@ page, described only by the `ruleId` the program's source carries. Step 3's list
 can never see these rules, so this step derives them from the program docs on disk and
 documents the ones the workspace lacks — on EVERY refresh, `--document` or not, because
 the deps reports are blind to a Power List program until its rule doc exists. The first
-run after plugin 0.43.4 documents every Power List the documented programs reference
-(one `re r describe` per list — a few hundred calls at most; check the token the way
-step 1 does and size the chunks); later runs pick up only lists that newly documented
+run after plugin 0.43.4 documents every Power List the documented programs reference,
+one `re r describe` per list; later runs pick up only lists that newly documented
 or re-documented programs reference. Nothing here touches the tenant until step 3b-3.
+
+**What this step costs, and its budget (F-612).** The cost is step 3b-1's `unreadable`
+count, never assumed small: a tenant that leans on Power Lists can owe many hundreds on
+its first run (one sandbox queued more than eight hundred). Price it from that count
+before 3b-3: about 0.3 s per rule through the batch script's long-lived process
+(measured on that sandbox, CLI 1.0.14, 2026-12-10, over more than a thousand rules in
+chunks of 100), and about 1.6 s per rule (100 rules in 159 s) when the script starts the
+CLI once per describe: a batch summary's `cliRoute.ran` reads `"spawn"`, because the run
+fell back (`fellBack: true`) or the workspace asked for it (`requested: "spawn"`).
+**This step documents at most 1,000 rules per refresh** (ten invocations of 100, about
+5 minutes at the measured pace) — 200 when the first invocation's `cliRoute.ran` reads
+`"spawn"` — and never more than the token's usable life
+allows with time left for step 4 (check it the way step 1 does). What the budget leaves
+is **carried over**: those rules stay queued in the manifest, the next refresh's 3b-1
+counts them under `queued` and this step continues from there. Step 4 is always
+reached.
 
 1. Build the work list (reads the journey docs AND the rules docs on disk, writes three
    files beside the other tmp work lists, prints one summary line — read only the summary):
@@ -297,9 +325,10 @@ node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest
 3. Document exactly those entries through the batch script — `--keys-file` restricts the
    batch to the rules this step owns (missing, queued and redoc together), so a refresh
    without `--document` stays detect-only for every other pending or stale rule; the
-   domain's recorded `re r describe --id {id}` is the default command; `--limit` ~10–15
-   per invocation; re-invoke until `moreRemaining` is false (under `--keys-file` that
-   means "named keys still untried"); the stop rule and the `aborted` handling are setup
+   domain's recorded `re r describe --id {id}` is the default command; `--limit` 100
+   per invocation (25 when `cliRoute.ran` reads `"spawn"`: setup Phase 5's sizing); re-invoke until
+   `moreRemaining` is false (under `--keys-file` that means "named keys still untried")
+   or this step's budget above is spent, whichever comes first; the stop rule and the `aborted` handling are setup
    Phase 5's. When the rules domain carries NO recorded describe command (a legacy
    manifest, or one indexed for the journey domain alone), describe-batch refuses naming
    `--command`: re-run the same invocation with `--command "gs-admin --json re r describe
@@ -321,8 +350,9 @@ node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifes
 
 Report line for step 4: "Power Lists: `<distinctRules>` referenced by `<programsScanned>`
 programs — `<documented this run>` documented this run, `<unreadable after>` still
-unreadable" (a non-zero "still unreadable" after the loop ended is the stop rule firing
-or an auth abort — name which, per the batch summary; the deps reports name any such
+unreadable" (a non-zero "still unreadable" after the loop ended is the budget, the stop
+rule firing or an auth abort — name which, per the batch summary, and for the budget say
+"`<n>` carried over to the next refresh"; the deps reports name any such
 rule in their caveats with the programs that reference it).
 
 ### 4 — Report
@@ -387,8 +417,28 @@ documentation of stale/pending assets only), adding **`--if-changed`** to every
 safe: one describe per stale asset, and the doc is rewritten (fingerprint re-recorded)
 only when the payload's content actually changed — a timestamp-only bump re-marks the
 entry documented without touching the doc file (`skippedUnchanged` / `unchangedKeys` in
-the summary). Entries documented before fingerprints existed have none recorded, so they
-document normally once and get one. One domain-specific exception: a `data-designer`
+the summary); the fields the CLI changes on every call (a request id, a report's
+duration) are ignored the same way, and so are a rule's last-run and next-scheduled-run
+dates: a rule that only ran is not a changed rule, so it is listed as unchanged and its
+doc is not rewritten. The run dates in a rule doc are therefore as old as the doc, never
+current, and the manifest's `last_verified` does not date them: a skipped rule is
+re-marked, so `last_verified` moves to today while the doc keeps the dates it was written
+with. Asked when a rule last ran or runs next, say the date on file with the day on the
+doc's own "captured" line (never `last_verified`), and offer to read the rule live
+(`gs-admin --json re r describe --id <id>`). Entries documented before fingerprints existed have
+none recorded, so they document normally once and get one. The same happens once after
+updating to plugin 0.62.1, which made the fingerprint ignore those per-call fields: an
+asset whose fingerprint was recorded by an earlier version is re-documented on its first
+`--if-changed` run, and from the next run on it is skipped while unchanged. This touches
+every domain except the Data Designer ones (`dd t describe`, `dd d describe`), rule and
+connector chains (`re chains describe`, `cn chain`) and rule external actions
+(`re r describe-external-action`), whose describes carry none of those fields. Plugin
+0.63.2 then left the run dates out, which re-documents every rule once more (rules
+only) for a workspace whose rules were documented on a version in between (0.62.1 to
+0.63.1), with or without `--if-changed`: a fingerprint is recorded on every describe. So when a
+batch summary shows `skippedUnchanged` 0 with nearly every selected asset documented, tell
+the user that this is most likely that one-time re-document after the update, not a change
+on the tenant, and that the next refresh will skip the unchanged ones. One domain-specific exception: a `data-designer`
 doc is skipped only when it is already a COMPLETE three-level composite — a
 summary-only doc from an earlier plugin version, or a budget-cut partial, is
 re-described (1 + tasks + fields calls under the batch script's spawn budget) and

@@ -1265,7 +1265,12 @@ const USAGE = "usage: jo-report.mjs <index|search|program|audit-active|deps> [fl
 // message is ONE short stderr line, always inside the first chunk. Anything
 // larger — a stdout SUMMARY — is the F-360 class and rides makeCliHelpers'
 // finish() (exit in the write callback) or process.exitCode; never this path.
-export const { fail } = makeCliHelpers("jo-report.mjs", process.argv.slice(2));
+// This bag carries fail() alone and is built when the module loads, in every
+// process that imports this file (engagement, tenant-deps and others), so it
+// is given NO argv (F-620): the bag's repeat rule would otherwise run over the
+// importer's flags with none of the importer's declarations. jo-report's own
+// flags are read by parseFlags above, which refuses a repeat of its own.
+export const { fail } = makeCliHelpers("jo-report.mjs", []);
 
 async function main() {
   const [mode, ...rest] = process.argv.slice(2);

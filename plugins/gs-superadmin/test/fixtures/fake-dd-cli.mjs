@@ -30,6 +30,12 @@ const DD = process.env.FAKE_DD_OVERRIDE ? JSON.parse(readFileSync(process.env.FA
 const REFUSAL = process.env.FAKE_DD_REFUSAL ?? 'No field found on task "{task}" matching: "{field}"';
 
 const a = process.argv;
+// This fake answers spawned commands only. Started as the long-lived server
+// (`--mcp`, the process route's first call) it leaves at once, before it logs
+// anything, so describe-batch falls back to one CLI start per call for the
+// whole run and says so in its summary: every run over this fake is a spawn
+// run, whatever the route switch says. (The two-way fake is fake-gs-admin.mjs.)
+if (a.includes("--mcp")) { process.stderr.write("fake-dd-cli: no stdio server here; spawned commands only\n"); process.exit(1); }
 const at = (f) => { const i = a.indexOf(f); return i > -1 ? a[i + 1] : undefined; };
 const finish = (s) => { process.stdout.write(s + "\n", () => process.exit(0)); };
 const fail = (msg) => { process.stderr.write(msg + "\n"); process.exit(1); };

@@ -13,7 +13,8 @@
 //   across separate runs; ids that are already clean (the normal case) keep
 //   their plain name.
 // - canonicalFingerprint(): the content fingerprint of a parsed describe
-//   payload (volatile modified/updated keys dropped, keys sorted, sha1) —
+//   payload (volatile modified/updated keys dropped, the measured per-call
+//   fields ignored at their paths, keys sorted, sha1) —
 //   computed by describe-batch.mjs on every documented mark and compared by
 //   its --if-changed gate, so a platform event that bumps modifiedDate en
 //   masse doesn't trigger a mass re-document of unchanged assets.
@@ -223,7 +224,7 @@ import {
   accessSync,
   constants as fsConstants,
 } from "node:fs";
-import { execSync } from "node:child_process";
+import { execSync, spawn, spawnSync } from "node:child_process";
 import { join, resolve, dirname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -251,23 +252,97 @@ export const STUB_MARKER_RE = new RegExp("^" + escapeRe(STUB_MARKER), "m");
 // the rendered doc: doc-modes and renderers change across plugin versions, and a
 // renderer tweak must not read as a tenant-side content change. Canonicalization:
 // object keys sorted, keys matching the volatile regex below dropped at any
-// depth, arrays kept in order; sha1 hex of the canonical JSON. The volatile
-// blocklist stays deliberately tight (/modified|updated/i — the timestamp/actor
-// fields platform events bump en masse): a false KEEP costs one unnecessary
-// re-document (the safe direction); a false DROP silently misses real changes.
+// depth, the per-call fields and a rule's run dates dropped at their exact
+// paths (the tables below), arrays kept in order (except the unordered lists
+// below); sha1 hex of the canonical JSON. The volatile blocklist stays deliberately tight
+// (/modified|updated/i — the timestamp/actor fields platform events bump en
+// masse): a false KEEP costs one unnecessary re-document (the safe direction);
+// a false DROP silently misses real changes.
 const VOLATILE_KEY = /modified|updated/i;
+// PER-CALL fields (bus F-611; this table is frozen contract C-4 of the
+// one-process-describe program — changing it re-documents every asset of every
+// workspace once). Measured by build/fingerprint-judge.mjs on CLI 1.0.14: the
+// fields that differ between two describes of an UNCHANGED asset. Each rule
+// holds at its full measured path from the payload root and nowhere else — a
+// same-named key at any other depth or in any other domain still counts
+// (owner's ruling, path-scoped: an exception cannot hide a real change where
+// it was never measured). Re-run the judge at every CLI adoption; a new
+// per-call field is a new path here, found by the judge, never by reading
+// payloads. A path is a list of object keys, with null standing for "an
+// element of this array".
+//   - IGNORED values: the top-level requestId (every enveloped describe) and
+//     duration (report) — top level only: content lives beside `data` in some
+//     envelopes (dropdowns' _category/_values, report's alerts), so the envelope
+//     is never dropped wholesale; and nextRowId on each participant source of a
+//     journey program (a per-call cursor).
+//   - UNORDERED lists (nothing dropped: the same items, compared without their
+//     order): the three stats lists of a data-management object, which come
+//     back in no fixed order.
+/** @type {ReadonlyArray<ReadonlyArray<string | null>>} */
+const PER_CALL_IGNORED = [
+  ["requestId"],
+  ["duration"],
+  ["data", "advancedOutreach", "participantSourceConfigurations", null, "nextRowId"],
+];
+/** @type {ReadonlyArray<ReadonlyArray<string | null>>} */
+const PER_CALL_UNORDERED = [
+  ["data", "objectStatsDto", "allStats"],
+  ["data", "objectStatsDto", "activeStats"],
+  ["data", "objectStatsDto", "disabledStats"],
+];
+// RUN DATES (bus F-614; part of the same frozen contract C-4, so adding a
+// path here re-documents every asset that carries it once). A rule that ran
+// is not a rule that changed (owner's ruling): the two dates a rule describe
+// carries about its own runs move every time it runs, so a refresh would
+// re-document a rule nobody edited. Measured on CLI 1.0.14: of the rules a
+// sandbox had documented two days earlier, the one whose content differed
+// differed in exactly these two values. Same scope rule as the per-call
+// fields: the full measured path and nowhere else. NOT here, on purpose:
+// lastRunResult beside them (a run that starts failing still re-documents the
+// rule — a result is not a date), and the same-named fields of a rule chain
+// (never measured differing; no chain ran between the two reads). The values
+// stay in the payload and in the doc — only the comparison leaves them out,
+// so a doc's run dates are as old as the doc (bus F-623 holds the label).
+/** @type {ReadonlyArray<ReadonlyArray<string | null>>} */
+const RUN_DATE_IGNORED = [
+  ["data", "ruleDetails", "lastRunDate"],
+  ["data", "ruleDetails", "nextScheduledRun"],
+];
+const IGNORED_AT = new Set([...PER_CALL_IGNORED, ...RUN_DATE_IGNORED].map((p) => JSON.stringify(p)));
+const UNORDERED_AT = new Set(PER_CALL_UNORDERED.map((p) => JSON.stringify(p)));
+/**
+ * @param {unknown} payload a parsed describe payload (any JSON value)
+ * @returns {string} 40-hex sha1
+ */
 export function canonicalFingerprint(payload) {
-  const canon = (node) => {
-    if (Array.isArray(node)) return node.map(canon);
+  /**
+   * @param {unknown} node
+   * @param {Array<string | null>} path the node's path from the payload root
+   *   (object keys; null for an array element)
+   * @returns {unknown}
+   */
+  const canon = (node, path) => {
+    if (Array.isArray(node)) {
+      const items = node.map((x) => canon(x, [...path, null]));
+      if (UNORDERED_AT.has(JSON.stringify(path)))
+        return items.map((x) => JSON.stringify(x)).sort().map((s) => JSON.parse(s));
+      return items;
+    }
     if (!node || typeof node !== "object") return node;
-    const out = {};
-    for (const k of Object.keys(node).sort()) {
+    const rec = /** @type {Record<string, unknown>} */ (node);
+    // Null prototype: a key spelled __proto__ (an own key after JSON.parse) is
+    // kept as data, never applied as a prototype (A-4; untrusted tenant keys).
+    /** @type {Record<string, unknown>} */
+    const out = Object.create(null);
+    for (const k of Object.keys(rec).sort()) {
       if (VOLATILE_KEY.test(k)) continue;
-      out[k] = canon(node[k]);
+      const at = [...path, k];
+      if (IGNORED_AT.has(JSON.stringify(at))) continue;
+      out[k] = canon(rec[k], at);
     }
     return out;
   };
-  return createHash("sha1").update(JSON.stringify(canon(payload))).digest("hex");
+  return createHash("sha1").update(JSON.stringify(canon(payload, []))).digest("hex");
 }
 
 // The doc_path SPELLING every writer records and every reader resolves against
@@ -1329,11 +1404,16 @@ export const ZERO_RESOLVE_HEAD = "resolves to no value on any of the";
 /**
  * FROZEN (B5 P1, 2026-08-16).
  * Two argv families, deliberately parallel today (DS-34 deferred consolidation):
- * @callback MakeCliHelpers (scriptName:string, argv:string[]) =>
+ * @callback MakeCliHelpers (scriptName:string, argv:string[],
+ *   rules?:{repeatable?:string[], freeText?:string[], repeatHints?:Object<string,string>}) =>
  *   {opt:(name:string, fallback?:*)=>*, fail:(msg:string)=>never,
  *    out:(obj:*)=>void}
  *   Last-token rule (F-165/F-171): a valued flag as the LAST token has lost
  *   its value → fail, never default. Booleans via argv.includes, never opt().
+ *   Repeat rule (F-608, moved here by F-620): a flag given twice is refused
+ *   when the bag is made, before the script does anything; `rules` names the
+ *   flags a script reads more than once, the free-text flags whose value is
+ *   never counted, and a hint per flag for the refusal.
  * parseFlags (jo-report.mjs:108): declarative {repeatable[], boolean[]} maps →
  *   flags object; used by the report family (6 scripts).
  */
@@ -1360,14 +1440,48 @@ export const ZERO_RESOLVE_HEAD = "resolves to no value on any of the";
 /**
  * @param {string} scriptName
  * @param {string[]} argv
+ * @param {{repeatable?: string[], freeText?: string[], repeatHints?: Record<string, string>}} [rules]
+ *   repeatable: flags the script reads more than once (its own reader), never
+ *   refused for a repeat; freeText: flags whose VALUE is free text and is never
+ *   counted, even when it reads like a flag; repeatHints: one sentence added to
+ *   the refusal for that flag (manifest's --key points at --keys-file).
  * @returns {{opt: {(name: string, fallback: string): string, (name: string): string|undefined}, fail: FailFn, out: (obj: *) => void, finish: (obj: *, code?: number) => Promise<never>}}
  */
-export function makeCliHelpers(scriptName, argv) {
+export function makeCliHelpers(scriptName, argv, { repeatable = [], freeText = [], repeatHints = {} } = {}) {
   /** @type {FailFn} */
   const fail = (msg) => {
     console.error(`${scriptName}: ${msg}`);
     process.exit(1);
   };
+  // A flag given twice is refused, in every script that reads its flags
+  // through this bag (F-608 in manifest.mjs, moved here by F-620). opt() reads
+  // a flag's first occurrence, so a repeat was dropped without a word and the
+  // run went on with the first value. The refusal comes when the bag is made,
+  // before the script loads or writes anything, and it covers booleans too
+  // (`--partial --partial`), which never pass through opt(). Only tokens that
+  // begin with `--` are counted, so one VALUE given to two flags is no repeat;
+  // the value of a free-text flag is never counted (describe-batch hands a
+  // CLI's own message to manifest's `mark --error`, and a message that reads
+  // `--manifest` must not stop the run recording it). A flag the script reads
+  // more than once by design is declared repeatable in its call, by name. One
+  // limit, on the loud side: any other VALUE spelled exactly like a flag
+  // already given reads as a repeat (the refusal names the token, nothing is
+  // done). A repeat standing last has also lost its value if it takes one
+  // (F-171), and the message says so in the words that rule's arm reads.
+  {
+    const seen = new Set();
+    for (const [i, t] of argv.entries()) {
+      if (!t.startsWith("--") || freeText.includes(argv[i - 1]) || repeatable.includes(t)) continue;
+      if (seen.has(t)) {
+        fail(
+          `${t} is given more than once — each flag is read once, so the repeat would be dropped without a word; nothing was written.` +
+            (i === argv.length - 1 ? ` The repeat stands last with nothing after it: ${t} requires a value if it takes one.` : "") +
+            (Object.hasOwn(repeatHints, t) ? ` ${repeatHints[t]}` : "")
+        );
+      }
+      seen.add(t);
+    }
+  }
   // Two call signatures (DS-46 strict list): a fallback given means the
   // result is always a string; without one it may be undefined.
   /**
@@ -2277,7 +2391,20 @@ export function assertPlainGsAdminCommand({ tokens, fail, printable, commandNoun
 }
 
 const GATE_WRITE_METHODS = new Set(["PUT", "DELETE", "PATCH"]);
-export function assertReadOnlyCommand({ matched, rest, hooksDir, fail, printable, isRead, shapeNoun, runsNoun }) {
+// The catalog entries this gate has ADMITTED in this process (AGENTS.md tenet
+// 8). The CLI transport below runs a command on either route only when its
+// catalog entry is in this set, so "passed the read-only gate" is a fact the
+// transport reads, never a promise its caller makes. Keyed by the entry
+// OBJECT: the caller gates and the transport resolves over the same loaded
+// catalog, so no path string can be forged into it. An entry is added only
+// when the gate ran to its end with no refusal — a `fail` that returns
+// (a collecting caller) admits nothing.
+/** @type {WeakSet<object>} */
+const GATE_ADMITTED = new WeakSet();
+export function assertReadOnlyCommand({ matched, rest, hooksDir, fail: failRaw, printable, isRead, shapeNoun, runsNoun }) {
+  let refused = false;
+  /** @type {(msg: string) => *} */
+  const fail = (msg) => { refused = true; return failRaw(msg); };
   const name = () => printable(matched?.path ?? rest.join(" "), 60);
   if (!matched) {
     fail(
@@ -2338,6 +2465,7 @@ export function assertReadOnlyCommand({ matched, rest, hooksDir, fail, printable
         `despite its non-mutating catalog flag. Refusing; run it directly, where the guard can arbitrate.`
     );
   }
+  if (!refused && matched && typeof matched === "object") GATE_ADMITTED.add(matched);
 }
 
 // Resolve how to run the CLI — returns an argv prefix array (no shell — the
@@ -2396,6 +2524,635 @@ export function resolveCliArgv({ binOpt, fail }) {
   // to the checker, so `fail(...)` alone is not seen as never-returning
   // (DS-46 strict list); fail exits before any value could be returned.
   return fail("could not resolve the gs-admin JS entry via `npm root -g` — pass --bin <path-to-gs-admin.js>");
+}
+
+// ── The CLI transport: one home for "run this read-only command" ─────────────
+// Two routes behind one interface (the seam engagement.mjs's EngagementTransport
+// showed: WHICH calls to make stays with the caller, HOW a call runs lives
+// here):
+//   spawn    one CLI process per call — the spawnSync every spawn-capable
+//            script has always made, unchanged;
+//   process  ONE long-lived `gs-admin --mcp` child per run, started on first
+//            use and spoken to over stdio (newline-delimited JSON-RPC). The
+//            argv is turned into a tool call from the catalog: the command's
+//            `mcpTool`, each flag's `name` and `type`. No CLI start per call.
+//
+// What holds on BOTH routes:
+//   - Reads only (AGENTS.md tenet 8). A command runs only when its catalog
+//     entry passed assertReadOnlyCommand in this process (GATE_ADMITTED
+//     above). Anything else is refused here — never spawned, never sent. The
+//     guard sees shell commands only, so on the process route this check is
+//     the whole control.
+//   - No shell, ever; values travel as argv or as JSON arguments (tenet 4).
+//   - One CLI START at a time. Parallel CLI processes lose the stored token
+//     (measured 2026-12-09), so the first call's spawn finishes BEFORE the
+//     long-lived process is started, never beside it, and a spawn made later
+//     in the run (a command with no tool) waits for every call in flight and
+//     runs alone.
+//   - One call at a time on the long-lived process, unless the caller asks for
+//     more (`concurrency`, at most CLI_OVERLAP_MAX). describe-batch asks for
+//     none. The engagement pull asks for resolveCliOverlap's number: several
+//     report runs in flight on the ONE process (measured 2026-12-12: every
+//     answer equal to the spawn's, and the server queues past a few).
+//
+// The route is decided per COMMAND, from the catalog (tenet 6 — no command
+// list): the process route needs a tool for the command, every flag present
+// mapped to a named argument of a type that travels unchanged (string,
+// integer, a bare boolean, and an array- or object-typed flag whose value is
+// JSON the CLI's flag layer reads as that one value — jsonFlagValue below),
+// `--json`, and no other global flag (`--base-url`, `--fields`, `--format`
+// have no per-call equivalent). Otherwise that command spawns: the CLI splits
+// and parses every other spelling of a list in its own flag layer
+// (oclif-flags.js), and a second copy of those rules here would be a guess.
+//
+// The route is decided per RUN by the first call that can use the process
+// route: it is made as an ordinary spawn (which also keeps the CLI's
+// outdated-version block in force — in --mcp mode that check only warns),
+// then made again through the process, and the two answers are compared after
+// dropping per-call fields (canonicalFingerprint, the same definition
+// --if-changed uses — so a rule's two run dates are left out here too, F-614:
+// a rule that ran between the two calls does not cost the run its route, and
+// a process answering with other run dates than a spawn would not be seen by
+// this comparison). Equal: the process serves the rest of the run. Unequal,
+// or the process will not start or fails that call: the whole run spawns and
+// report() says why. The caller always receives the SPAWN's answer for that
+// call. A first call whose spawn fails decides nothing; the next call tries
+// again. After the decision the route never changes: a timeout kills the
+// process and the next call starts a fresh one; a process that exits fails
+// the call in flight the same way. Both come back as ordinary failed results.
+//
+// With several calls in flight, one process ending takes the others' answers
+// with it. The rule: the call that TIMED OUT fails as a timeout, as ever (its
+// caller has its own rule for that); every other call the process was ended
+// under is sent again, once, on the fresh process, and its caller never sees
+// the restart. A process that EXITS with two or more calls in flight cannot
+// say which of them it died of, so each is sent again once; one that is in
+// flight when a process dies a second time fails with that exit. A lone call
+// in flight is never sent again: that is the one-at-a-time behaviour, unmoved.
+// A call sent again that is caught by ANOTHER call's timeout a second time
+// comes back as a timeout itself (the caller's own rule for a timeout then
+// applies to it), never as a failure of its own with nothing said.
+//
+// Which error text belongs to which call (bus F-615). A result's `stderr` is
+// what every classifier reads (isAuthDeath, the callers' own), so it carries
+// only text that is ABOUT THAT CALL: a spawn's stderr; a tool error's message;
+// and, for a process that has answered NOTHING yet (its handshake failed, or
+// it died before its first tool answer), what it wrote: nothing but its start
+// and the calls that met it can be meant, and a server that exits at once
+// with the re-login sentence is a dead token. A process that dies AFTER it
+// has answered a call wrote its stderr about no call in particular (a warning
+// beside an earlier answer, a crash under several calls at once): the calls
+// it fails carry that text in `processStderr`, for a person, and an empty
+// `stderr`. So a re-login sentence printed beside an answered call can never
+// make a later crash read as a dead token; a token that dies mid-run is
+// reported by the CLI as a tool error on the call that met it, and if a
+// server exited on it instead, the fresh process the next call starts would
+// meet it before answering anything.
+//
+// The child is ended on every exit path: close() ends its stdin (the CLI's
+// server exits on that) and kills it after a grace period; the child and its
+// pipes are unref'd, so a caller that forgets close() still exits, and a
+// process "exit" hook kills whatever is left.
+//
+// The switch (frozen contract C-3 of the one-process-describe program): the
+// environment variable below, `process` (default) or `spawn`. A user rolls
+// back without a plugin release and without editing a skill: set it in the
+// shell, or in the workspace's `.claude/settings.json` `env` block.
+export const CLI_ROUTE_ENV = "GS_SUPERADMIN_CLI_ROUTE";
+/** @typedef {"process"|"spawn"} CliRoute */
+/** @type {ReadonlyArray<CliRoute>} */
+export const CLI_ROUTES = Object.freeze(["process", "spawn"]);
+// The protocol version sent in `initialize`: the one the CLI's SDK was read
+// and seen to accept at 1.0.14. A CLI release that refuses it shows as a
+// failed handshake, so a whole run falls back to spawn and says so.
+export const CLI_STDIO_PROTOCOL = "2025-06-18";
+/**
+ * @param {{env?: NodeJS.ProcessEnv, fail: FailFn}} args
+ * @returns {CliRoute}
+ */
+export function resolveCliRoute({ env = process.env, fail }) {
+  const raw = String(env[CLI_ROUTE_ENV] ?? "").trim().toLowerCase();
+  if (raw === "") return "process";
+  if (raw === "process" || raw === "spawn") return raw;
+  return fail(`${CLI_ROUTE_ENV} must be "process" or "spawn" — unset it for the default (process)`);
+}
+
+// How many calls a caller that overlaps (the engagement pull) holds in flight
+// on the long-lived process. A setting beside the route switch, set the same
+// way (the shell, or the workspace's `.claude/settings.json` `env` block): 1
+// is one call at a time on the long-lived process; the most is
+// CLI_OVERLAP_MAX (owner ruling 2026-12-13: a setting, capped at 4 to start —
+// past a few the server was measured queueing report runs, each then waiting
+// several times its own length). The default is the best of 1 to 4 as
+// measured on the finished code with build/pull-route-judge.mjs (owner ruling
+// 2026-12-13: from a production tenant, after a sandbox pass). Measured
+// 2026-12-13 at CLI 1.0.14, the same pull over twelve closed months with
+// health made five ways (107 calls on a production tenant, 80 on a sandbox):
+// production 479 s by one CLI start per call, then 325 s, 168 s, 119 s and
+// 96 s with 1, 2, 3 and 4 calls in flight; the sandbox 387 s, then 232 s,
+// 125 s, 111 s and 97 s. Every fact was equal on all five except the health
+// samples (pages of a tenant's newest failures), which differed as much
+// between two pulls made the same way. No call failed or was sent again. Read by
+// the pull alone: describe-batch does not overlap and does not read it.
+export const CLI_OVERLAP_ENV = "GS_SUPERADMIN_CLI_OVERLAP";
+export const CLI_OVERLAP_MAX = 4;
+export const CLI_OVERLAP_DEFAULT = 4;
+/**
+ * @param {{env?: NodeJS.ProcessEnv, fail: FailFn}} args
+ * @returns {number} 1 to CLI_OVERLAP_MAX
+ */
+export function resolveCliOverlap({ env = process.env, fail }) {
+  const raw = String(env[CLI_OVERLAP_ENV] ?? "").trim();
+  if (raw === "") return CLI_OVERLAP_DEFAULT;
+  const n = /^\d{1,3}$/.test(raw) ? Number(raw) : NaN;
+  if (n >= 1 && n <= CLI_OVERLAP_MAX) return n;
+  return fail(`${CLI_OVERLAP_ENV} must be a whole number from 1 to ${CLI_OVERLAP_MAX} (1 is one call at a time) — unset it for the default (${CLI_OVERLAP_DEFAULT})`);
+}
+
+/**
+ * What a transport call returns (frozen contract C-1): the first four fields
+ * are exactly what a spawn has always returned to its caller, so every
+ * classifier reads them unchanged. `route` is the route that produced the
+ * answer (null: refused, nothing ran).
+ * @typedef {{ok: boolean, why: ?string, stdout: string, stderr: string, route: ?CliRoute, ms: number, timedOut: boolean, processStderr?: string}} CliTransportResult
+ *   stderr: what the CLI said ABOUT THIS CALL (a spawn's stderr; a tool error's
+ *   message; the text of a process that never finished starting) — the field
+ *   every classifier reads. processStderr: only on a call failed by a process
+ *   that died after it had answered a tool call — the last of what that
+ *   process wrote, for a person to read; it belongs to no one call, so no
+ *   classifier reads it (bus F-615)
+ * @typedef {{kind: "refused", why: string}
+ *   | {kind: "spawn", why: string, path: string}
+ *   | {kind: "process", tool: string, args: Record<string, unknown>, path: string}} CliCallPlan
+ * @typedef {{requested: CliRoute, route: ?CliRoute, fellBack: boolean, fallbackWhy: ?string, calls: {spawn: number, process: number}, processStarts: number, overlap: number, resent: number}} CliTransportReport
+ *   route: what the run decided (null until a first call decides); calls: per
+ *   route, the first call counting once on each; processStarts: `--mcp`
+ *   children started, restarts included; overlap: how many calls the long-lived
+ *   process may hold in flight; resent: calls sent again because the process
+ *   was ended under them by another call
+ * @typedef {object} CliTransport
+ * @property {string} name
+ * @property {number} concurrency  how many calls the long-lived process may hold in flight (1 unless the caller asked for more)
+ * @property {(req: {argv: string[], timeoutMs: number}) => Promise<CliTransportResult>} run
+ *   argv: the command's tokens after the program word (`--json re r describe --id x`)
+ * @property {() => CliTransportReport} report
+ * @property {() => Promise<void>} close  idempotent; a closed transport refuses
+ */
+
+/**
+ * An array- or object-typed flag's value as the tool argument it stands for,
+ * or undefined when it must travel by spawn. Sent only where the CLI's flag
+ * layer (oclif-flags.js oclifProjectInput, read at 1.0.14) turns the same text
+ * into the same value with NO rule of its own in between:
+ *   object  the text is JSON for one object (the CLI: JSON.parse of the text);
+ *   array   the flag is not comma-split (`csv: false` in the catalog) and the
+ *           text is JSON for one array (the CLI: one value that starts with
+ *           `[` is JSON.parsed and kept when it is an array).
+ * Everything else spawns, because each is a rule of that flag layer and a copy
+ * here would be a guess: a comma-split flag (split BEFORE any parse, so JSON
+ * holding a comma arrives in pieces), a catalog that does not say whether the
+ * flag is comma-split, a repeated flag, a bare word, JSON of another type, and
+ * an array whose every element is a string with one of them starting `{` or
+ * `[` (the CLI parses such elements once more when the schema types the items
+ * as objects or arrays, and the catalog does not carry the item type).
+ * @param {{type?: unknown, csv?: unknown}} f  the catalog's flag entry
+ * @param {string} text
+ * @returns {unknown}
+ */
+function jsonFlagValue(f, text) {
+  const trimmed = text.trim();
+  if (f.type === "array" ? f.csv !== false || !trimmed.startsWith("[") : !trimmed.startsWith("{")) return undefined;
+  let parsed;
+  try { parsed = JSON.parse(trimmed); } catch { return undefined; }
+  if (f.type === "object") return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : undefined;
+  if (!Array.isArray(parsed)) return undefined;
+  if (parsed.length && parsed.every((x) => typeof x === "string") && parsed.some((x) => /^\s*[{[]/.test(x))) return undefined;
+  return parsed;
+}
+
+/**
+ * The per-command route decision, as a pure function of the catalog and the
+ * argv (exported for its direct tests). Never echoes an argv token into a
+ * message: values there are tenant asset names.
+ * @param {*} catalog  the loaded catalog the caller's gate resolved against
+ * @returns {(argv: string[]) => CliCallPlan}
+ */
+export function makeCliCallPlanner(catalog) {
+  const resolver = makeCommandResolver(catalog);
+  /** @type {Map<string, boolean>} global flag → takes a value */
+  const globals = new Map();
+  for (const gf of catalog?.globalFlags ?? []) {
+    if (typeof gf?.flag === "string") globals.set(gf.flag.split(/[\s=<[]/)[0], /[<[]/.test(gf.flag));
+  }
+  /** @param {string[]} words */
+  const exact = (words) => {
+    const spellings = [words];
+    if (resolver.aliasToNs.has(words[0])) spellings.push([resolver.aliasToNs.get(words[0]), ...words.slice(1)]);
+    if (resolver.nsToAlias.has(words[0])) spellings.push([resolver.nsToAlias.get(words[0]), ...words.slice(1)]);
+    for (const cand of spellings) {
+      const cmd = resolver.known.get(cand.join(" "));
+      if (cmd) return cmd;
+    }
+    return null;
+  };
+  return (argv) => {
+    /** @type {string[]} */
+    const seenGlobals = [];
+    let i = 0;
+    const takeGlobal = () => {
+      const t = argv[i];
+      const name = t.startsWith("--") ? t.split("=")[0] : t;
+      const valued = globals.get(name);
+      if (valued === undefined) return false;
+      seenGlobals.push(name);
+      i += valued && !t.includes("=") ? 2 : 1;
+      return true;
+    };
+    // The grammar first: <path words> then flags, global flags anywhere.
+    /** @type {string[]} */
+    const words = [];
+    while (i < argv.length) {
+      if (takeGlobal()) continue;
+      if (argv[i].startsWith("-")) break;
+      words.push(argv[i++]);
+    }
+    const strict = words.length ? exact(words) : null;
+    // A line the grammar cannot place is resolved the way the caller's gate
+    // resolved it (longest known prefix), and can only spawn.
+    const cmd = strict ?? resolver.resolveTokens(argv).cmd;
+    if (!cmd || !GATE_ADMITTED.has(cmd)) {
+      return {
+        kind: "refused",
+        why:
+          `refused: ${cmd ? `"${String(cmd.path)}"` : "a command the catalog does not know"} has not passed the read-only gate ` +
+          `in this run — the CLI transport runs gated reads only (a write goes through a shell command, where the guard asks)`,
+      };
+    }
+    const path = String(cmd.path);
+    /** @param {string} why @returns {CliCallPlan} */
+    const viaSpawn = (why) => ({ kind: "spawn", why, path });
+    if (!strict) return viaSpawn("the command line is not <path> then flags");
+    if (typeof cmd.mcpTool !== "string" || !cmd.mcpTool || cmd.mcpHidden) return viaSpawn("the catalog names no tool for this command");
+    const flags = Array.isArray(cmd.flags) ? cmd.flags : [];
+    /** @type {Record<string, unknown>} */
+    const args = Object.create(null);
+    while (i < argv.length) {
+      if (takeGlobal()) continue;
+      const t = argv[i];
+      if (!t.startsWith("-")) return viaSpawn("a value with no flag before it");
+      const eq = t.startsWith("--") ? t.indexOf("=") : -1;
+      const spelled = eq > 0 ? t.slice(0, eq) : t;
+      const inline = eq > 0 ? t.slice(eq + 1) : undefined;
+      const f = flags.find((x) => x && (x.flag === spelled || (typeof x.char === "string" && x.char !== "" && `-${x.char}` === spelled)));
+      if (!f) return viaSpawn("a flag the catalog does not list for this command");
+      if (typeof f.name !== "string" || !f.name) return viaSpawn(`the catalog names no argument for ${f.flag}`);
+      if (Object.hasOwn(args, f.name)) return viaSpawn(`${f.flag} is given twice`);
+      if (f.type === "boolean") {
+        if (inline !== undefined) return viaSpawn(`${f.flag} is a boolean given a value`);
+        // A default-true boolean is spelled `--no-<name>` on the CLI, and that
+        // spelling is its NEGATION (oclif `allowNo`, read in the package's
+        // oclif-flags.js at 1.0.14): the tool takes <name>: false. Every other
+        // boolean on the line is true. (`jo p describe --no-cache` is the one
+        // a skill passes: sent as true it would read the local cache.)
+        const negation = f.default === true && /^--no-/.test(String(f.flag));
+        args[f.name] = !negation;
+        i++;
+        continue;
+      }
+      const value = inline ?? argv[i + 1];
+      if (value === undefined) return viaSpawn(`${f.flag} has no value`);
+      if (inline === undefined && value.startsWith("-")) return viaSpawn(`the value after ${f.flag} starts with a dash`);
+      if (f.type === "string" || f.type === "any") {
+        if (Array.isArray(f.enum) && !f.enum.includes(value)) return viaSpawn(`the value of ${f.flag} is not one of its choices`);
+        args[f.name] = value;
+      } else if (f.type === "integer") {
+        if (!/^\d{1,15}$/.test(value)) return viaSpawn(`the value of ${f.flag} is not a plain integer`);
+        args[f.name] = Number(value);
+      } else if (f.type === "array" || f.type === "object") {
+        const sent = jsonFlagValue(f, value);
+        if (sent === undefined) return viaSpawn(`the value of ${f.flag} is not JSON the CLI reads as one ${f.type} (it parses any other spelling in its own flag layer)`);
+        args[f.name] = sent;
+      } else {
+        return viaSpawn(`${f.flag} is ${String(f.type)}-typed, which the CLI parses in its own flag layer`);
+      }
+      i += inline === undefined ? 2 : 1;
+    }
+    const otherGlobal = seenGlobals.find((g) => g !== "--json");
+    if (otherGlobal) return viaSpawn(`global flag ${otherGlobal} has no per-call equivalent`);
+    if (!seenGlobals.includes("--json")) return viaSpawn("no --json: the process route answers in JSON only");
+    return { kind: "process", tool: cmd.mcpTool, args, path };
+  };
+}
+
+/**
+ * Why the first call's two answers do not count as equal, or null when they
+ * do. JSON on both sides is compared by canonicalFingerprint (formatting,
+ * key order and per-call fields do not count); anything else by its text.
+ * @param {CliTransportResult} viaSpawn  a successful spawn
+ * @param {CliTransportResult} viaProcess
+ * @returns {?string}
+ */
+function firstCallDifference(viaSpawn, viaProcess) {
+  if (!viaProcess.ok) return `the long-lived CLI process failed the run's first call (${viaProcess.why})`;
+  /** @param {string} text @returns {{value: unknown} | null} */
+  const parse = (text) => {
+    try { return { value: JSON.parse(stripBom(text)) }; } catch { return null; }
+  };
+  const a = parse(viaSpawn.stdout);
+  const b = parse(viaProcess.stdout);
+  const same = a && b ? canonicalFingerprint(a.value) === canonicalFingerprint(b.value) : !a && !b && viaSpawn.stdout.trim() === viaProcess.stdout.trim();
+  return same ? null : "the long-lived CLI process answered the run's first call differently from a spawned CLI (compared after dropping per-call fields)";
+}
+
+/**
+ * @param {{cliArgv: string[] | (() => string[]), catalog: *, route?: CliRoute, env?: NodeJS.ProcessEnv, startTimeoutMs?: number, closeGraceMs?: number, concurrency?: number, spawnMaxBuffer?: number}} args
+ *   cliArgv: resolveCliArgv's prefix, or a thunk for it (resolution stays lazy,
+ *   F-192: nothing resolves until the first call); catalog: the SAME loaded
+ *   object the caller's gate resolved against; route: resolveCliRoute's answer;
+ *   concurrency: how many calls the long-lived process may hold in flight (1
+ *   unless given; a caller that overlaps passes resolveCliOverlap's answer);
+ *   spawnMaxBuffer: the most bytes a spawned call may print (a caller whose
+ *   answers are large pages passes more)
+ * @returns {CliTransport}
+ */
+export function makeCliTransport({ cliArgv, catalog, route = "process", env, startTimeoutMs = 30_000, closeGraceMs = 2_000, concurrency = 1, spawnMaxBuffer = 64 * 1024 * 1024 }) {
+  const plan = makeCliCallPlanner(catalog);
+  // Resolved once, by the first call that runs (F-630): a thunk can cost a process of its own (`npm root -g`), and a
+  // caller may hand over a bare one. Lazy as before (F-192); a thunk that throws has resolved nothing and is asked again.
+  /** @type {string[] | null} */
+  let resolvedArgv = null;
+  const resolveArgv = () => (resolvedArgv ??= typeof cliArgv === "function" ? cliArgv() : cliArgv);
+  const limit = Number.isInteger(concurrency) && concurrency >= 1 ? Math.min(concurrency, CLI_OVERLAP_MAX) : 1;
+  let resent = 0;
+  /** @type {?CliRoute} */
+  let decided = route === "spawn" ? "spawn" : null;
+  let fellBack = false;
+  /** @type {?string} */
+  let fallbackWhy = null;
+  const calls = { spawn: 0, process: 0 };
+  let processStarts = 0;
+  let closed = false;
+
+  /**
+   * @typedef {object} StdioClient
+   * @property {import("node:child_process").ChildProcessWithoutNullStreams} child
+   * @property {Map<number, (msg: *) => void>} pending
+   * @property {number} nextId
+   * @property {string} errTail  the last of the child's stderr
+   * @property {?string} dead    why it is gone; null while it runs
+   * @property {boolean} answered  it has answered at least one tool call
+   * @property {Promise<void>} ready  the handshake
+   * @property {(why: string, byTimeout?: boolean) => void} end  kill it and fail whatever is in flight
+   *   (every call it fails was ended by ANOTHER call, so each is sent again)
+   */
+  /** @type {?StdioClient} */
+  let client = null;
+
+  /**
+   * @param {StdioClient} c @param {string} method @param {*} params @param {number} timeoutMs
+   * @param {() => void} [onTimeout]  runs when this request times out, after it
+   *   has left `pending` and before it settles: what ends the process must not
+   *   count this request among the ones it was ended under
+   * @returns {Promise<*>} the JSON-RPC answer, or { timedOut: true }, or
+   *   { dead: why, collateral: boolean } — collateral: the process was ended
+   *   by another call's timeout, or died with other calls in flight beside
+   *   this one, so this call cannot be said to be what it died of
+   */
+  const rpc = (c, method, params, timeoutMs, onTimeout) => new Promise((settle) => {
+    // Already gone: this request was never sent, so sending it again is safe.
+    if (c.dead !== null) { settle({ dead: c.dead, collateral: true }); return; }
+    const id = c.nextId++;
+    // This timer is the one ref'd handle while a call is in flight.
+    const timer = setTimeout(() => { c.pending.delete(id); onTimeout?.(); settle({ timedOut: true }); }, timeoutMs);
+    c.pending.set(id, (msg) => { clearTimeout(timer); settle(msg); });
+    try { c.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); } catch { /* the close event settles it */ }
+  });
+
+  /** @returns {StdioClient} */
+  const startClient = () => {
+    processStarts++;
+    const a = resolveArgv();
+    const child = spawn(a[0], [...a.slice(1), "--mcp"], { env: env ?? process.env, windowsHide: true });
+    // An untested belt: the server leaves when its stdin closes, which a
+    // caller's exit or hard kill brings about on its own (held by the suites
+    // against the fake, and seen on the real CLI at 1.0.14: gone within half a
+    // second of a hard kill). This hook is for a server that would ignore that.
+    // No check can tell it from its absence on Windows, and none was run on
+    // Linux, so nothing fails if it is removed.
+    const onParentExit = () => { try { child.kill(); } catch { /* already gone */ } };
+    /** @type {StdioClient} */
+    const c = { child, pending: new Map(), nextId: 1, errTail: "", dead: null, answered: false, ready: Promise.resolve(), end: () => {} };
+    /** @param {string} why @param {boolean} [ended]  ended here, for a reason that is none of the waiting calls' @param {boolean} [byTimeout]  ended by a call's timeout */
+    const gone = (why, ended = false, byTimeout = false) => {
+      if (c.dead !== null) return;
+      c.dead = why;
+      process.removeListener("exit", onParentExit);
+      if (client === c) client = null;
+      const waiting = [...c.pending.values()];
+      c.pending.clear();
+      // Ended under them by another call, or dead with several in flight: none
+      // of the waiting calls can be said to be the cause. A lone call in flight
+      // when the process dies on its own is failed by it, as ever.
+      const collateral = ended || waiting.length > 1;
+      for (const settle of waiting) settle({ dead: why, collateral, byTimeout });
+    };
+    c.end = (why, byTimeout = false) => { try { child.kill(); } catch { /* already gone */ } gone(why, true, byTimeout); };
+    process.once("exit", onParentExit);
+    let buf = "";
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (d) => { c.errTail = (c.errTail + d).slice(-2000); });
+    child.stdout.on("data", (d) => {
+      buf += d;
+      let nl;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (!line) continue;
+        let msg;
+        try { msg = JSON.parse(line); } catch { continue; } // not a protocol line
+        const settle = msg && typeof msg.id === "number" ? c.pending.get(msg.id) : undefined;
+        if (settle) { c.pending.delete(msg.id); settle(msg); }
+      }
+    });
+    child.stdin.on("error", () => { /* a write to a dead child: the close event reports it */ });
+    child.on("error", (e) => gone(`the CLI process could not be started: ${e.message}`));
+    // "close", not "exit": by then the pipes have drained, so the tail is whole.
+    child.on("close", (code, signal) => gone(`the CLI process exited (${signal ?? code}): ${c.errTail.trim().slice(-300) || "no output"}`));
+    // Nothing here keeps the caller alive: an idle child never blocks its exit.
+    child.unref();
+    for (const s of [child.stdin, child.stdout, child.stderr]) /** @type {*} */ (s).unref?.();
+    c.ready = rpc(c, "initialize", { protocolVersion: CLI_STDIO_PROTOCOL, capabilities: {}, clientInfo: { name: "gs-superadmin", version: "1" } }, startTimeoutMs).then((m) => {
+      if (m.timedOut) { const why = `no answer to the handshake within ${startTimeoutMs}ms`; c.end(why); throw new Error(why); }
+      if (m.dead) throw new Error(m.dead);
+      if (m.error || !m.result) { const why = `the handshake was refused (${String(m.error?.message ?? "no result")})`; c.end(why); throw new Error(why); }
+      try { child.stdin.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n"); } catch { /* the close event reports it */ }
+    });
+    c.ready.catch(() => { /* awaited, and reported, by the call that needs it */ });
+    return c;
+  };
+
+  /**
+   * @param {Extract<CliCallPlan, {kind: "process"}>} p @param {number} timeoutMs
+   * @returns {Promise<CliTransportResult>}
+   */
+  const processCall = async (p, timeoutMs) => {
+    const t0 = Date.now();
+    calls.process++;
+    /** @param {string} why @param {string} stderr @param {boolean} [timedOut] @returns {CliTransportResult} */
+    const failed = (why, stderr, timedOut = false) => ({ ok: false, why, stdout: "", stderr, route: "process", ms: Date.now() - t0, timedOut });
+    /** @type {*} */
+    let m;
+    for (let sentAgain = false; ; sentAgain = true) {
+      const c = client ?? (client = startClient());
+      try { await c.ready; } catch (e) {
+        // A process that never finished starting: what it wrote is about its
+        // start, so it is this call's text (the header, bus F-615).
+        const msg = e instanceof Error ? e.message : String(e);
+        return failed(`the CLI process did not start: ${msg}`, c.errTail || msg);
+      }
+      // One stuck request cannot be cancelled on its own: the process goes, and
+      // the next call starts a fresh one. Ended inside the timer, once this
+      // request has left the pending set: the calls still in it are the ones
+      // the process is ended UNDER, and each is sent again below.
+      m = await rpc(c, "tools/call", { name: p.tool, arguments: p.args }, timeoutMs, () => c.end(`timed out after ${timeoutMs}ms`, true));
+      if (m.timedOut) return failed(`timed out after ${timeoutMs}ms`, "", true);
+      if (!m.dead) { c.answered = true; break; }
+      if (m.collateral && !sentAgain) { resent++; continue; }
+      // Sent again once already, and the process was ended under it by another
+      // call's timeout a second time: it comes back as a timeout, which every
+      // caller has a rule for (one more try, then a smaller question), never
+      // as a failure of its own with nothing said.
+      if (m.collateral && m.byTimeout) return failed(m.dead, "", true);
+      // A process that had answered nothing yet is still at its start: what it
+      // wrote is this call's text, as a failed handshake's is (a server that
+      // exits on its first call with the re-login sentence is a dead token).
+      if (!c.answered) return failed(m.dead, c.errTail);
+      // Dead after it had answered: its stderr is about no one call (the
+      // header, bus F-615). `why` keeps the last of it for a person.
+      return { ...failed(m.dead, ""), processStderr: c.errTail };
+    }
+    const content = Array.isArray(m.result?.content) ? m.result.content : null;
+    const text = (content ?? []).map((/** @type {*} */ x) => (typeof x?.text === "string" ? x.text : "")).join("");
+    if (m.error || m.result?.isError) {
+      // A thrown CLI error arrives as { "error": true, "message": … }
+      // (mcp-generator.js at 1.0.14): the message is the sentence the CLI
+      // prints after `Error:` on a spawn.
+      let message = m.error ? String(m.error.message ?? "") : text;
+      if (!m.error) {
+        try { const parsed = JSON.parse(text); if (parsed && typeof parsed.message === "string") message = parsed.message; } catch { /* keep the text */ }
+      }
+      return failed(`CLI error: ${message.trim() || "no message"}`, message);
+    }
+    if (!content) return failed("the CLI process sent an answer with no content", "");
+    return { ok: true, why: null, stdout: text, stderr: "", route: "process", ms: Date.now() - t0, timedOut: false };
+  };
+
+  /** @param {string[]} argv @param {number} timeoutMs @returns {CliTransportResult} */
+  const spawnCall = (argv, timeoutMs) => {
+    const a = resolveArgv(); // before the clock: finding the CLI is no part of this call's length (F-630)
+    const t0 = Date.now();
+    calls.spawn++;
+    const res = spawnSync(a[0], [...a.slice(1), ...argv], { encoding: "utf8", timeout: timeoutMs, maxBuffer: spawnMaxBuffer, env: env ?? process.env });
+    const timedOut = /** @type {NodeJS.ErrnoException | undefined} */ (res.error)?.code === "ETIMEDOUT";
+    const stdout = res.stdout ?? "";
+    const stderr = res.stderr ?? "";
+    if (res.error || res.status !== 0) {
+      const why = res.error
+        ? timedOut ? `timed out after ${timeoutMs}ms` : res.error.message
+        : `exit ${res.status}: ${stderr.trim() || stdout.trim() || "no output"}`;
+      return { ok: false, why, stdout, stderr, route: "spawn", ms: Date.now() - t0, timedOut };
+    }
+    return { ok: true, why: null, stdout, stderr, route: "spawn", ms: Date.now() - t0, timedOut: false };
+  };
+
+  const stop = async () => {
+    const c = client;
+    if (!c) return;
+    await new Promise((done) => {
+      const timer = setTimeout(() => { c.end("closed"); done(undefined); }, closeGraceMs);
+      c.child.once("close", () => { clearTimeout(timer); done(undefined); });
+      try { c.child.stdin.end(); } catch { /* already gone */ }
+    });
+  };
+
+  // ── Admission: who runs beside whom ────────────────────────────────────────
+  // Calls are admitted in the order they were asked for. A call that goes to
+  // the long-lived process once the run is on it SHARES the process with up to
+  // `limit` others. Every other call runs ALONE, after every call in flight
+  // has finished: a spawn (one CLI start at a time, the header), and any call
+  // made before the run's first call has decided its route. Whether a call
+  // shares is read when its turn comes, not when it was asked for: the route
+  // can only be decided by a call that is running alone. With `limit` 1 this
+  // is the one-at-a-time queue it replaced, call for call.
+  // No flag marks "a call is running alone": while one is, nothing can share
+  // with it. A spawn is synchronous, so nothing is admitted during it; and
+  // the first call's comparison awaits with the route still undecided (or
+  // just decided spawn), so every waiting call reads as not sharing and waits
+  // for the count in flight to reach zero.
+  let inFlight = 0;
+  /** @type {Array<{shares: () => boolean, go: () => void}>} */
+  const waiting = [];
+  /** @type {Array<() => void>} */
+  let whenIdle = [];
+  const admitNext = () => {
+    while (waiting.length) {
+      if (waiting[0].shares() ? inFlight >= limit : inFlight > 0) break;
+      const next = /** @type {{shares: () => boolean, go: () => void}} */ (waiting.shift());
+      inFlight++;
+      next.go();
+    }
+    if (!inFlight && !waiting.length) {
+      const told = whenIdle;
+      whenIdle = [];
+      for (const tell of told) tell();
+    }
+  };
+  /** @param {() => boolean} shares @returns {Promise<void>} resolves when the call may run */
+  const admitted = (shares) => new Promise((go) => { waiting.push({ shares, go: () => go(undefined) }); admitNext(); });
+  const done = () => { inFlight--; admitNext(); };
+
+  /** @param {{argv: string[], timeoutMs: number}} req @returns {Promise<CliTransportResult>} */
+  const runOne = async ({ argv, timeoutMs }) => {
+    /** @param {string} why @returns {CliTransportResult} */
+    const refusal = (why) => ({ ok: false, why, stdout: "", stderr: why, route: null, ms: 0, timedOut: false });
+    // Planned before its turn (pure, and the gate has already run): what the
+    // command CAN use does not change; what the run decided may, while it waits.
+    const p = plan(argv);
+    await admitted(() => decided === "process" && p.kind === "process");
+    try {
+      if (closed) return refusal("refused: the CLI transport is closed");
+      if (p.kind === "refused") return refusal(p.why);
+      if (decided === "spawn" || p.kind === "spawn") return spawnCall(argv, timeoutMs);
+      if (decided === "process") return await processCall(p, timeoutMs);
+      // The run's first call that can use the process route decides it.
+      const viaSpawn = spawnCall(argv, timeoutMs);
+      if (!viaSpawn.ok) return viaSpawn;
+      const difference = firstCallDifference(viaSpawn, await processCall(p, timeoutMs));
+      if (difference === null) decided = "process";
+      else {
+        decided = "spawn";
+        fellBack = true;
+        fallbackWhy = difference;
+        await stop();
+      }
+      return viaSpawn;
+    } finally {
+      done();
+    }
+  };
+
+  return {
+    name: "cli",
+    concurrency: limit,
+    run: runOne,
+    report: () => ({ requested: route, route: decided, fellBack, fallbackWhy, calls: { ...calls }, processStarts, overlap: limit, resent }),
+    async close() {
+      closed = true;
+      if (inFlight || waiting.length) await new Promise((idle) => { whenIdle.push(() => idle(undefined)); });
+      await stop();
+    },
+  };
 }
 
 // Sorted list of .md file paths directly in dir, or null when dir is missing or

@@ -5,6 +5,184 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.63.5 — 2026-12-14
+
+- **The guard asks on every brace among a command's words.** 0.63.4 closed one brace
+  spelling (`{jo,}` after a flag value of several words). Bash builds words from any brace
+  expression, though: `gs-admin {j..j}o p save` runs `jo p save`, with no flag at all,
+  and ran with no prompt (in 0.62.0 too). The guard does not expand braces; an opening
+  brace among a call's words, on any word of the command, as a flag's value, in quotes
+  or not, now draws the prompt, which says a brace expression is not read. The cost,
+  listed in the README's parsing boundary under *Braces*: a prompt on a read-only line
+  with a brace among its words (`gs-admin rp list --fields {id,name}`), on text that puts
+  a brace where a command would begin, and after a flag value of several words. A group
+  or script block around a call (`{ gs-admin rp list; }`) and `${name}` do not prompt.
+  Still unread, and now listed there: the binary's own name built by braces
+  (`gs-admi{n..n}`). Restart the session to pick it up (hooks).
+
+## 0.63.4 — 2026-12-13
+
+- **The guard asks on one more hidden command.** A command whose first word bash makes by
+  brace expansion (`{jo,}`), standing after a global flag's value of several words and
+  with another word in a variable, ran with no prompt; it now asks, like the other
+  commands in pieces after such a value. Restart the session to pick it up (hooks).
+- **A dashboard refresh and an account timeline find the CLI once.** Since 0.63.3 each
+  one looked up where the CLI is installed before every CLI start, which is one extra
+  `npm root -g` per call on a run that starts the CLI once per call
+  (`GS_SUPERADMIN_CLI_ROUTE=spawn`, or after a fallback), and that time was counted
+  into the pace the next plan prices from. The path is now found once for the command and is no part of a
+  call's measured length.
+
+## 0.63.3 — 2026-12-13
+
+- **An email engagement pull no longer starts the CLI once per call.** A pull, a dashboard
+  refresh and an account timeline now send their report runs to one long-lived CLI
+  process the script starts itself, the same way `describe-batch.mjs` has sent its
+  describes since 0.63.0, and hold a few report runs in flight on it at once. The first
+  call of a run that the process can carry (the program list, in a pull) is still made as
+  an ordinary CLI start and compared with the same call through the process; if the two
+  differ, or the process will not start, the whole run starts the CLI
+  once per call as before and its summary says why (`cliRoute`, in a pull's and an account
+  timeline's summary and in a refresh's `pull` block). Reads only, as ever: the script runs a command on either
+  route only when its read-only check against the catalog admitted it.
+- **Two settings, both environment variables** (the shell, or the `env` block of the
+  workspace's `.claude/settings.json`). `GS_SUPERADMIN_CLI_ROUTE=spawn`, the rollback
+  `describe-batch.mjs` already had, now puts the pull back to one CLI start per call too.
+  `GS_SUPERADMIN_CLI_OVERLAP` is new: how many report runs a pull holds in flight, 1 to 4,
+  where 1 is one at a time on the long-lived process. Lower it if a tenant answers slowly
+  or with errors when several report runs arrive together.
+- **The progress line says how many calls the pull may hold in flight.** With more than
+  one, it ends `, <N> calls at a time`; with one it reads as before. Elapsed and "left"
+  are clock time either way.
+- **A plan's minutes are for the calls the pull holds in flight.** A knowledge base's kept
+  rates are how long one call of each kind takes; a plan now divides them by the number in
+  flight for the report runs a pull asks for side by side, so the minutes it quotes, and
+  whether the pull fits the login, are clock time. That division is an estimate (a report
+  run takes a little longer with others beside it); the progress line prices what is left
+  from what the pull itself measures.
+- **Measured.** The same pull made five ways (twelve closed months, health figures on; 107
+  calls on a production tenant, 80 on a sandbox). Production: 479 s with one CLI start per
+  call, 325 s on the long-lived process one call at a time, and 168 s, 119 s and 96 s with
+  2, 3 and 4 in flight. Sandbox: 387 s, 232 s, then 125 s, 111 s and 97 s. Every figure
+  pulled was equal on all five except the samples of recent failures, which are pages of a
+  tenant's newest rows and differed just as much between two pulls made the same way. The
+  default is 4. One refresh of a saved dashboard on production (578 pull calls and 50 describes
+  of programs and templates the knowledge base was behind on) took seven and a half
+  minutes. Your tenant's figures will differ.
+- **A crashed CLI process is not read as an expired login.** When the long-lived process
+  died, a call it took with it carried everything the process had written to its error
+  stream since it started, so a re-login sentence printed earlier could have made an
+  unrelated crash stop a run with "the login expired". Not seen on any CLI version so
+  far (an expired login arrives as an error on the call that met it, and still stops the
+  run). The text is now kept apart from what the scripts classify.
+
+## 0.63.2 — 2026-12-12
+
+- **A rule that only ran is no longer re-documented.** `refresh --document` compares a
+  fingerprint of each describe to decide whether an asset changed, and a rule's describe
+  carries the dates of its last run and its next scheduled run, so every rule that had
+  run since its doc was written read as changed. Those two dates are now left out of the
+  comparison, at the one place in the rule describe where they were measured; everything
+  else still counts, including the result of the last run (a rule that starts failing is
+  re-documented) and the same-named fields of a rule chain, which were not measured. The
+  dates stay in the doc. They are as old as the doc: for a current run date, read the
+  rule live.
+- **Expect every rule to re-document once.** The first `--if-changed` run after this
+  update re-documents every rule, because each rule's stored fingerprint was taken with
+  the run dates in it. No other domain is touched. Coming from 0.62.0 or earlier, this is
+  the same one-time pass 0.62.1 describes below, not a second one.
+
+## 0.63.1 — 2026-12-12
+
+- **The mutation guard asks on a command hidden behind a flag's value.** A global flag
+  whose value is more than one word (`--base-url "$(cat u)"`, PowerShell's `--base-url
+  (Get-Content u)`, `--fields 'a b'`, `--fields a,b` inside quotes) made the guard take
+  part of the value for the command, so a mutating command after it whose words were not
+  in a row (`jo p $verb`, a redirection between the words) ran with no prompt and no
+  journal row. The guard no longer looks for where such a value ends: past it, every word
+  that begins a command is read as a command standing there, and one that is not a
+  read-only command spelled out asks. The cost is a prompt on a read-only line that has a
+  value of several words and a bare command word later on the line (`gs-admin --fields
+  'id name' rp list | grep report`). What still runs unasked is in the README's parsing
+  boundary: the name `gs-admin` itself in a variable together with the verb.
+- **`manifest.mjs` refuses a flag given twice.** `mark --key A --key B` marked A, dropped B
+  without a word and exited 0; `remove` did the same. Any repeated flag on any verb now
+  exits 1 before anything is written, and the message for `--key` points at `--keys-file`.
+  The same refusal now holds in every plugin script that reads its flags through the
+  shared helper (`describe-batch.mjs --limit 1 --limit 5` used the first value and said
+  nothing); a flag a script reads more than once by design (`--internal-domain`, `--set`,
+  `--object` and the others its usage marks with `...`) is still taken every time.
+- **The name field is recorded.** A full `upsert-batch` that passes `--name-field` records
+  it in the domain's stamp beside the id and date fields, and a refresh reads it back from
+  `report` and passes it again, where each session used to work it out from a list row. A
+  stamp written before this has no `nameField` key; the first refresh derives it once.
+- **A refresh says which route its re-documentation ran.** `dashboard.mjs refresh` now
+  carries each `describe-batch` child's `cliRoute` in the summary's re-documentation block
+  (`redocumented.cliRoute.programs`, `.templates`), so a refresh that fell back to one CLI
+  start per describe is told apart from one that did not, and the skill says so once.
+- **email-report's gap-fill no longer runs one long describe.** Step 4c sizes its
+  `describe-batch` invocations as setup does (about 100 describes each, 25 after a
+  fallback) where one invocation for the whole budget could outrun the shell timeout.
+- **Approving from a phone.** The operating model and the README now say that an approval
+  card shown away from the desktop session may show the command without the guard's
+  reason, so read the command and check the active tenant before approving there.
+
+## 0.63.0 — 2026-12-11
+
+- **Documenting a tenant is about five times faster.** `describe-batch.mjs` now runs
+  its read-only describes through one long-lived CLI process instead of starting the
+  CLI once per asset. Measured on one sandbox at CLI 1.0.14: a deep ingest of several
+  thousand rules, email templates, reports, objects, dropdowns and journey programs took
+  about half an hour (0.25–0.31 s per asset), inside one login, where one CLI start per asset
+  measured 1.47–1.59 s on the same sandbox the same day. The setup and refresh skills size their batches for it: about
+  100 assets per invocation where they said 10–15. Data Designer templates and Data
+  Designs gain less (0.8–0.9 s per call against about 2.5 s), because most of a
+  drilldown's time is the server's.
+  - **What a run tells you.** Every batch summary carries a new `cliRoute` field: the
+    route asked for, the route that ran, and whether the run fell back. The first
+    describe of each run is still an ordinary CLI start and is then asked again through
+    the long-lived process; if the two answers differ, or the process does not start,
+    the whole run starts the CLI once per describe as before, and the summary and one
+    stderr line say why. The docs are the same either way.
+  - **The rollback is a setting, not a release.** Set the environment variable
+    `GS_SUPERADMIN_CLI_ROUTE=spawn` (in the shell, or in the `env` block of the
+    workspace's `.claude/settings.json`) and every describe is a separate CLI start
+    again.
+  - **Reads only.** The long-lived process is sent only commands that the script's
+    fail-closed read-only gate admitted. A command that changes Gainsight is never
+    sent that way; it still goes through a shell command, where the guard asks and the
+    journal records. The mutation guard reads shell commands, so it does not see this
+    route, as it never saw the script's own CLI starts.
+  - **One wording change in recorded failures.** A failed describe's reason starts
+    `CLI error: ` when the long-lived process answered and `exit 1: Error: ` after a
+    CLI start; the CLI's own sentence follows either.
+- **`refresh` step 3b (Power List rules) now states its cost and runs under a budget.**
+  It priced itself as "a few hundred calls at most" and ran on every refresh; on a
+  knowledge base with hundreds of queued Power List rules it could not finish inside one
+  login and the report step was never reached. It now reads the cost from the queued
+  count, documents at most 1,000 rules per refresh, and carries the rest to the next
+  one (bus F-612).
+- **Known CLI issues: one cause of "No stored token found" is now named.** Several
+  `gs-admin` processes started at the same time lose the stored token while it is
+  valid (measured at CLI 1.0.14). The operating model, and the skills that said parallel
+  calls were unmeasured, now say so.
+
+## 0.62.1 — 2026-12-09
+
+- **`refresh --document` now skips assets that did not change.** Its change check
+  (`--if-changed`) compared a fingerprint of each describe, and every describe on CLI
+  1.0.14 carries fields that change on every call: a request id, a report's duration, a
+  journey program's participant-source cursor, and the order of a data object's stats
+  lists. So no asset ever read as unchanged, and every run rewrote every doc. The
+  fingerprint now ignores exactly those fields, each at the one place in the describe
+  where it was measured, and still counts everything else — including the content some
+  describes carry beside their data (a dropdown's values, a report's alerts).
+- **Expect one more full re-document.** The first `--if-changed` run after this update
+  re-documents every asset whose stored fingerprint was taken the old way. Data Designs
+  and templates, rule and connector chains, and rule external actions keep theirs (their
+  describes carry none of those fields), so no design re-runs its drilldowns. From the
+  next run on, unchanged assets are skipped.
+
 ## 0.62.0 — 2026-12-07
 
 - **Security: update to this version.** Some command lines could change Gainsight without

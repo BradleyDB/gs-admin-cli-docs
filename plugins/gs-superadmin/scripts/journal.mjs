@@ -52,7 +52,8 @@ const verb = argv[0];
 // CWD-derived workspace or stamp today's date in place of the intended one)
 // lives in doc-lib now. Every opt()/optAll() call site in this script takes a
 // value (no boolean flags), so the guard cannot misfire on a valid spelling.
-const { opt, fail, out } = makeCliHelpers("journal.mjs", argv);
+// --asset is read with optAll() below; any other flag given twice is refused by the bag (F-620).
+const { opt, fail, out } = makeCliHelpers("journal.mjs", argv, { repeatable: ["--asset"] });
 function optAll(name) {
   const vals = [];
   for (let i = 1; i < argv.length; i++) {

@@ -140,7 +140,7 @@ try {
     const reg = lines.findIndex((l) => /manifest\.mjs upsert-batch .*er-gap-templates\.json/.test(l));
     const fetches = lines.slice(Math.max(reg, 0)).filter((l) => /^\s*node .*describe-batch\.mjs .*jo email template --id/.test(l));
     check("F-605 email-report step 4c: item 5's fetch takes the missing templates' keys, item 6's the tokenless keys, and there is no third",
-      reg > 0 && fetches.length === 2 && fetches[0].includes("--keys-file .gs-superadmin/tmp/er-gap-templates-keys.json --limit <template-budget>") && fetches[1].includes("--keys-file .gs-superadmin/tmp/er-gap-tokenless.json --limit <remaining-budget>"), fetches);
+      reg > 0 && fetches.length === 2 && fetches[0].includes("--keys-file .gs-superadmin/tmp/er-gap-templates-keys.json --limit <chunk>") && fetches[1].includes("--keys-file .gs-superadmin/tmp/er-gap-tokenless.json --limit <chunk>"), fetches); // <chunk>: step 4c's rule, each line against its own item's budget (F-617)
   }
   check("tokenless list: joined against the manifest (orphan and id-less entries excluded)",
     JSON.stringify(readList("er-gap-tokenless.json")) === JSON.stringify(["journey-email-templates/t-tokenless"]),

@@ -43,6 +43,8 @@ import {
 // List-page envelope docs and the indexer payload live in the shared reader
 // payload corpus (test/fixtures/reader-payloads.mjs) — the tracer scans the same docs.
 import { INDEXER_PAYLOAD, LIST_PAGE_ROWS, LIST_PAGE_TOTALS, LIST_PAGE_PAGEINFO } from "./fixtures/reader-payloads.mjs";
+import { rulesEnvelope, ruleDescribe, reportEnvelope, dropdownEnvelope, journeyProgram, dmObject } from "./fixtures/describe-envelopes.mjs";
+import { createHash } from "node:crypto";
 import { docJsonBody } from "../scripts/jo-report-deps.mjs";
 import { NON_CONTENT_LINK_RULES } from "../scripts/engagement-query.mjs";
 import { readdirSync } from "node:fs";
@@ -381,6 +383,125 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
   check("fingerprint: 40-hex sha1", /^[0-9a-f]{40}$/.test(a));
 }
 
+// ── canonicalFingerprint — the per-call fields, path-scoped (F-611) ──────────
+// Two describes of one UNCHANGED asset in the envelope the CLI really returns
+// (fixtures/describe-envelopes.mjs: key sets captured at the pin) fingerprint
+// equal; a real content change, and every look-alike OFF the measured path,
+// still changes the hash.
+{
+  const fp = canonicalFingerprint;
+  const RULE = { ruleId: "r-1", name: "Acme rule", active: true };
+  check("fingerprint F-611: rules envelope — a per-call requestId is ignored", fp(rulesEnvelope(RULE, 1)) === fp(rulesEnvelope(RULE, 2)));
+  check("fingerprint F-611: rules envelope — a real change still counts", fp(rulesEnvelope(RULE, 1)) !== fp(rulesEnvelope({ ...RULE, active: false }, 2)));
+  const REPORT = { reportId: "rp-1", name: "Acme report" };
+  check("fingerprint F-611: report envelope — a per-call requestId and duration are ignored", fp(reportEnvelope(REPORT, 1)) === fp(reportEnvelope(REPORT, 2)));
+  check("fingerprint F-611: report envelope — content beside data (alerts) still counts", fp(reportEnvelope(REPORT, 1)) !== fp(reportEnvelope(REPORT, 2, [{ code: "ROW_LIMIT" }])));
+  check("fingerprint F-611: dropdown envelope — a per-call requestId is ignored", fp(dropdownEnvelope(1)) === fp(dropdownEnvelope(2)));
+  check("fingerprint F-611: dropdown envelope — content beside data (_values) still counts", fp(dropdownEnvelope(1)) !== fp(dropdownEnvelope(2, ["Gold", "Silver", "Platinum"])));
+  check("fingerprint F-611: journey — nextRowId on a participant source is ignored", fp(journeyProgram(1)) === fp(journeyProgram(2)));
+  check("fingerprint F-611: journey — a real change still counts", fp(journeyProgram(1)) !== fp(journeyProgram(2, { name: "Acme Renewal" })));
+  check("fingerprint F-611: data-management — the objectStatsDto lists in another order are ignored", fp(dmObject(1)) === fp(dmObject(2)) && fp(dmObject(1)) === fp(dmObject(3)));
+  check("fingerprint F-611: data-management — a changed stats item still counts", fp(dmObject(1)) !== fp(dmObject(2, { totalColumns: 43 })));
+  // Path scope: each exception holds ONLY where it was measured.
+  check("fingerprint F-611 scope: requestId below the top level still counts", fp({ data: { requestId: "a" } }) !== fp({ data: { requestId: "b" } }));
+  check("fingerprint F-611 scope: duration below the top level still counts", fp({ data: { duration: 1 } }) !== fp({ data: { duration: 2 } }));
+  // The rules hold at their FULL measured path only: the same names anywhere
+  // else (another depth, another domain's shape) still count.
+  const psc = (/** @type {unknown} */ v) => ({ data: { advancedOutreach: { participantSourceConfigurations: [v] } } });
+  check("fingerprint F-611 scope: nextRowId off its measured path still counts",
+    fp({ data: { nextRowId: "a" } }) !== fp({ data: { nextRowId: "b" } }) &&
+    fp({ data: { otherSources: [{ nextRowId: "a" }] } }) !== fp({ data: { otherSources: [{ nextRowId: "b" }] } }) &&
+    fp(psc({ inner: { nextRowId: "a" } })) !== fp(psc({ inner: { nextRowId: "b" } })) &&
+    fp({ data: { participantSourceConfigurations: [{ nextRowId: "a" }] } }) !== fp({ data: { participantSourceConfigurations: [{ nextRowId: "b" }] } }) &&
+    fp({ x: { advancedOutreach: { participantSourceConfigurations: [{ nextRowId: "a" }] } } }) !== fp({ x: { advancedOutreach: { participantSourceConfigurations: [{ nextRowId: "b" }] } } }));
+  check("fingerprint F-611 scope: the other keys of a participant source still count", fp(psc({ ruleId: "a" })) !== fp(psc({ ruleId: "b" })));
+  check("fingerprint F-611 scope: list order off the three measured stats lists is still significant",
+    fp({ data: { steps: [1, 2] } }) !== fp({ data: { steps: [2, 1] } }) &&
+    fp({ data: { objectStatsDto: { otherStats: [1, 2] } } }) !== fp({ data: { objectStatsDto: { otherStats: [2, 1] } } }) &&
+    fp({ data: { objectStatsDto: { inner: { list: [1, 2] } } } }) !== fp({ data: { objectStatsDto: { inner: { list: [2, 1] } } } }) &&
+    fp({ data: { child: { objectStatsDto: { allStats: [1, 2] } } } }) !== fp({ data: { child: { objectStatsDto: { allStats: [2, 1] } } } }) &&
+    fp({ objectStatsDto: { allStats: [1, 2] } }) !== fp({ objectStatsDto: { allStats: [2, 1] } }));
+  check("fingerprint F-611 scope: a stats list with different items still counts",
+    fp({ data: { objectStatsDto: { allStats: [1, 2] } } }) !== fp({ data: { objectStatsDto: { allStats: [1, 3] } } }) &&
+    fp({ data: { objectStatsDto: { allStats: [1, 2] } } }) !== fp({ data: { objectStatsDto: { allStats: [1, 2, 2] } } }));
+  check("fingerprint: a key spelled __proto__ is data — a change to it counts (null-prototype canonical objects)",
+    fp(JSON.parse('{"data":{"__proto__":{"x":1}}}')) !== fp(JSON.parse('{"data":{"__proto__":{"x":2}}}')) &&
+    fp(JSON.parse('{"data":{"objectStatsDto":{"allStats":[{"__proto__":1}]}}}')) !== fp(JSON.parse('{"data":{"objectStatsDto":{"allStats":[{"__proto__":2}]}}}')));
+  // F-614: a rule that only RAN is not a changed rule. Its two run dates are
+  // left out at their exact measured path (data.ruleDetails), and nowhere else.
+  check("fingerprint F-614: a rule's run dates are ignored — a rule that ran fingerprints as before it ran",
+    fp(ruleDescribe(1)) === fp(ruleDescribe(2, { ran: 1 })) && fp(ruleDescribe(1)) === fp(ruleDescribe(3, { ran: 40 })) &&
+    // the CLI returns lastRunDate as a digit string or as a number: left out by its path, whatever its type
+    fp(ruleDescribe(1)) === fp(ruleDescribe(2, { ran: 2, numericLastRun: true })));
+  check("fingerprint F-614: a rule that never ran and the same rule after its first run fingerprint differently only through lastRunResult",
+    fp(ruleDescribe(1, { neverRan: true })) !== fp(ruleDescribe(2)) && fp(ruleDescribe(1, { neverRan: true })) === fp(ruleDescribe(2, { lastRunResult: null })));
+  check("fingerprint F-614: the last run's result still counts (a result is not a date)", fp(ruleDescribe(1)) !== fp(ruleDescribe(2, { ran: 1, lastRunResult: "FAILURE" })));
+  check("fingerprint F-614: an edit to a rule that also ran still counts", fp(ruleDescribe(1)) !== fp(ruleDescribe(2, { ran: 1, active: false })));
+  const rd = (/** @type {unknown} */ v) => ({ data: { ruleDetails: v } });
+  check("fingerprint F-614 scope: the run dates off their measured path still count",
+    // a rule chain's same-named fields, directly under data (never measured differing)
+    fp({ data: { lastRunDate: "1" } }) !== fp({ data: { lastRunDate: "2" } }) &&
+    fp({ data: { nextScheduledRun: 1 } }) !== fp({ data: { nextScheduledRun: 2 } }) &&
+    // the top level, a deeper level, another parent, a list of rules
+    fp({ lastRunDate: "1" }) !== fp({ lastRunDate: "2" }) &&
+    fp(rd({ inner: { lastRunDate: "1" } })) !== fp(rd({ inner: { lastRunDate: "2" } })) &&
+    fp(rd({ inner: { nextScheduledRun: 1 } })) !== fp(rd({ inner: { nextScheduledRun: 2 } })) &&
+    fp({ ruleDetails: { lastRunDate: "1" } }) !== fp({ ruleDetails: { lastRunDate: "2" } }) &&
+    fp({ data: { other: { ruleDetails: { nextScheduledRun: 1 } } } }) !== fp({ data: { other: { ruleDetails: { nextScheduledRun: 2 } } } }) &&
+    fp({ data: [{ ruleDetails: { lastRunDate: "1" } }] }) !== fp({ data: [{ ruleDetails: { lastRunDate: "2" } }] }));
+  check("fingerprint F-614 scope: the other keys of ruleDetails still count, run-flavoured names included",
+    fp(rd({ lastRunResult: "SUCCESS" })) !== fp(rd({ lastRunResult: "FAILURE" })) &&
+    fp(rd({ lastRunStatus: "a" })) !== fp(rd({ lastRunStatus: "b" })) &&
+    fp(rd({ lastRunDateStr: "a" })) !== fp(rd({ lastRunDateStr: "b" })) &&
+    fp(rd({ ruleName: "a" })) !== fp(rd({ ruleName: "b" })));
+  // Fingerprints recorded before F-611 stay valid where a payload carries none
+  // of the measured paths (the five domains FP-1 found stable, Data Designer
+  // composites included): the definition before the fix, kept here as the
+  // legacy oracle. (It lost a key spelled __proto__; no payload here has one.)
+  const legacy = (/** @type {unknown} */ payload) => {
+    const canon = (/** @type {any} */ node) => {
+      if (Array.isArray(node)) return node.map(canon);
+      if (!node || typeof node !== "object") return node;
+      /** @type {Record<string, unknown>} */
+      const out = {};
+      for (const k of Object.keys(node).sort()) if (!/modified|updated/i.test(k)) out[k] = canon(node[k]);
+      return out;
+    };
+    return createHash("sha1").update(JSON.stringify(canon(payload))).digest("hex");
+  };
+  const stablePayloads = [
+    { result: true, data: { chainId: "c-1", rules: [{ ruleId: "r-2" }, { ruleId: "r-1" }], modifiedDate: "x" } },
+    { data: { chainId: "cn-1", jobs: ["j-1", "j-2"] } },
+    { result: true, data: { templateId: "dd-1", _tasks: [{ taskId: "t1" }], _taskCount: 1 } },
+    { result: true, data: { advancedOutreach: { participantSourceConfigurations: [{ ruleId: "r-1" }] } } },
+    { data: { child: { objectStatsDto: { allStats: [2, 1] } } } },
+    [3, 1, 2],
+    "plain text",
+  ];
+  check("fingerprint F-611: payloads with no per-call field fingerprint exactly as before the fix", stablePayloads.every((p) => fp(p) === legacy(p)));
+  // The definition is frozen contract C-4: any edit to it re-documents every
+  // asset of every workspace once, so it is pinned byte for byte. The first five
+  // digests were recorded from the F-611 definition and the two rule digests from
+  // F-614's (C-4 as amended: the five carry no data.ruleDetails, so they could
+  // not see that change — the rule pair is what pins it). All seven are the
+  // contract; a change to any of them is a contract change
+  // (bump C-4, a CHANGELOG line saying the next --if-changed run re-documents
+  // everything), never a fixture refresh.
+  const golden = {
+    rules: fp(rulesEnvelope(RULE, 1)) === "ed6a6bf8758eda4b9986075bb02dd19a12b81258",
+    report: fp(reportEnvelope(REPORT, 1)) === "ad1e3b9054b2f7e8ba610c8c6dfe5a835ab20536",
+    dropdown: fp(dropdownEnvelope(1)) === "487f4439b9c053493381281e0c6c6f8953ccf1eb",
+    journey: fp(journeyProgram(1)) === "6b69afadb0744a360bd679e96a7ec55cac6264b8",
+    dm: fp(dmObject(1)) === "885e347abc2e5c6f72fecb6830dae6ceafb30284",
+    // Added with F-614 (the run dates left out): the five above did not move,
+    // because none of those payloads carries data.ruleDetails — only rules
+    // re-document once.
+    rule: fp(ruleDescribe(1)) === "055f5c3ebb030fa176dd2602b81508f3069e2cdc",
+    ruleNeverRan: fp(ruleDescribe(1, { neverRan: true })) === "40c07732dd5fb75882030ac749a24fde6a2815cb",
+  };
+  check("fingerprint C-4: the definition is unchanged (golden digests of the envelope fixtures)", Object.values(golden).every(Boolean), golden);
+}
+
 // ── getPath / extractIds / findItemsArray (F-108/F-237) ──────────────────────
 {
   check("getPath: dotted path resolves", getPath({ a: { b: { c: 7 } } }, "a.b.c") === 7);
@@ -425,6 +546,90 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
       dup.status === 1 && /--limit requires a value/.test(dup.stderr), dup);
     const okRun = runNode(join(dir, "driver.mjs"), ["--limit", "5"]);
     check("makeCliHelpers: normal valued spelling succeeds", okRun.status === 0 && okRun.stdout.includes('"got":"5"'), okRun);
+    // F-620: the repeat rule (F-608's, moved out of manifest.mjs) lives in the bag, so every script that reads its
+    // flags through it refuses a flag given twice before it does anything. The driver prints only after the bag is
+    // made, so an empty stdout proves the refusal came first. Its rules arrive as JSON in GV_RULES.
+    writeFiles(dir, {
+      "rules-driver.mjs":
+        `import { makeCliHelpers } from ${JSON.stringify(docLibUrl)};\n` +
+        `const { opt } = makeCliHelpers("driver", process.argv.slice(2), JSON.parse(process.env.GV_RULES || "{}"));\n` +
+        `console.log(JSON.stringify({ ran: true, limit: opt("--limit", "default") }));\n`,
+    });
+    const rules = (r, args) => runNode(join(dir, "rules-driver.mjs"), args, { env: { ...process.env, GV_RULES: JSON.stringify(r) } });
+    let x = rules({}, ["--limit", "1", "--limit", "5"]);
+    check("makeCliHelpers F-620: a valued flag given twice is refused (exit 1, the flag named) before the script runs: the F-620 repro, first value silently used",
+      x.status === 1 && x.stderr.includes("driver: --limit is given more than once") && !x.stdout.includes("ran"), x);
+    x = rules({}, ["--json", "--limit", "2", "--json"]);
+    check("makeCliHelpers F-620: a boolean given twice is refused too (booleans never pass through opt), with the last-token clause when the repeat stands last",
+      x.status === 1 && x.stderr.includes("--json is given more than once") && x.stderr.includes("--json requires a value if it takes one") && !x.stdout.includes("ran"), x);
+    x = rules({}, ["--limit", "1", "--limit"]);
+    check("makeCliHelpers F-620: a valued repeat standing last carries F-171's wording (\"requires a value\")",
+      x.status === 1 && /--limit requires a value/.test(x.stderr) && x.stderr.includes("is given more than once"), x);
+    x = rules({ repeatable: ["--set"] }, ["--set", "a", "--set", "b", "--limit", "3"]);
+    check("makeCliHelpers F-620: a flag the script declares repeatable is not refused", x.status === 0 && x.stdout.includes('"limit":"3"'), x);
+    x = rules({ repeatable: ["--set"] }, ["--set", "a", "--set", "b", "--limit", "1", "--limit", "2"]);
+    check("makeCliHelpers F-620: declaring one flag repeatable exempts that flag alone", x.status === 1 && x.stderr.includes("--limit is given more than once"), x);
+    x = rules({ freeText: ["--error"] }, ["--json", "--error", "--json", "--limit", "4"]);
+    check("makeCliHelpers F-620: the value of a free-text flag is never counted, even when it reads like a flag already given", x.status === 0 && x.stdout.includes('"limit":"4"'), x);
+    x = rules({}, ["--json", "--error", "--json"]);
+    check("makeCliHelpers F-620: undeclared, the same value IS read as a repeat (the stated limit, on the loud side)", x.status === 1 && x.stderr.includes("--json is given more than once"), x);
+    x = rules({}, ["--id-field", "id", "--name-field", "id", "--limit", "6"]);
+    check("makeCliHelpers F-620: one VALUE given to two flags is no repeat (only tokens that begin with -- count)", x.status === 0 && x.stdout.includes('"limit":"6"'), x);
+    x = rules({ repeatHints: { "--key": "Pass --keys-file <file> for several." } }, ["--key", "a", "--key", "b"]);
+    check("makeCliHelpers F-620: a script's hint for the flag is added to the refusal",
+      x.status === 1 && x.stderr.includes("--key is given more than once") && x.stderr.includes("Pass --keys-file <file> for several."), x);
+    x = rules({ repeatHints: { "--key": "Pass --keys-file <file> for several." } }, ["--limit", "1", "--limit", "2"]);
+    check("makeCliHelpers F-620: a hint is said for its own flag only", x.status === 1 && !x.stderr.includes("--keys-file"), x);
+
+    // F-620 census, through each script's REAL process: every plugin script that builds the bag refuses a repeat
+    // under its own name (a control flag given twice), and never refuses a flag its own usage text marks repeatable
+    // ("[--x <v>]...", "--x <v>...", "--x … (repeatable)", "[--x "<v>" …]"). The usage text is the independent
+    // source: a repeatable flag the script's call forgot to declare fails here. A leading placeholder stands where
+    // a verb or mode goes, so the flags land in the bag's argv either way. jo-report.mjs's bag reads no argv (its
+    // importers would otherwise meet its rule under its name: the control's prefix catches that).
+    const scriptsDir = dirname(DOC_LIB_ABS);
+    const callers = readdirSync(scriptsDir).filter((f) => f.endsWith(".mjs") && f !== "doc-lib.mjs" && f !== "jo-report.mjs" &&
+      /makeCliHelpers\(/.test(readFileSync(join(scriptsDir, f), "utf8")));
+    const repeatableInUsage = (src) => {
+      const found = new Set();
+      for (const m of src.matchAll(/--[a-z][a-z0-9-]*/g)) {
+        let j = m.index + m[0].length;
+        const skipGroup = () => {
+          let depth = 0;
+          for (; j < src.length; j++) {
+            if (src[j] === "<" || src[j] === "[") depth++;
+            else if (src[j] === ">" || src[j] === "]") { depth--; if (depth === 0) { j++; return; } }
+          }
+        };
+        // A usage marker always has a placeholder (<v>) or a closing bracket before its ellipsis; prose such as
+        // "--json … > file" elides a value and has neither, so it is never read as one.
+        let shaped = false;
+        if (src[j] === " " && (src[j + 1] === "<" || (src[j + 1] === '"' && src[j + 2] === "<"))) {
+          shaped = true;
+          j++;
+          if (src[j] === '"') j++;
+          skipGroup();
+          while (src[j] === "[" || src[j] === "<" || src[j] === "=") { if (src[j] === "=") j++; else skipGroup(); }
+          if (src[j] === '"') j++;
+        }
+        while (src[j] === "]") { shaped = true; j++; }
+        if (shaped && /^ ?(\.\.\.|…)|^ \(repeatable\)/.test(src.slice(j, j + 14))) found.add(m[0]);
+      }
+      return [...found];
+    };
+    const runScript = (f, args) => spawnSync(process.execPath, [join(scriptsDir, f), "zz-mode", ...args], { encoding: "utf8", input: "", timeout: 30000, env: { ...process.env, GS_SUPERADMIN_CLI_ROUTE: "spawn" } });
+    const census = callers.map((f) => {
+      const control = runScript(f, ["--zz-repeat-probe", "a", "--zz-repeat-probe", "b"]);
+      const refusedOwn = control.stderr.includes(`${f}: --zz-repeat-probe is given more than once`);
+      const marked = repeatableInUsage(readFileSync(join(scriptsDir, f), "utf8"));
+      const wronglyRefused = marked.filter((flag) => runScript(f, [flag, "a", flag, "b"]).stderr.includes(`${flag} is given more than once`));
+      return { f, refusedOwn, marked, wronglyRefused };
+    });
+    check(`makeCliHelpers F-620 census: every script that builds the bag (${callers.length}) refuses a repeat under its own name, through its real process`,
+      callers.length >= 17 && census.every((c) => c.refusedOwn), census.filter((c) => !c.refusedOwn).map((c) => c.f));
+    check("makeCliHelpers F-620 census: no flag a script's usage text marks repeatable is refused for a repeat (the call declares it)",
+      census.every((c) => c.wronglyRefused.length === 0) && census.some((c) => c.marked.includes("--account-list")) && census.some((c) => c.marked.includes("--asset")),
+      census.filter((c) => c.wronglyRefused.length || c.marked.length).map((c) => ({ f: c.f, marked: c.marked, wronglyRefused: c.wronglyRefused })));
   } finally {
     removeTempDir(dir);
   }

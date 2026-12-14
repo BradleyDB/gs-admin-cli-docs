@@ -45,6 +45,7 @@ import { LACKS, HOW_TO_REFRESH_TEXT, COPY_LINES } from "../scripts/dashboard-run
 import { openSnapshot, listPhrase } from "../scripts/engagement-query.mjs";
 import { nativePlan, TEST_PREFIX } from "../scripts/dashboard-native.mjs";
 import { makeGate, resolveParams, CALL_SECONDS, readPaceFiles, writePaceFile, KB_PACE_FILE, KB_PULL_LOCK_FILE, PACE_MEMORY_CALLS, repriceEstimate } from "../scripts/engagement.mjs";
+import { CLI_OVERLAP_DEFAULT } from "../scripts/doc-lib.mjs";
 import { kbFiles, OWN_SITE_UNSUBSCRIBE, TEMPLATES_DOMAIN, buildTenant, FIXTURE_BOUNCE_CATEGORIES } from "./fixtures/engagement/acme-tenant.mjs";
 import { splitRedirect } from "./fixtures/engagement/shell-words.mjs";
 
@@ -98,6 +99,28 @@ const draftFile = (slug = SLUG, kb = KB) => join(dash(slug, kb), "spec.draft.jso
 const specFile = (slug = SLUG, kb = KB) => join(dash(slug, kb), "spec.json");
 const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
 const argvLines = () => (existsSync(join(STATE, "argv.jsonl")) ? readFileSync(join(STATE, "argv.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).argv.join(" ")) : []);
+/** The stand-in's log as records: each call's argv and `route` ("spawn": a CLI start; "process": a tool call on the long-lived process; "server-refused": a server start a stand-in with FAKE_MCP=off refused). */
+const argvRecords = () => (existsSync(join(STATE, "argv.jsonl")) ? readFileSync(join(STATE, "argv.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+/**
+ * The seconds one more call of each family adds to a pull holding `n` calls in flight, summed up here apart from the
+ * engine: the fitted constants with the pace files laid over them (each a call's own length), and every family a pull
+ * asks for side by side divided by `n`. The families it never asks for side by side are listed HERE, by hand, not
+ * read from the engine.
+ */
+const ONE_AFTER_ANOTHER = new Set(["whoami", "programs", "schema", "describe", "sent-since", "account-lookup", "account-pick", "account-days"]);
+const paceTableBy = (files, n) => {
+  const t = { ...CALL_SECONDS };
+  for (const f of files) if (existsSync(f)) for (const [fam, x] of Object.entries(readJson(f).families)) if (x.seconds > 0) t[fam] = x.seconds;
+  const share = (/** @type {string} */ fam, /** @type {number} */ s) => (ONE_AFTER_ANOTHER.has(fam) ? s : Math.round((s / n) * 1000) / 1000);
+  /** @type {Record<string, number>} */
+  const shared = Object.fromEntries(Object.entries(t).map(([fam, s]) => [fam, share(fam, s)]));
+  // A family no table names is priced at 7 s one call at a time, shared like the rest.
+  return new Proxy(shared, { get: (o, fam) => { const k = String(fam); return k in o ? o[k] : share(k, 7); } });
+};
+/** What the stand-in was asked to fetch from line `from` on, as command lines — never the one call the long-lived process answers a second time (the run's first call, compared: the stand-in marks it `compare`). */
+const fetchedLines = (from = 0) => argvRecords().slice(from).filter((x) => !x.compare).map((x) => x.argv.join(" "));
+/** A template fetch, either spelling of its path: `jo email template` on a CLI start, `jo e template` on a tool call (the catalog's short path). */
+const TEMPLATE_FETCH = / (?:email|e) template --id /;
 // The snapshots, never the account store beside the latest (F-548: `<stamp>.accounts.json`), which stores() lists.
 const snapshots = (slug = SLUG, kb = KB) => (existsSync(join(dash(slug, kb), SNAPSHOTS_DIR)) ? readdirSync(join(dash(slug, kb), SNAPSHOTS_DIR)).filter((f) => f.endsWith(".json") && !f.endsWith(".accounts.json")).sort() : []);
 const stores = (slug = SLUG, kb = KB) => (existsSync(join(dash(slug, kb), SNAPSHOTS_DIR)) ? readdirSync(join(dash(slug, kb), SNAPSHOTS_DIR)).filter((f) => f.endsWith(".accounts.json")).sort() : []);
@@ -357,7 +380,7 @@ try {
   check("a logo is never fetched from a URL: a URL is not a file and is refused", badLogo.code === 1 && /does not exist/.test(badLogo.json?.error ?? ""), badLogo.json);
   const tabsQ = run("next", [SLUG]);
   check("tabs (ruling 14): one bullet per tab with its default; Health's minutes from the plan with the categories' share and that the pull is shared by both pages; Templates adds no time; the change option carries one follow-up per page and tab",
-    tabsQ.json?.question?.id === "tabs" && /— Engagement and About are always on\. — Health shows/.test(tabsQ.json.question.ask) && /Health adds about \d+ minutes to each refresh on this tenant \((about \d+ minutes of that for the bounce categories|none of it for bounce categories yet: this tenant has no category file)\); it is one pull shared by both pages/.test(tabsQ.json.question.ask) && /Templates adds no time to the pull\. Do you want to change any of these\?$/.test(tabsQ.json.question.ask) &&
+    tabsQ.json?.question?.id === "tabs" && /— Engagement and About are always on\. — Health shows/.test(tabsQ.json.question.ask) && /Health adds about \d+ minutes? to each refresh on this tenant \((about \d+ minutes? of that for the bounce categories|none of it for bounce categories yet: this tenant has no category file)\); it is one pull shared by both pages/.test(tabsQ.json.question.ask) && /Templates adds no time to the pull\. Do you want to change any of these\?$/.test(tabsQ.json.question.ask) &&
       isDeepStrictEqual(tabsQ.json.question.options[1].followUps.map((f) => f.key), ["admin.health", "admin.templates", "exec.health", "exec.templates"]), tabsQ.json?.question);
   run("answer", [SLUG, "tabs", "default"]);
   const listsQ = run("next", [SLUG]);
@@ -366,7 +389,8 @@ try {
   const leaders = run("answer", [SLUG, "leader-names", "no"]);
   const detailQ = run("next", [SLUG]);
   check("customer lists first (ruling 15), with the first pull's minutes with and without them in the ask; then the leaders' names, asked only once the lists are on; then the lists' detail",
-    listsQ.json?.question?.id === "customer-lists" && /Adding the lists makes the first pull about \d+ minutes instead of about \d+ minutes on a tenant this size/.test(listsQ.json.question.ask) && lists.code === 0 && lists.json.next === "leader-names" && leadersQ.json?.question?.id === "leader-names" && leaders.code === 0 && readJson(draftFile()).spec.pages[1].accountNames === false && detailQ.json?.question?.id === "customer-list-detail", [listsQ.json?.question?.ask, lists.json?.next, leadersQ.json?.question?.id]);
+    listsQ.json?.question?.id === "customer-lists" && // Either ruled wording: the two prices differ, or (on this small tenant with calls in flight) round to the same minutes.
+    /Adding the lists (makes the first pull about \d+ minutes? instead of about \d+ minutes? on a tenant this size|adds little time to the first pull on a tenant this size: it takes about \d+ minutes? either way)/.test(listsQ.json.question.ask) && lists.code === 0 && lists.json.next === "leader-names" && leadersQ.json?.question?.id === "leader-names" && leaders.code === 0 && readJson(draftFile()).spec.pages[1].accountNames === false && detailQ.json?.question?.id === "customer-list-detail", [listsQ.json?.question?.ask, lists.json?.next, leadersQ.json?.question?.id]);
   const sized = run("answer", [SLUG, "customer-list-detail", composeAnswer(detailQ.json.question.options[1], { "most-engaged": "3 2", "least-engaged": "3 2", "most-bounced": "keep" })]);
   const afterSizes = readJson(draftFile()).spec.accounts;
   const segmented = run("answer", [SLUG, "customer-list-detail", composeAnswer(detailQ.json.question.options[2], { field: "Industry", lists: "least engaged" })]);
@@ -431,7 +455,14 @@ try {
       refresh.json.delta === null && /ungrouped/.test(refresh.json.ungrouped) && refresh.json.pages.length === 2 && !existsSync(join(dash(), LOCK_FILE)) && !existsSync(join(dash(), STATE_FILE)), refresh.json ?? refresh.stderr?.slice(-600));
   // F-575: the pull says its progress and keeps it, and a finished pull's measured pace prices the next plan.
   const runsRoot = join(WS, ".gs-superadmin", "tmp", "engagement");
-  const progressLines = refresh.stderr.split("\n").filter((l) => l.includes("pull progress: "));
+  // The refresh's pull holds the default number of calls in flight, so each line ends by saying so (owner ruling
+  // 2026-12-13); the rest of the line is checked as it always was, below, with that ending taken off.
+  const AT_A_TIME = CLI_OVERLAP_DEFAULT > 1 ? `, ${CLI_OVERLAP_DEFAULT} calls at a time` : "";
+  const progressSaid = refresh.stderr.split("\n").filter((l) => l.includes("pull progress: "));
+  check("the refresh's progress lines end by saying how many calls the pull holds in flight (the default), and the progress record carries the number",
+    progressSaid.length >= 2 && progressSaid.every((l) => l.endsWith(AT_A_TIME) && (AT_A_TIME !== "" || !/calls at a time/.test(l))) && readJson(join(runsRoot, refresh.json.run, "progress.json")).atATime === (CLI_OVERLAP_DEFAULT > 1 ? CLI_OVERLAP_DEFAULT : undefined),
+    progressSaid.slice(-2));
+  const progressLines = progressSaid.map((l) => (AT_A_TIME && l.endsWith(AT_A_TIME) ? l.slice(0, -AT_A_TIME.length) : l));
   const progressFile = () => readJson(join(runsRoot, refresh.json.run, "progress.json"));
   check("F-575 progress: the refresh says on stderr, at the first fact call and every tenth made call after, how many calls are made of about how many, the time elapsed and about how long is left — each remaining family at the pace THIS run measured for it, the plan's price for a family not yet seen (the line counts them; the first line names several, and against the stand-in's fast calls the last record's left is seconds, never the constants' minutes); never one of the per-call lines; the same figures in the run's progress.json",
     /^dashboard\.mjs: pull progress: 1 of about \d+ calls made this run · \d+ s elapsed · about \d+ (s|min) left \(\d+ (s|min) at this run's pace; the plan's \d+ (s|min) for \d+ famil(y|ies) not yet seen\)$/.test(progressLines[0] ?? "") && progressLines.length >= 2 && /^dashboard\.mjs: pull progress: 10 of about \d+ calls made this run · \d+ s elapsed · about \d+ (s|min) left/.test(progressLines[1] ?? "") && / left at this run's pace$/.test(progressLines.at(-1) ?? "") && progressLines.every((l) => /^dashboard\.mjs: pull progress: \d+ of about \d+ calls made this run · /.test(l)) &&
@@ -462,6 +493,17 @@ try {
   check("F-575 (4) the pace merge is the calls-weighted mean (a: 2 calls at 1 s then 2 at 3 s read 2 s over 4 calls), the kept weight capped at PACE_MEMORY_CALLS (b: 100 calls at 10 s weigh 50 against 50 at 20 s: 15 s, 50 calls kept), a family first seen taken as measured (c: 5 s, 1 call), every family naming the pull that moved it; the write hands back what the file holds and no failure",
     PACE_MEMORY_CALLS === 50 && m.a.seconds === 2 && m.a.calls === 4 && m.a.run === "run-2" && m.b.seconds === 15 && m.b.calls === 50 && m.b.run === "run-2" && m.c.seconds === 5 && m.c.calls === 1 && merged.written?.families.b.seconds === 15 && merged.left === null, m);
   mkdirSync(join(overlayDir, "dir.json"));
+  // A kept rate is a call's own length, however the pull that measured it ran, so rates from a pull with calls in
+  // flight and from one at a time merge as they are; the files carry no mark of how a pull ran, and a later quote of a
+  // plan made with calls in flight divides the families a pull asks for side by side by that plan's number.
+  writePaceFile(join(overlayDir, "ways.json"), "run-1", { a: { calls: 40, seconds: 9 } });
+  const ways = writePaceFile(join(overlayDir, "ways.json"), "run-2", { a: { calls: 10, seconds: 3 } }).written?.families ?? {};
+  check("a pace file keeps each call's own length and nothing about how the pull ran: two pulls merge by the calls-weighted mean (40 calls at 9 s, 10 at 3 s: 7.8 s over 50) and an entry holds calls, seconds and run alone",
+    ways.a.seconds === 7.8 && ways.a.calls === 50 && Object.keys(ways.a).sort().join() === "calls,run,seconds" && readPaceFiles([join(overlayDir, "ways.json")])?.a === 7.8, ways);
+  const estAt = (atATime) => ({ mode: "full", full: { calls: 12, seconds: 1, byFamily: { account: 10, programs: 2 } }, thisRun: { calls: 12, seconds: 1, byFamily: { account: 10, programs: 2 } }, secondsPerCall: {}, ...(atATime ? { atATime } : {}) });
+  check("a quote of a plan made with four calls in flight re-prices the families a pull asks for side by side at a quarter of the rate read (10 account calls at 8 s: 20 s) and the one-after-another reads at theirs (2 program lists at 3 s: 6 s); a plan made one at a time at the full rate (86 s)",
+    repriceEstimate(estAt(4), { account: 8, programs: 3 })?.full.seconds === 26 && repriceEstimate(estAt(0), { account: 8, programs: 3 })?.full.seconds === 86,
+    [repriceEstimate(estAt(4), { account: 8, programs: 3 })?.full, repriceEstimate(estAt(0), { account: 8, programs: 3 })?.full]);
   const unwritable = writePaceFile(join(overlayDir, "dir.json"), "run-3", { a: { calls: 1, seconds: 1 } });
   check("F-563 a pace file that cannot be written (a folder in its place) is handed back as `left` (what 'pace file', the path, the cause, the one sentence), never thrown, with what it would have held beside it", unwritable.written?.families.a.seconds === 1 && unwritable.left?.what === "pace file" && unwritable.left.path === join(overlayDir, "dir.json") && typeof unwritable.left.why === "string" && unwritable.left.why.length > 0 && /^the pace file could not be written at .* and the run went on without it: /.test(unwritable.left.text), unwritable.left);
   check("the lookback says what it came from, a tie included (the first sitting's note): derivedFrom is the longest schedule period when it reached the threshold, else null with the threshold standing",
@@ -469,9 +511,22 @@ try {
   check("re-documentation inside the refresh (PUB-1): the never-documented program and the one modified since its doc are described (one jo p describe each, through describe-batch) and marked documented with a fresh capture date; the templates the KB lacked are fetched the same way; the pull then read the moved knowledge base, so it is behind on nothing listed",
     refresh.json?.redocumented?.enabled === true && refresh.json.redocumented.programs.documented >= 2 && inv["journey/p-undoc"]?.status === "documented" && inv["journey/p-undoc"].last_verified > TODAY && inv["journey/p-behind"].last_verified > invBefore["journey/p-behind"].last_verified && existsSync(resolve(WS, inv["journey/p-undoc"].doc_path)) &&
       refresh.json.redocumented.templates.documented > 0 && Object.entries(inv).filter(([k, e]) => k.startsWith(`${TEMPLATES_DOMAIN}/`) && e.status === "documented" && e.last_verified > TODAY).length === refresh.json.redocumented.templates.documented && refresh.json.kbBehind?.behind?.length === 0 && refresh.json.redocumented.programs.stillBehind.length === 0 &&
-      argvLines().slice(callsBeforeRefresh).filter((a) => a.includes("jo p describe --id p-undoc")).length === 1 && argvLines().slice(callsBeforeRefresh).filter((a) => a.includes("jo email template --id")).length === refresh.json.redocumented.templates.documented,
+      fetchedLines(callsBeforeRefresh).filter((a) => a.includes("jo p describe --id p-undoc")).length === 1 && fetchedLines(callsBeforeRefresh).filter((a) => TEMPLATE_FETCH.test(a)).length === refresh.json.redocumented.templates.documented,
     [refresh.json?.redocumented, refresh.json?.kbBehind, inv["journey/p-undoc"], invBefore["journey/p-behind"]?.last_verified, inv["journey/p-behind"]?.last_verified]);
-  const snapshot1 = openSnapshot(readJson(join(dash(), SNAPSHOTS_DIR, snap1[0])));
+  {
+    // F-619: the re-documentation block names the route each child ran, and the pull names its own beside it. The
+    // stand-in CLI of this suite speaks both ways, so here every one of them ran on the long-lived process; the case
+    // a user could not tell from the counts (a child that asked for the process and fell back) is the route arm at
+    // the end of this suite, over a stand-in with its server switched off.
+    const route = refresh.json?.redocumented?.cliRoute;
+    const onProcess = (c) => c?.requested === "process" && c.ran === "process" && c.fellBack === false && c.fallbackWhy === null && c.calls?.process > 0;
+    check("F-619 the refresh summary's re-documentation block carries each child's cliRoute as describe-batch printed it (programs and templates: asked for the process, ran on it)",
+      onProcess(route?.programs) && onProcess(route?.templates), route);
+    const pulledOn = refresh.json?.pull?.cliRoute;
+    check("the refresh summary's pull block names the route the pull's own calls ran on: the long-lived process, the default number of calls in flight, none sent again",
+      onProcess(pulledOn) && pulledOn.overlap === CLI_OVERLAP_DEFAULT && pulledOn.resent === 0 && pulledOn.processStarts === 1, pulledOn);
+  }
+  const snapshot1 =openSnapshot(readJson(join(dash(), SNAPSHOTS_DIR, snap1[0])));
   check("the snapshot carries the spec's settings: the internal domain, the unsubscribe link, the test accounts as company ids, the customer lists with the per-segment one over the company field, the groups resolved; the page carries the theme and the data-pulled header with the age's region, and no stale banner",
     snapshot1.meta.params.internalDomains.join() === "acme.com" && snapshot1.meta.params.unsubscribeLinks.length === 1 && isDeepStrictEqual(snapshot1.meta.params.testAccounts, ["co-03", "co-09"]) && snapshot1.honesty.accountSelection.lists.some((l) => l.per === "Industry") && snapshot1.dimensions.accounts.every((a) => a.attrs?.Industry) &&
       snapshot1.dimensions.programs.every((x) => x.supergroup != null) && pageText("admin").includes("--accent:#0b57d0") && !pageText("exec").includes("co-03") && pageText("admin").includes(`<span data-region="age"></span>`) && pageText("admin").includes("These pages are not live") && !/gs-banner-stale|data-banner="stale"/.test(pageText("admin")), snapshot1.honesty.accountSelection);
@@ -503,13 +558,16 @@ try {
   // them): the plan's own calls by family (full.byFamily) at the constants with the two pace files laid over them (the
   // dashboard's over the knowledge base's, a positive seconds figure only), and what step detail adds scaled by the
   // same ratio — never the plan's figure as written.
-  const paceNow = (() => { const t = { ...CALL_SECONDS }; for (const f of [kbPace, join(dash(), PACE_FILE)]) for (const [fam, x] of Object.entries(readJson(f).families)) if (x.seconds > 0) t[fam] = x.seconds; return t; })();
+  const paceNow = paceTableBy([kbPace, join(dash(), PACE_FILE)], lastPlanBefore.estimate.atATime ?? 1);
   const pulled = run("change", [SLUG, "sources.0.params.stepDetail=true"]);
   const snap2 = snapshots();
   const fullNow = Math.round(Object.entries(lastPlanBefore.estimate.full.byFamily).reduce((s, [f, n]) => s + n * (paceNow[f] ?? 7), 0) * 100) / 100;
   const fullAtPlan = Math.round(Object.entries(lastPlanBefore.estimate.full.byFamily).reduce((s, [f, n]) => s + n * (lastPlanBefore.estimate.secondsPerCall[f] ?? 7), 0) * 100) / 100;
   const stepNow = Math.round(lastPlanBefore.estimate.stepDetail.addsSeconds * (fullNow / lastPlanBefore.estimate.full.seconds) * 100) / 100;
   check("change (a pull setting): the consequence is a new pull priced for the spec AFTER the change (F-511 instance 24: the last plan's seconds plus what step detail adds, not the old plan's figure) at TODAY's pace (F-575: the plan's calls by family at the pace files as they stand — a straight sum here, with the plan's recorded table reproducing its own figure exactly), and the refresh runs: a second snapshot, the step-detail switch changing forces a full one, the delta against the first pull wired to the pages",
+    // The plan RECORDS the calls in flight it was priced for (the default, on the long-lived process): the quote
+    // below divides by what the plan says, so a plan that said nothing would be quoted one call at a time.
+    lastPlanBefore.estimate.atATime === CLI_OVERLAP_DEFAULT &&
     priced.code === 0 && Math.abs(fullAtPlan - lastPlanBefore.estimate.full.seconds) < 0.01 && fullNow !== lastPlanBefore.estimate.full.seconds && priced.json.pullSeconds === Math.round(fullNow + stepNow) && priced.json.consequenceText === `the next refresh pulls everything again, about ${Math.max(1, Math.round(priced.json.pullSeconds / 60)) === 1 ? "1 minute" : `${Math.max(1, Math.round(priced.json.pullSeconds / 60))} minutes`}` &&
       pulled.code === 0 && pulled.json.consequence === "pull" && /about \d+ minute/.test(pulled.json.consequenceText) && pulled.json.done.kind === "refresh" && pulled.json.done.status === "ok" && snap2.length === 2 && pulled.json.done.pull.mode === "full" && /step-detail switch changed/.test(pulled.json.done.pull.why) &&
       pulled.json.done.delta?.previousPulledAt === snapshot1.meta.pulledAt && pageText("admin").includes("Change since the last refresh (pulled") && pageText("exec").includes("Since last pull:"), [priced.json?.pullSeconds, { fullNow, fullAtPlan, stepNow, expected: Math.round(fullNow + stepNow), planFull: lastPlanBefore.estimate?.full?.seconds, planStep: lastPlanBefore.estimate?.stepDetail }, pulled.json?.consequenceText, pulled.json?.done?.pull]);
@@ -702,6 +760,7 @@ try {
         matches?.ok === true && matches.compared > 0 && acct.json.against?.basis === "class" && isDeepStrictEqual(readJson(page.replace(/[.]html$/, ".json")).meta.params.internalDomains, spec.sources[0].params.internalDomains) &&
         made.every((a) => a === "whoami" || /^--json (rp (run|schema)|jo p (list|describe)) /.test(a)) && readFileSync(page, "utf8").includes(`dashboard.mjs account ${SLUG} --account-id ${kept} --kb acme-prod`),
       [kept, acct.json ?? acct.stderr.slice(-400)]);
+    check("ACC-2 the dashboard's account timeline names the route its calls ran on, as the refresh's pull block does", acct.json?.cliRoute?.ran === "process" && acct.json.cliRoute.fellBack === false && acct.json.cliRoute.calls.process > 0, acct.json?.cliRoute);
     check("ACC-2 the timeline page takes the dashboard's look (its theme's tokens and logo, when the dashboard has them) and names no contact", !spec.theme || (readFileSync(page, "utf8").includes(spec.theme.logo ?? "") && !/[\w.+-]+@[\w-]+\.[\w.]+/.test(readFileSync(page, "utf8").split('<script type="module">')[0])));
     const pick = run("account", [SLUG, "--account-name", "Acme Customer 05"]);
     check("ACC-2 a name two accounts share answers with a pick list and its own exit code: each candidate's GSID and sends over the same days, nothing pulled and no page written",
@@ -1202,7 +1261,7 @@ try {
     // The report quotes the plan's parts at TODAY's pace (F-575, the owed item): the refresh above wrote both pace
     // files after its plan, so the figure is the plan's calls by family at the files as they stand — summed here
     // independently of the engine, as the change check above does.
-    const pace534 = (() => { const t = { ...CALL_SECONDS }; for (const f of [join(KB, KB_PACE_FILE), join(dash(), PACE_FILE)]) if (existsSync(f)) for (const [fam, x] of Object.entries(readJson(f).families)) if (x.seconds > 0) t[fam] = x.seconds; return t; })();
+    const pace534 = paceTableBy([join(KB, KB_PACE_FILE), join(dash(), PACE_FILE)], plan534?.estimate?.atATime ?? 1);
     const priceNow = (byFamily) => Math.round(Object.entries(byFamily ?? {}).reduce((s, [f, n]) => s + n * (pace534[f] ?? 7), 0) * 100) / 100;
     check("F-534 the dashboard report after a routine refresh: refreshMinutes is that refresh's own price (its plan's thisRun, below the full pull's seconds; fullRefreshMinutes the full pull's) at today's pace (F-575: the plan's calls by family at the pace files, a straight sum here), held names the pull's window and selection and every program it holds with its statuses, `shown` agreeing with the report's own count of programs shown, and --csv-dir writes the CSVs",
       rep.code === 0 && plan534?.estimate?.mode === "selective" && plan534.estimate.thisRun.seconds < plan534.estimate.full.seconds && rep.json.refreshSeconds === priceNow(plan534.estimate.thisRun.byFamily) && rep.json.refreshMinutes === mins(priceNow(plan534.estimate.thisRun.byFamily)) && rep.json.fullRefreshMinutes === mins(priceNow(plan534.estimate.full.byFamily)) && rep.json.held.programs.length === repSnap.dimensions.programs.length && rep.json.held.window.from === repSnap.meta.window.from && rep.json.held.window.to === repSnap.meta.window.to && typeof rep.json.held.selection === "string" &&
@@ -1819,12 +1878,43 @@ try {
     if (doc592) renameSync(doc592, join(ROOT, "f592-aside.md"));
     const callsBefore592 = argvLines().length;
     const r592 = run("refresh", [SLUG]);
-    const fetched592 = argvLines().slice(callsBefore592).filter((a) => a.includes("jo email template --id"));
+    const fetched592 = fetchedLines(callsBefore592).filter((a) => TEMPLATE_FETCH.test(a));
     const t592 = r592.json?.redocumented;
     check("F-592: a refresh after a documented template's doc was moved aside re-documents it (one describe of that id, the doc back on disk, its entry documented) and says capped false with the cap unspent",
       key592 != null && r592.code === 0 && t592?.templates?.documented >= 1 && t592.templates.remaining === 0 && t592.capped === false && t592.calls < t592.cap &&
         fetched592.some((a) => a.includes(`--id ${id592}`)) && existsSync(doc592) && manifest().inventory[key592]?.status === "documented",
       [key592, r592.code, t592, fetched592, r592.json?.error ?? r592.stderr?.slice(-300)]);
+    // The route switch reaches the describe-batch CHILD (one-process describe, D-1) and the refresh's own PULL: a
+    // refresh runs that script as a child process, which inherits the environment, and makes its pull's calls through
+    // the same shared transport. Same set-up, once per case, read from the stand-in's own log (each line says whether
+    // it was a CLI start or a tool call on the long-lived process): told `spawn`, nothing reaches the CLI as a tool
+    // call; told `process`, the template fetch and the pull's report runs do; and over a stand-in whose server is
+    // switched off, the child and the pull each try to start it, are refused, and say they fell back and why (F-619's
+    // case: the one a user could not tell from the counts). Every way, the template is re-documented.
+    const routeRun = (label, env) => {
+      if (doc592) renameSync(doc592, join(ROOT, `route-${label}-aside.md`));
+      const before = argvRecords().length;
+      const r = run("refresh", [SLUG], { env });
+      const recs = argvRecords().slice(before);
+      const isFetch = (x) => / template --id /.test(x.argv.join(" ")) && x.argv.includes(id592);
+      return {
+        r, tools: recs.filter((x) => x.route === "process").length, refused: recs.filter((x) => x.route === "server-refused").length,
+        fetchedBy: recs.filter(isFetch).map((x) => x.route), reportRuns: recs.filter((x) => x.route === "process" && x.argv.includes("run") && x.argv.includes("rp")).length,
+        docBack: !!doc592 && existsSync(doc592), child: r.json?.redocumented?.cliRoute?.templates ?? null, pull: r.json?.pull?.cliRoute ?? null,
+      };
+    };
+    const viaSpawn = routeRun("spawn", { GS_SUPERADMIN_CLI_ROUTE: "spawn" });
+    const viaProcess = routeRun("process", { GS_SUPERADMIN_CLI_ROUTE: "process" });
+    const viaRefused = routeRun("refused", { FAKE_MCP: "off" });
+    const shown = (v) => [v.r.code, v.tools, v.refused, v.fetchedBy, v.reportRuns, v.docBack, v.child, v.pull];
+    check("D-1 the route switch reaches the refresh's describe-batch child and its pull: with GS_SUPERADMIN_CLI_ROUTE=spawn nothing is sent to the CLI as a tool call; with process the template fetch and the pull's report runs are; both re-document the template",
+      key592 != null && viaSpawn.r.code === 0 && viaProcess.r.code === 0 && viaSpawn.tools === 0 && viaSpawn.fetchedBy.includes("spawn") && viaSpawn.pull?.ran === "spawn" && viaSpawn.pull.requested === "spawn" && viaSpawn.pull.overlap === 1 &&
+        viaProcess.tools > 0 && viaProcess.reportRuns > 0 && viaProcess.pull?.ran === "process" && viaProcess.child?.ran === "process" && viaSpawn.docBack && viaProcess.docBack,
+      { spawn: shown(viaSpawn), process: shown(viaProcess), err: viaProcess.r.stderr?.slice(-300) });
+    const fell = (c) => c?.requested === "process" && c.ran === "spawn" && c.fellBack === true && typeof c.fallbackWhy === "string" && /did not start/.test(c.fallbackWhy) && c.calls?.spawn > 0;
+    check("F-619 a CLI whose server will not start: the describe-batch child and the pull each asked for the process, ran one CLI start per call, and the refresh summary says so and why for both; the template is still re-documented",
+      viaRefused.r.code === 0 && viaRefused.tools === 0 && viaRefused.refused >= 2 && fell(viaRefused.child) && fell(viaRefused.pull) && viaRefused.pull.overlap === 1 && viaRefused.fetchedBy.includes("spawn") && viaRefused.docBack,
+      { refused: shown(viaRefused), err: viaRefused.r.stderr?.slice(-300) });
   }
   check("F-534 reopen's class: no output of any verb this suite ran (stdout or stderr) prints a structured value as \"[object …]\"", objectWords.length === 0, objectWords.slice(0, 5));
 } finally {

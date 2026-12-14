@@ -41,6 +41,13 @@
 //                 the incoming name (`namesBackfilled`), so a domain indexed
 //                 with the wrong name field is repaired by one re-run with
 //                 the right one, then `stub` to re-title its stub docs.
+//                 A full upsert that passes --name-field records it in the
+//                 stamp as nameField once some row carried it (an empty list
+//                 records nothing), and one that omits the flag keeps the
+//                 recording (F-613): a refresh reads it back from `report`
+//                 and passes it again. Recording only — an upsert without
+//                 the flag writes no names, as before. The summary's
+//                 nameField is what the stamp holds after the run.
 //                 Adopting a field over a legacy stamp (no dateField key)
 //                 or a recorded-none domain backfills null stored dates
 //                 without marking stale (`baselined` in the summary) —
@@ -358,6 +365,9 @@
  *                                   writes the key unconditionally)
  * @property {?string} [dateField]   string = recorded; null = recorded-none;
  *                                   ABSENT = unknown/legacy (never null-for-unknown)
+ * @property {string}  [nameField]   recorded once a full upsert has passed
+ *                                   --name-field (F-613); ABSENT before that —
+ *                                   never null
  * @property {?string} describeCommand  null until recorded; validated by
  *                                   describe-batch's catalog gate at use
  * @property {?string} listCommand   null until recorded; matched against
@@ -496,8 +506,14 @@ const verb = argv[0];
 // empty skill-fence budget substitution; for mark --limit that meant the
 // control silently stopped controlling). Every flag read through opt() here
 // takes a value — booleans are read with argv.includes — so the guard cannot
-// misfire on a valid spelling.
-const helpers = makeCliHelpers("manifest.mjs", argv);
+// misfire on a valid spelling. A flag given twice is refused by the same bag
+// (F-608's rule, moved to doc-lib by F-620): every flag here means one thing
+// once, --error and --reason carry free text (a CLI's own message), and a
+// repeated --key points at --keys-file.
+const helpers = makeCliHelpers("manifest.mjs", argv, {
+  freeText: ["--error", "--reason"],
+  repeatHints: { "--key": "For several keys, write them to a JSON array and pass --keys-file <file>." },
+});
 const { opt, out, finish } = helpers;
 // Explicit annotation on `fail`'s own declaration (DS-46 strict list; the type
 // is doc-lib's FailFn — its comment carries the rule): every `if (!x) fail(…)`
@@ -505,7 +521,7 @@ const { opt, out, finish } = helpers;
 /** @type {import("./doc-lib.mjs").FailFn} */
 const fail = helpers.fail;
 
-const VERBS = new Set(["init", "upsert-batch", "mark", "next", "stub", "crawl", "report", "remove", "exclude", "block", "reconcile-docs"]);
+const VERBS = new Set(["init", "upsert-batch","mark", "next", "stub", "crawl", "report", "remove", "exclude", "block", "reconcile-docs"]);
 
 // Domain names are model-authored kebab identifiers (setup's naming rule). A
 // prototype-shaped name ("__proto__") survives the composite inventory keys
@@ -1442,6 +1458,22 @@ if (verb === "init") {
   // adoption. The stamp writes the SAME effective field the comparison above
   // used — one resolution, so the two can never diverge.
   if (dateFieldSource !== "unrecorded") stamp.dateField = effDateField;
+  // nameField (F-613): recorded beside idField and dateField so a refresh reads
+  // it back instead of working it out again each session (a wrong one is
+  // refused, F-421, or backfills a wrong label). Carry-forward as for
+  // describeCommand: a full upsert that omits --name-field keeps the
+  // recording, and the only way to change it is to pass the flag again. The
+  // key is ABSENT until a full upsert has passed the flag once (a stamp from
+  // before the recording says nothing about the field, and null would read as
+  // "this domain has no name"). Recording only: an upsert that omits the flag
+  // still writes no names, as before — the caller passes what it read back.
+  // A field is recorded only when some row carried it: on an empty list the
+  // F-421 refusal above has nothing to check, and a guess recorded there would
+  // be read back and refused on every later refresh.
+  const recordedNameField =
+    recorded && typeof recorded === "object" && typeof recorded.nameField === "string" ? recorded.nameField : undefined;
+  const nameFieldToRecord = nameField !== undefined && namePresent > 0 ? nameField : recordedNameField;
+  if (nameFieldToRecord !== undefined) stamp.nameField = nameFieldToRecord;
   // Partial upserts leave the stamp untouched (F-313): a targeted subset is
   // not list-coverage evidence — `at` must keep saying when the domain was
   // last actually LISTED, and recordings only change on full re-lists (the
@@ -1566,6 +1598,7 @@ if (verb === "init") {
   }
   const result = {
     ok: true, domain, added, stale, unchanged, skipped, baselined, matchedExisting,
+    nameField: (partial ? recordedNameField : stamp.nameField) ?? null,
     dateField: effDateField, dateFieldSource, datePresentRows: datePresent, dateResolvedRows: dateResolved, namePresentRows: namePresent, namesBackfilled, datesBackfilled, blankDatesCleared, incomingCount, existingEntries, partial, warnings,
     totalInventory: Object.keys(m.inventory).length,
   };

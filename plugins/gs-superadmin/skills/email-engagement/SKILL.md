@@ -37,9 +37,9 @@ Each is a one-line reminder; the full rule lives where the pointer says.
 - **Read-only tenant.** The pull issues only catalogued non-mutating commands (`whoami`,
   `rp run`, `rp schema`, `jo p list`, `jo p describe`, `jo email template`) and its scripts
   refuse any other (rule canon: operating model, "Read-only by default").
-- **One `gs-admin` call at a time.** The scripts make their calls one after another;
-  never start a second `gs-admin` command while one is running (rule canon:
-  `/gs-superadmin:email-report`, Ground rules).
+- **One `gs-admin` command at a time.** Never start a second `gs-admin` command or
+  script while one is running; a pull's own calls in flight are still one command (rule
+  canon: `/gs-superadmin:email-report`, Ground rules).
 - **Single-quote every name and value** you pass (rule canon: operating model, "How to
   drive gs-admin", shell quoting).
 - **Bulk JSON stays on disk.** Payloads, snapshots and specs are files; read only the
@@ -659,7 +659,10 @@ call and every tenth made call after, or after a minute with no line; the "left"
 prices each remaining call family at the pace this run has measured for it and the plan's
 price for a family not yet seen, and the line shows the split (`<measured> at this run's
 pace; the plan's <guess> for N families not yet seen`) — and keeps the same figures in the
-run's `progress.json`. On the first pull ever made on a knowledge base the plan's part is
+run's `progress.json`. When the pull may hold more than one call in flight the line ends
+`, <N> calls at a time` (`atATime` in `progress.json`: the most it holds at once, not a
+count of the moment); elapsed and left are clock time either way, so quote them as they
+stand and never divide or multiply them by N. On the first pull ever made on a knowledge base the plan's part is
 the fitted constants and can read high; every later plan on that knowledge base, a new
 dashboard's first included, prices from the pulls already measured there. When the user asks how long is left, run
 `node .gs-superadmin/plugin/scripts/dashboard.mjs status <dash> --kb <slug>` and quote its
@@ -671,12 +674,24 @@ re-documentation of what the knowledge base lacks run first (minutes, when it la
 "left" figure is an estimate; its `planSeconds` is the part still priced from the plan. The minutes a pull is priced at come from this dashboard's last finished
 pull on the knowledge base (`<kb>/engagement-pace.json`, which every pull over it writes)
 under the dashboard's own `pace.json` beside its spec; only the first pull ever made on
-the knowledge base is priced from the plan's own figures.
+the knowledge base is priced from the plan's own figures. A plan's minutes are clock
+time for the number of calls the pull holds in flight: the kept rates are divided by that
+number for the report runs a pull asks for side by side, which is an estimate (a report
+run takes a little longer with others in flight beside it); the pull's own progress line
+prices from what it measures as it runs.
 
 By exit code:
 
-- `0` — relay the summary: `pull.mode` and `pull.why`, `pull.programs`, `redocumented`
-  (how many programs and templates the knowledge base gained, and what is still behind),
+- `0` — relay the summary: `pull.mode` and `pull.why`, `pull.programs`, `pull.cliRoute`
+  only when its `fellBack` is true (say once, in the same sentence as the re-documentation's
+  below when both fell back, that the pull started the CLI once per call instead of using
+  its long-lived process, which is slower and pulls the same figures, and relay its
+  `fallbackWhy`), `redocumented`
+  (how many programs and templates the knowledge base gained, and what is still behind;
+  when `redocumented.cliRoute.programs.fellBack` or `redocumented.cliRoute.templates.fellBack`
+  is true, say once, in a sentence after the block below, that the re-documentation started
+  the CLI once per describe instead of using its long-lived process, which is slower and
+  writes the same docs, and relay that entry's `fallbackWhy`),
   `delta` (the change since the last pull, or null on a first one), the pages' paths and
   sizes, `lockTakenOver` when a stale lock was taken over, `lockLeft` when the pull's lock
   could not be removed at its end (relay its `text` as written: the next pull takes it over

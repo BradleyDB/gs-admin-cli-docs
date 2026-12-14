@@ -431,6 +431,63 @@ check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.r
     x = run(line, tool);
     check(`F-609 not silent: ${JSON.stringify(line)}`, x.decision === "ask" && x.reason.includes("quote-blind"), x.raw);
   }
+  // A global flag's value of more than one word (F-610). The net does not look for the value's end: past such a flag,
+  // every word that begins a command is read as a command standing there. The real shells judge the class in
+  // test/guard-oracle.mjs; here, the bus's own lines, what the reading costs, and what it leaves alone.
+  for (const [line, tool] of [
+    ["x=\"$(gs-admin --fields a,b jo p $(echo save))\""], ["x=\"$(gs-admin --base-url \"$(cat u)\" jo p >f save)\""], ["$v='save'; gs-admin --base-url (Get-Content u) jo p $v", "PowerShell"],
+    ["x=\"$(gs-admin --fields=a,b jo p $v)\""], ["x=\"$(gs-admin --fields a\\ b jo p $v)\""], ["x=\"$(gs-admin --fields 'jo p list' jo p $v)\""], // a read spelled out INSIDE the value hides nothing after it
+    ["x=\"$(gs-admin --base-url '" + "a ".repeat(300) + "' jo p $v)\""], // a value longer than the first reading's 400 characters
+    // the review's lines: a quote or a backtick joined onto a plain value carries the word on; a plain value, or plain flags, past 400 characters
+    ["x=\"$(gs-admin --fields a,b' c' jo p $v)\""], ["x=\"$(gs-admin --fields a'b c' jo p $v)\""], ["x=\"$(gs-admin --fields $F'x y' jo p $v)\""], ["x=\"$(gs-admin --fields 'a''b c' jo p $v)\""], ["x=\"$(gs-admin --fields a,b`echo x` jo p $v)\""],
+    ["x=\"$(gs-admin --fields " + "a,".repeat(225) + "b jo p $v)\""], ["x=\"$(gs-admin --fields " + "a,".repeat(195) + "b --base-url \"$(cat u)\" jo p $v)\""],
+    ["x=\"$(gs-admin --fields x,jo p $v)\""], // the first reading, kept to the letter, asked on this one: it still does
+    // F-636: a first word made by brace expansion begins a command too, after a brace or a comma (in quotes: the net's reading)
+    ["x=\"$(gs-admin --base-url \"$(cat u)\" {--json,jo} p $v)\""], ["x=\"$(v=save; gs-admin --fields 'a b' {jo,} p $v)\""],
+    ["gs-admin --fields \"id name,rp\" rp list"], // F-636's stated cost: a command word right after a comma inside a value of several words
+    ["x=\"$(gs-admin --fields 'id name' rp list | grep report)\""], ["gs-admin --fields 'id name' rp list | grep report"], // the stated cost: a command word later on the line, after a value of several words
+  ]) {
+    x = run(line, tool);
+    check(`F-610 not silent: ${JSON.stringify(line.length > 120 ? line.slice(0, 60) + "…" + line.slice(-30) : line)}`, x.decision === "ask" && x.reason.includes("quote-blind"), x.raw);
+  }
+  for (const [line, tool] of [
+    ["x=\"$(gs-admin --fields id,name rp list | grep report)\""], ["x=\"$(gs-admin --format \"json\" rp list | grep report)\""], ["x=\"$(gs-admin --format $F jo p list | grep journey)\""], ["x=\"$(gs-admin --format \"${F}\" jo p list | grep journey)\""],
+    ["x=\"$(gs-admin --base-url \"$(cat u)\" jo p list --id 1)\""], ["x=\"$(gs-admin --fields 'id name' rp list)\""], ["x=\"$(gs-admin --base-url \"$(cat conf/re/url)\" jo p list)\""], // …the last: a command word inside a path begins no command ["$x = \"$(gs-admin --base-url (Get-Content u) jo p list)\"", "PowerShell"],
+    ["echo \"gs-admin --base-url <url> switches tenants; see the journey module\""], ["git commit -m \"fix: gs-admin --base-url value handling in the journey reader\""],
+    ["v=save; GS=gs-admin; x=\"$($GS jo p $v)\""], // the name itself in a variable: the plugin README's "A command in pieces"
+    ["gs-admin --fields \"a b,x\" rp list"], // F-636 leaves a read-only command alone after a comma inside the value
+  ]) {
+    x = run(line, tool);
+    check(`F-610 stays silent: ${JSON.stringify(line)}`, x.silent, x.raw);
+  }
+  // F-636, second round: an opening brace among a call's words is text the shell rewrites, in any form (alternatives
+  // or a sequence), anywhere in a word, with or without a flag value before it. The guard does not expand it; it asks.
+  // The real shell judges the class in test/guard-oracle.mjs; here, the bus's lines, the two homes of the rule (the
+  // argument walk for a real call, the net for quoted text), what it costs, and what it leaves alone.
+  for (const [line, tool] of [
+    ["gs-admin {j..j}o p save"], ["gs-admin --json {j..j}o p save"], ["gs-admin --fields 'a b' {j..j}o p save"], ["gs-admin {j..j}{o..o} p save"], ["gs-admin j{o..o} p save"], // the tester's lines
+    ["x=\"$(gs-admin --base-url \"$(cat u)\" r{e..e} r run-now --id x1)\""], ["x=\"$(gs-admin {j..j}o p save)\""], ["x=\"$(gs-admin --json {j..j}o p save)\""],
+    ["v=save; gs-admin --fields 'a b' {jo,} p $v"], ["v=save; gs-admin --fields 'a b' {,jo} p $v"], ["v=save; gs-admin --fields 'a b' {jo,p} $v"], ["v=save; gs-admin --fields 'a b' {jo,} {p,} $v"], // round one's lines, now read by the walk
+    ["gs-admin jo {p..p} save"], ["gs-admin jo p {s..s}ave"], ["x=\"$(gs-admin jo p sav{e..e})\""], // any word of the command
+    ["gs-admin --fields {i..j}o p save"], ["x=\"$(gs-admin --base-url {i..j}o p save)\""], ["gs-admin --fields={i..j}o p save"], // a sequence of two words, the first a flag's value
+    ["x=\"$(gs-admin --fields 'a b c d e f g h' {j..j}o p save)\""], ["x=\"$(gs-admin --fields 'a|b c' {j..j}o p save)\""], // past a value the readings cannot count words through
+    ["{gs-admin,} {j..j}o p save"], ["gs-admin > {f,jo} p save"], ["gs-admin rp list{,-x}"], ["x=\"$(gs-admin rp list{,-x})\""], // a read-only command the braces may carry on
+    // the stated cost: read-only lines that ask
+    ["gs-admin --fields 'id name' {rp,} list"], ["gs-admin rp list --fields {id,name}"], ["gs-admin rp list {a,b}"], ["echo \"usage: gs-admin {domain} list\""], ["gs-admin --fields 'id name' rp list | jq '{id}'"],
+  ]) {
+    x = run(line, tool);
+    check(`F-636 a brace among the call's words asks: ${JSON.stringify(line)}`, x.decision === "ask" && x.reason.includes("a brace expression"), x.raw);
+  }
+  for (const [line, tool] of [
+    ["{ gs-admin rp list; }"], ["f() { gs-admin rp list; }; f"], ["gs-admin rp list && { echo ok; }"], ["gs-admin rp list\n{ echo ok; }"], // a group is not a brace among the call's words
+    ["1..3 | ForEach-Object { gs-admin rp list }", "PowerShell"], ["if ($true) { gs-admin rp list } else { gs-admin rp list --json }", "PowerShell"],
+    ["gs-admin rp list --page ${P}"], ["gs-admin rp list {v}>out.txt"], ["x=\"$(gs-admin rp list {v}>out.txt)\""], // a parameter; a redirection's descriptor
+    ["gs-admin --json rp list | jq '.[] | {id, name}'"], ["gs-admin rp list | awk '{print $1}'"], ["x=\"$(gs-admin rp list | jq '{id}')\""], // past the call
+    ["echo \"gs-admin rp list prints {id,name}\""], ["echo '{\"cmd\":\"gs-admin rp list\",\"args\":{\"a\":1}}'"], // prose past a settled command
+  ]) {
+    x = run(line, tool);
+    check(`F-636 stays silent: ${JSON.stringify(line)}`, x.silent, x.raw);
+  }
   {
     // every two-word mutating command the catalog lists, long and short, with something between it and the name
     const cat = JSON.parse(readFileSync(join(dirname(HOOK), "..", "reference", "catalog.json"), "utf8"));

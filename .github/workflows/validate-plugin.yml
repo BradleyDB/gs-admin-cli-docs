@@ -131,7 +131,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
       # Zero-dependency checks first — fail fast before the npm install below
@@ -152,6 +152,8 @@ jobs:
         run: node plugins/gs-superadmin/test/domain-candidates.mjs
       - name: Describe-batch fixtures
         run: node plugins/gs-superadmin/test/describe-batch.mjs
+      - name: Describe-batch fixtures (the spawn route, the rollback)
+        run: node plugins/gs-superadmin/test/describe-batch.mjs --route spawn
       - name: Relationships-build fixtures
         run: node plugins/gs-superadmin/test/relationships-build.mjs
       - name: Template doc generator fixtures
@@ -202,6 +204,11 @@ jobs:
       # definition site instead of relying on transitive consumer fixtures).
       - name: Doc-lib direct fixtures
         run: node plugins/gs-superadmin/test/doc-lib-fixtures.mjs
+      # The CLI transport in doc-lib (AGENTS.md tenet 8): both routes against
+      # the two-way fake CLI — this step is where the stdio plumbing of the
+      # one-process route runs on Ubuntu.
+      - name: CLI transport fixtures (doc-lib makeCliTransport)
+        run: node plugins/gs-superadmin/test/cli-transport.mjs
       # The jo-engagement adapter (ENG-2): the fictional tenant's stand-in CLI
       # reproduces the send log's measured behaviours (silent row caps, null
       # date ordering, LOOKUP collapse), and the snapshot must equal a straight
@@ -288,7 +295,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 20
       - name: Install Claude Code
