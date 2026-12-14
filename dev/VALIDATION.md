@@ -6648,3 +6648,21 @@ Re-run per the judge's own header ("a closed window should not [move]: run it ag
   on the long-lived process, which the pass at 1 alone shows (the default is 4).
 Arm 1 verdict: PASS on the re-run, the bar as written. The first run's FAIL is the instrument judging a run's own
 retry count as a fact (Noticed (1)); no snapshot fact differed between routes on any pass of either run.
+
+Arm 2 — the settings, on the sandbox, each `engagement.mjs plan --workspace <scratch with an empty .gs-superadmin>
+--from 2025-12 --to 2026-11`, one after another. Bar (stated before measuring): as banked. Result: PASS.
+- (a) `GS_SUPERADMIN_CLI_ROUTE=spawn`: exit 0; `cliRoute` `{requested spawn, ran spawn, fellBack false, calls {spawn
+  10, process 0}, processStarts 0, overlap 1, resent 0}`. Stderr, the independent source: 10 call lines, every one
+  priced like a CLI start (618 ms to 12.5 s; the two schema reads 1.33 s and 1.35 s).
+- (b) `GS_SUPERADMIN_CLI_OVERLAP=1`, no route variable: exit 0; `{requested process, ran process, fellBack false,
+  calls {spawn 2, process 9}, processStarts 1, overlap 1, resent 0}`. Stderr: 10 call lines; whoami (no tool) and
+  the first program-list call at CLI-start times (617 ms, 1540 ms: the compared first call, counted on both routes),
+  then 181, 199 and 178 ms for the next program-list and schema reads on the process.
+- (c) `GS_SUPERADMIN_CLI_OVERLAP=5`, `=0`, `=two`: each exit 1 in about 450 ms, stdout empty, no call line, stderr the
+  one line `engagement.mjs: GS_SUPERADMIN_CLI_OVERLAP must be a whole number from 1 to 4 (1 is one call at a time) —
+  unset it for the default (4)`.
+- Past the bank (offline, the shipped `resolveCliOverlap` / `resolveCliRoute`, a tester-built scratch script): unset,
+  "" and " " read 4; " 3 ", "04", "004", "4\n", "\t2" read the number they spell; "+2", "2.0", "-1", "1e0", "0x2",
+  a full-width 2, "Infinity", "NaN", "9999", "4 4" are refused by the same sentence; none clamped. The route reads
+  "SPAWN" and " Spawn " as spawn and refuses "mcp", "spawned", "0" by name. Each refused run of (c) left a run
+  directory holding only `run.json` (`prepareRun` runs before the settings are read; Noticed (3)).
