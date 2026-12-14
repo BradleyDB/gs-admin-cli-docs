@@ -16,7 +16,7 @@ Version: plugins/gs-superadmin/.claude-plugin/plugin.json
 Canary: plugins/gs-superadmin/skills/dev-canary/SKILL.md description
 Dev-only: dev plugins/gs-superadmin/skills/dev-canary
 Checks: battery review ci walk
-Pointer: none — feat/pull-on-process merged 2026-12-13 (PR #88, a6802d9); no branch carries a round; next free F-630
+Pointer: none — feat/pull-on-process merged 2026-12-13 (PR #88, a6802d9); no branch carries a round; next free F-636
 Hooks: dev/hooks/pre-push is the tracked source of this clone's .git/hooks/pre-push (install: cp dev/hooks/pre-push .git/hooks/pre-push — LF, executable); it blocks main, runs the two doc gates (check-doc-drift, check-stale-facts) on dev's pushed tip, and runs check-instance-data on EVERY ref (F-423) — each gate over the TREES BEING PUSHED, checked out one by one into a temporary worktree, never over the checkout the hook runs in; WHICH commits are gated is read from the receiving remote itself (git ls-remote --heads --tags), never from tracking refs, and the hook refuses when it cannot establish the set, naming the recovery (F-584). Beside each tree the push's other text is gated too (F-588): every gated commit's message (every check) and its author and committer identities (the private patterns alone), a pushed annotated tag's message and tagger line, and every pushed ref's NAME — gated first, before the hook prints it, refused unprinted. The checker is staged once per push in a temporary folder of its own OUTSIDE every worktree and pointed at each tree with --root, so the pushed tree cannot pre-plant it (F-589). A worktree shares the hooks and the checker reads the main checkout's private-pattern config from there; the hook inherits PRIVATE_INSTANCE_PATTERNS from the shell (from Git Bash, set MSYS2_ENV_CONV_EXCL=PRIVATE_INSTANCE_PATTERNS beside it — AGENTS.md § Data hygiene). After editing dev/hooks/pre-push, re-copy it into .git/hooks (cmp the two).
 Release checklist: dev/RELEASE-CHECKLIST.md (repo-specific gates + the fill-in close-out note; the /dev-loop skill Step 4 remains the procedure of record)
 Walk hint (DS-44, 2026-09-07; procedure fixed by F-415, 2026-09-08): no CI suite executes
@@ -188,6 +188,35 @@ Noticed (hb-20261024-02): 2026-10-25 (tester) — (1) Git Bash rewrites a PRIVAT
 Noticed (hb-20261024-01): 2026-10-24 (tester) — (1) arm D's bar reads "a line ending 'in the file path'", but the path finding goes on with the hint every finding carries (" — org-specific string — remove it before committing"); the mechanics met the bar → builder, reword the bar if arm D is re-run in F-583's next round; (2) with PRIVATE_INSTANCE_PATTERNS holding only "# only a comment" the refusal says "PRIVATE_INSTANCE_PATTERNS is empty" (it held a line, all of it comment) → builder, polish wording in F-583's next fix round (same file), not a reopen; (3) the kickoff's cited memory "verdict-bar-vs-expected-when-live-arm-clears" is not in this workspace's memory folder → owner, write it or drop the citation from the next kickoff. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #73 @ hb-20261024-01.
 Noticed (hb-20261021-02): 2026-10-21 (tester) — (1) VALIDATION § R16's banked F-576 line and the kickoff carry `PROCESSING,PAUSED`, but PAUSED is not a status the writer accepts (`must be one of PROCESSING, PAUSE, NEW, STOP`), so the line as banked exits 1 even on the fixed tree → builder, correct the banked value at the next round touching R16; (2) the fast path saved a dashboard that selects 0 programs on the sandbox with no word of it (the closing ask priced "about 40 calls and about 5 minutes"; the pull summary's `pull.programs` 0 and the pages empty) → owner ruling: polish finding or WONTFIX, at the next round touching the fast path or the closing step; (3) R1 case (a)'s bar reads the last line's measured part, which is 0 whenever the tail is all unseen families (it was here: 0 s for 0 s), so case (a) checks the split's honesty, not the live pace → builder, reword the bar if case (a) is re-run. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #71 @ hb-20261021-02.
 Noticed (hb-20261021-01): 2026-10-21 (tester) — (1) VALIDATION § R16 R1's BROKEN list names "status.progress null while the run holds the lock", the designed state through the plan's reads (step P: null until the first fact call) → builder, reword the bar in the next round touching R16; (2) F-581's whoami re-read and retry never ran live (no call died on the login wording in R3; both pulls small, re-documentation 0) → builder, bank a re-run of R3 with both pulls re-documenting, at the next round touching engagement.mjs's auth path or the pull lock per knowledge base; (3) the refusal sample is unreachable on the sandbox (0 entry refusals in the last 30 days) → builder, bank it for a tenant with recent refusals; (4) the accounts add-on's price moved from 3 calls / 21 s (A's first plan) to 14 calls / 94.70 s (A's second), unexplained, and change --dry-run quotes it → builder, explain or log at the next round touching F-575's pricing. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #71 @ hb-20261021-01.
+
+<!-- builder 2026-12-13 (the two reviews before the cut, session R of the one-process-describe plan; no code
+       changed; no release branch exists; plugin 0.63.3 staged on dev):
+     Both ran on dev at c967b1f over everything the release adds, the range [v]0.62.0...refs/heads/dev, from a
+       fresh session: cold finders on opus (Read and Grep only, the diff handed over as files), then verifiers
+       batched by file or mechanism, each candidate with its own verdict.
+     Security review (2026-12-13; the first on this program; two finders: the long-lived process, its
+       read-only gate, the two settings and the JSON flag values; then the guard's plain-text net, the
+       fingerprint, the pull with calls in flight, the expired-login rule and the judges). Outcome: nothing
+       this range adds lets a command that changes a tenant reach the long-lived process, crosses one call's
+       answer with another's, reaches a shell or writes a token; the fingerprint's ignored paths are exact
+       paths. No finding at high or medium in what the range adds. Two low hardening items are in F-634
+       (items 2 and 5). ONE finding outside what the range adds is held off this bus on the owner's ruling of
+       2026-12-13 (private until fixed, as F-609 and F-610 were); it takes its F-number when its fix lands,
+       and the cut waits for its round.
+     Code review, the release's second gate (2026-12-13; /code-review medium [v]0.62.0...refs/heads/dev;
+       requested medium, ran high: four finder angles, three verifiers). Outcome: 10 findings reported, none
+       fixed here (this session changes no code). One makes shipped behaviour worse than the released
+       version: F-630 (normal, CONFIRMED), a builder round on dev before the cut. The rest are polish:
+       F-631, F-632, F-633, F-634, F-635 (the sibling of F-617 in the email-engagement skill), and Instance
+       lines on F-627 and F-628. Refuted by its verifier: two CLI processes side by side after a timeout,
+       and a clock-share error that persists past a pull's first call. Not findings, by the record: a lone
+       call in flight when the process dies is not sent again (F-615's shipped rule); the top-level
+       requestId and duration ignored in every domain (the path-scoped ruling behind F-611).
+     If you cut now, these block: F-630 (OPEN normal), F-612 (FIXED, its verdict is the cleanup round's),
+       and the finding held off this bus. Read as the release ceremony's first step would for 0.63.3:
+       F-623 and F-624 are DEFERRED past 0.63.3 and stand; the OPEN polish (F-622, F-625 to F-629, F-631 to
+       F-635) is auto-deferred once and does not block.
+     Next free F-636. Open PRs to dev: none. -->
 
 <!-- builder 2026-12-13 (close-out: feat/pull-on-process merged, PR #88, at a6802d9, by Bradley; a merge
        commit, not squash; plugin 0.63.3 staged on dev):
@@ -3973,6 +4002,7 @@ Source: P-V verdict report (PR 88 comment), Noticed 3, hb-20261213-01
 What: A plan or run refused for a bad overlap or route setting leaves an empty run directory behind
 Repro: In a workspace: GS_SUPERADMIN_CLI_OVERLAP=5, then an engagement plan. It exits 1 naming the variable and the range, and .gs-superadmin/tmp/engagement/<timestamp>/ now holds run.json alone, because prepareRun runs before pullTransportFromEnv reads the settings
 Expected: The settings are read before the run directory is made, so a refused value leaves the tmp folder as it was; or an owner WONTFIX. Owner: session L
+Instance: 2026-12-13 (builder, release-wide code review, session R; verifier CONFIRMED) — two more paths than the repro names: the engine's account mode, and the dashboard (runAdapter and the account timeline), where prepareRun also runs before the settings are read; in a dashboard refresh that is after its locks are taken (released by the catch) and, on save, after the dashboard is saved, so the message reads saved, first refresh stopped. The fix reads both settings before prepareRun on every path.
 
 ## F-627 — OPEN
 Reported: 2026-12-13 (builder)
@@ -3981,6 +4011,7 @@ Source: P-V verdict report (PR 88 comment), Noticed 2 and 5, hb-20261213-01
 What: What a plan prices before a pull is off from what the pull then makes: the call count reads low and, with no pace file, the minutes read long
 Repro: Sandbox, no knowledge base, the judge's pull (--from 2025-12 --to 2026-11 --health): (a) the progress lines read of about 64 calls where 80 are made, so a late line read about 4 s left with about 25 s to go; a saved dashboard's production lines read of about 440 with 418 made; (b) the first line's left, priced from the fitted constants divided by the calls in flight, read about 1.3 times what the pass took at 4 in flight, about 2 times at 2 and about 2.4 times at 1
 Expected: At the next change to the pull's pricing (sharedSecondsTable, the planned count given to progressLine): find which calls the planned count leaves out and count them, and re-fit or re-divide the constants so a first line is within about 1.5 times at every setting from 1 to 4; or an owner WONTFIX. Check: the judge's first and last progress lines against the seconds the pass took. Owner: session L
+Instance: 2026-12-13 (builder, release-wide code review, session R) — three more of the same pricing change, for the same round: (1) a plan made while the route is undecided records estimate.atATime as the overlap asked for; if the pull then falls back, repriceEstimate keeps dividing later quotes by it (finder's reading). (2) A pace kept from pulls at 4 in flight holds each call's own length, which the server stretches under overlap; a later plan at 1 in flight is not divided and reads about 1.2 to 1.7 times long (finder's reading, from the measured table). (3) Verifier CONFIRMED: the plan's secondsEach and secondsBeyondCap for a health sample come from the divided table, while the snapshot's capped-samples caveat still quotes the serial constant, about 12 and 8 seconds each against about 3 and 2 at 4 in flight, for the same reads.
 
 ## F-626 — OPEN
 Reported: 2026-12-13 (builder)
