@@ -664,8 +664,8 @@ the decision record, including for the retired entries.
 > - *Not spelled as the binary.* `npx @gainsight/gs-admin-cli …` (covered instead by the
 >   workspace deny rule setup merges), a node path to the CLI's entry script, a shell
 >   alias, a variable holding the name or its path that was set by an EARLIER command
->   (`$x jo p save` on a line that never mentions gs-admin), and quote- or escape-mangled
->   spellings of the name — `g""s-admin`, `gs\-admin`. A name the shell computes ON the
+>   (`$x jo p save` on a line that never mentions gs-admin), and quote-, escape- or
+>   brace-mangled spellings of the name — `g""s-admin`, `gs\-admin`, `gs-admi{n..n}`. A name the shell computes ON the
 >   line is read: `$(which gs-admin) jo p save`, `` `which gs-admin` jo p save ``,
 >   `"$(which gs-admin)" jo p save`, `$'gs-admin' jo p save`, `n=gs-admin; $n jo p save`
 >   and PowerShell's `& (Get-Command gs-admin) jo p save` all ask.
@@ -682,7 +682,8 @@ the decision record, including for the retired entries.
 > - *An unlisted command in unread text.* Spelled plainly, a command the catalog does not list
 >   draws the prompt (fail-closed). Inside double quotes (`x="$(gs-admin …)"`), in a payload
 >   stored in a variable (`eval "$s"`, `iex $s`), or past three nested interpreters, it does
->   not when its domain is unlisted too; nor does a `login`, `logout` or `config` there with
+>   not when its domain is unlisted too (a glob counts as such a word: `"$(gs-admin j? p save)"`
+>   runs `jo p save` only if the folder holds a file named `jo`); nor does a `login`, `logout` or `config` there with
 >   no `--base-url`. A heredoc fed straight to an interpreter (`bash <<'EOF' … EOF`) executes
 >   its body and asks, with the operand-position caveat.
 > - *A command in pieces.* A listed command whose words do not stand in a row (a word in a
@@ -691,13 +692,23 @@ the decision record, including for the retired entries.
 >   There is no end of ways to spell that, so it is listed here and not chased. A global
 >   flag's value of several words no longer hides one (`gs-admin --base-url "$(cat u)" jo p
 >   $verb` and PowerShell's `--base-url (Get-Content u)` ask): past such a value the guard
->   reads every word that begins a command as a command standing there, a word bash makes
->   by brace expansion (`{jo,}`) included. What stays silent
+>   reads every word that begins a command as a command standing there. What stays silent
 >   after such a value is a command whose FIRST word is hidden as well (`--base-url "$(cat
 >   u)" $domain p $verb`), or one that starts more than about 4,000 characters after the
 >   name. The cost is a prompt on a read-only line that has a value of several words and,
 >   later, a bare command word (`gs-admin --fields 'id name' rp list | grep report`), or
 >   a command word right after a comma inside that value (`--fields "id name,rp"`).
+> - *Braces.* Bash builds words from a brace expression before it reads the command
+>   (`{jo,}`, `{j..j}o` and `j{o..o}` are all `jo`; `--fields {i..j}o` is `--fields io jo`),
+>   and the guard does not expand one: an opening brace among a call's words draws the
+>   prompt, with or without a flag before it, on any word of the command, in quotes too.
+>   The cost is a prompt on a read-only line with a brace among its words (`gs-admin
+>   {rp,} list`, `gs-admin rp list --fields {id,name}`, `gs-admin rp list {a,b}`), on text
+>   that puts a brace where the command would begin (`echo "usage: gs-admin {domain} list"`),
+>   and on a line that has a flag value of several words and a brace anywhere after it
+>   (`gs-admin --fields 'id name' rp list | jq '{id}'`). A group or script block around a
+>   call (`{ gs-admin rp list; }`), `${name}`, and a brace past the command's own words
+>   (`gs-admin rp list | jq '{id}'`) do not prompt.
 > - *Commands from a file or another program's output.* `bash script.sh`, `bash < script.sh`,
 >   `cat script.sh | bash`, `curl … | sh`: the line names a file or an upstream program, not
 >   the commands, so there is nothing to re-scan. The readable stdin shapes are covered — a

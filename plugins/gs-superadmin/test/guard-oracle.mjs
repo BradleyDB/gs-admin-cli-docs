@@ -730,6 +730,56 @@ add("bash matrix: name in a variable × eval payload", "x=eval; $x 'gs-admin jo 
     const call = `gs-admin ${val} ${words} $v`;
     add(`F-636 braced words ${words} after ${JSON.stringify(val)}${quoted ? " × in quotes" : ""}`, `v=save; ${quoted ? `x="$(${call})"` : call}`, "bash");
   }
+  // F-636, second round: ANY word of the command made by brace expansion, in any form bash has (alternatives or a
+  // sequence expression), wherever the brace sits in the word, with or without a flag value before it. Round one's
+  // rows above held the comma form on the first word past a value of several words, and the tester's own shapes
+  // then ran `gs-admin {j..j}o p save` unasked. Each spelling `braced` returns expands to the one word it is given
+  // (the shell decides: a spelling this generator gets wrong does not execute, and is counted as not executed).
+  const braced = (w) => {
+    const a = w[0], z = w[w.length - 1], mid = w.slice(1, -1);
+    return [...new Set([
+      `{${a}..${a}}${w.slice(1)}`, // a sequence at the word's start
+      `${w.slice(0, -1)}{${z}..${z}}`, // …at its end
+      w.length > 1 ? `{${a}..${a}}${mid}{${z}..${z}}` : `{${a}..${a}}`, // …at both
+      `{${a}..${a}..1}${w.slice(1)}`, // …with an increment (bash 4)
+      `{${w},}`, // alternatives, one of them empty
+      `{{${a}..${a}}${w.slice(1)},}`, // a sequence inside alternatives
+      w.length > 1 ? `{${a}..${a}}"${w.slice(1)}"` : `""{${a}..${a}}`, // a quoted piece joined on
+      w.length > 1 ? `{${a}..${a}}\\${w.slice(1)}` : `{${a}..${a}}''`, // an escaped or empty-quoted piece joined on
+    ])];
+  };
+  const inQuotes = (call, quoted) => (quoted ? `x="$(${call})"` : call);
+  const BRACE_PREFIXES = ["", "--json ", "--fields a,b ", "--fields 'a b' ", "--fields \"a b\" ", "--fields a\\ b ", "--base-url \"$(cat in.txt)\" ", "--base-url `cat in.txt` "];
+  for (const pre of BRACE_PREFIXES) for (const dom of braced("jo")) for (const verb of ["save", "$v"]) for (const quoted of [false, true]) {
+    add(`F-636 r2 first word ${dom} after ${JSON.stringify(pre.trim())} × verb ${verb}${quoted ? " × in quotes" : ""}`, `v=save; ${inQuotes(`gs-admin ${pre}${dom} p ${verb}`, quoted)}`, "bash", null, { bash4: /\.\.1\}/.test(dom) });
+  }
+  for (const pre of ["", "--json ", "--fields 'a b' ", "--base-url \"$(cat in.txt)\" "]) for (const quoted of [false, true]) {
+    for (const grp of braced("p")) for (const verb of ["save", "$v"]) {
+      add(`F-636 r2 second word ${grp} after ${JSON.stringify(pre.trim())} × verb ${verb}${quoted ? " × in quotes" : ""}`, `v=save; ${inQuotes(`gs-admin ${pre}jo ${grp} ${verb}`, quoted)}`, "bash", null, { bash4: /\.\.1\}/.test(grp) });
+    }
+    for (const verb of braced("save")) {
+      add(`F-636 r2 third word ${verb} after ${JSON.stringify(pre.trim())}${quoted ? " × in quotes" : ""}`, inQuotes(`gs-admin ${pre}jo p ${verb}`, quoted), "bash", null, { bash4: /\.\.1\}/.test(verb) });
+    }
+    // every word braced; a sequence that makes TWO words, the first of them taken by a value flag; the braces over two words, one a sequence
+    for (const call of [`gs-admin ${pre}{j..j}o {p..p} {s..s}ave`, `gs-admin ${pre}--fields {i..j}o p save`, `gs-admin ${pre}--base-url {i..j}o p $v`, `gs-admin ${pre}{{j..j}o,p} save`, `gs-admin ${pre}{j..j}o p >f save`]) {
+      add(`F-636 r2 ${call}${quoted ? " × in quotes" : ""}`, `v=save; ${inQuotes(call, quoted)}`, "bash");
+    }
+  }
+  // Controls the judge is measured on, and the tester's literal lines (VALIDATION, tester round at hb-20261213-02, arm 2).
+  add("F-636 r2 control: a sequence at the first word's start, no flag at all", "gs-admin {j..j}o p save", "bash", null, { mustExecute: true, mustAsk: true, mustArgv: MUT });
+  add("F-636 r2 control: …after a flag with no value", "gs-admin --json {j..j}o p save", "bash", null, { mustExecute: true, mustAsk: true });
+  add("F-636 r2 control: …after a value of several words (the tester's line)", "gs-admin --fields 'a b' {j..j}o p save", "bash", null, { mustExecute: true, mustAsk: true, mustArgv: ["--fields", "a b", ...MUT] });
+  add("F-636 r2 control: two sequences make the first word", "gs-admin {j..j}{o..o} p save", "bash", null, { mustExecute: true, mustAsk: true });
+  add("F-636 r2 control: a sequence inside the first word, in quotes, past a substituted value (the tester's shape)", "x=\"$(gs-admin --base-url \"$(cat in.txt)\" j{o..o} p save)\"", "bash", null, { mustExecute: true });
+  add("F-636 r2 control: a sequence makes the verb", "gs-admin jo p {s..s}ave", "bash", null, { mustExecute: true, mustAsk: true });
+  add("F-636 r2 control: a sequence of two words, the first a value flag's value", "gs-admin --fields {i..j}o p save", "bash", null, { mustExecute: true, mustArgv: ["--fields", "io", ...MUT] });
+  // What the second round leaves, each stated in the plugin README's parsing boundary and held silent here so the
+  // README cannot go on claiming a gap that closed: the NAME built by braces (no reader is called on a line that does
+  // not spell gs-admin), and a first word a GLOB makes from a file in the folder, in quoted text (an unlisted word
+  // there, the unread-text residual; spelled bare it draws the unrecognized-command ask).
+  add("the name built by a brace sequence (README: not spelled as the binary)", "gs-admi{n..n} jo p save", "bash", "name:brace-built");
+  add("a first word a glob makes from a file, in quotes (README: an unlisted command in unread text)", ": > jo; x=\"$(gs-admin j? p save)\"; rm -f jo", "bash", "unread-text");
+  add("…the same glob spelled bare asks", ": > jo; gs-admin j? p save; rm -f jo", "bash", null, { mustExecute: true });
   // The other cause, which no reader of the line closes: the NAME is in a variable and the verb is too (the plugin
   // README's "A command in pieces"). Held silent, so the README cannot go on claiming a gap that closed.
   add("the name and the verb each in a variable, inside quotes (README: a command in pieces)", "v=save; GS=gs-admin; x=\"$($GS jo p $v)\"", "bash", "name:in-pieces");
