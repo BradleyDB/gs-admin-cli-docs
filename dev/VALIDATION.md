@@ -6878,3 +6878,20 @@ claim multiple tenants (…) — confirm `gs-admin whoami` targets the intended 
 approving. ⚠ At least one of these tenants is PRODUCTION (recorded at setup) — verify the target
 before approving." The journal: no row for the declined call (the workspace's catch-all journal's
 last row is an earlier bus command of this session's whose note quoted the CLI's name).
+
+**Arm 4 — PASS.** Bar as banked. (a) `node plugins/gs-superadmin/test/cli-transport.mjs` on dev:
+"All cli-transport checks passed", the three F-630 lines PASS ("three calls resolve the CLI once";
+"the resolution's time is not in the call's own length"; "the first call's spawn, the process
+start and a later call resolve the CLI once"). (b) The tester's sibling (scratch script; the
+suite's fake CLI, a minimal fictional catalog, the shared read-only gate run first as a script
+does, a counting thunk for the CLI path): three restarts, each counted: a call timed out at
+500 ms (the fake hangs it), a process that exits on its third call, and three calls in flight
+with one hung so its timeout ends the process under the other two. Every case: resolved 1,
+processStarts 2, route process (results ok,timeout,ok,ok / ok,ok,fail,ok /
+ok,ok,timeout,ok,ok,ok). The same script on the unfixed tree (`adaa1d4~1`, a detached worktree):
+resolved 3 in every case, so the sibling can fail. (c) `scripts/dashboard.mjs` read on dev: one
+memo, `cliArgvFound ??= resolveCliArgv({ binOpt, … })` in the command context (L846–L847),
+used by `live()` and handed as the thunk to every plan and pull transport by `pulling`; no other
+`resolveCliArgv` call in the file (the import and one comment); the describe-batch child is handed
+the resolved `--bin` spelling only when one was given and otherwise resolves its own once. Not
+measured, as banked: a dashboard command with no `--bin` against a counting stand-in for npm.
