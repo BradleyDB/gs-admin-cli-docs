@@ -691,11 +691,13 @@ the decision record, including for the retired entries.
 >   There is no end of ways to spell that, so it is listed here and not chased. A global
 >   flag's value of several words no longer hides one (`gs-admin --base-url "$(cat u)" jo p
 >   $verb` and PowerShell's `--base-url (Get-Content u)` ask): past such a value the guard
->   reads every word that begins a command as a command standing there. What stays silent
+>   reads every word that begins a command as a command standing there, a word bash makes
+>   by brace expansion (`{jo,}`) included. What stays silent
 >   after such a value is a command whose FIRST word is hidden as well (`--base-url "$(cat
 >   u)" $domain p $verb`), or one that starts more than about 4,000 characters after the
 >   name. The cost is a prompt on a read-only line that has a value of several words and,
->   later, a bare command word (`gs-admin --fields 'id name' rp list | grep report`).
+>   later, a bare command word (`gs-admin --fields 'id name' rp list | grep report`), or
+>   a command word right after a comma inside that value (`--fields "id name,rp"`).
 > - *Commands from a file or another program's output.* `bash script.sh`, `bash < script.sh`,
 >   `cat script.sh | bash`, `curl … | sh`: the line names a file or an upstream program, not
 >   the commands, so there is nothing to re-scan. The readable stdin shapes are covered — a

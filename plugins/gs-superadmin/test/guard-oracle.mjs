@@ -715,6 +715,21 @@ add("bash matrix: name in a variable × eval payload", "x=eval; $x 'gs-admin jo 
   }
   add("F-610 control: a flag's value of several words before a command in pieces runs it", "v=save; x=\"$(gs-admin --fields 'a b' jo p $v)\"", "bash", null, { mustExecute: true });
   add("F-610 control: …and a substituted value", "v=save; x=\"$(gs-admin --base-url \"$(cat in.txt)\" jo p >f save)\"", "bash", null, { mustExecute: true });
+  // A command's first word made by brace expansion, past such a value (F-636): bash turns `{jo,}`, `{,jo}`, a nested
+  // `{{jo,},}` and `{--json,jo}` into the word jo (the last with a flag before it), so the word that begins the command
+  // stands after a brace or a comma, not after a space, a quote or an operator.
+  for (const val of ["--fields a,b", "--fields 'a b'", "--fields \"a b\"", "--fields a\\ b", "--base-url \"$(cat in.txt)\"", "--base-url $(cat in.txt)", "--base-url `cat in.txt`", "--json --fields \"a b\""]) {
+    for (const dom of ["{jo,}", "{,jo}", "{{jo,},}", "{--json,jo}"]) for (const verb of ["$v", ">f save"]) for (const quoted of [false, true]) {
+      const call = `gs-admin ${val} ${dom} p ${verb}`;
+      add(`F-636 first word ${dom} after ${JSON.stringify(val)} × verb ${verb}${quoted ? " × in quotes" : ""}`, `v=save; ${quoted ? `x="$(${call})"` : call}`, "bash");
+    }
+  }
+  add("F-636 control: a braced first word past a value of several words runs the command", "v=save; gs-admin --fields 'a b' {jo,} p $v", "bash", null, { mustExecute: true });
+  // …and the braces holding two of the command's words, or standing on each
+  for (const val of ["--fields 'a b'", "--base-url \"$(cat in.txt)\""]) for (const words of ["{jo,p}", "{jo,} {p,}", "{jo,p,}"]) for (const quoted of [false, true]) {
+    const call = `gs-admin ${val} ${words} $v`;
+    add(`F-636 braced words ${words} after ${JSON.stringify(val)}${quoted ? " × in quotes" : ""}`, `v=save; ${quoted ? `x="$(${call})"` : call}`, "bash");
+  }
   // The other cause, which no reader of the line closes: the NAME is in a variable and the verb is too (the plugin
   // README's "A command in pieces"). Held silent, so the README cannot go on claiming a gap that closed.
   add("the name and the verb each in a variable, inside quotes (README: a command in pieces)", "v=save; GS=gs-admin; x=\"$($GS jo p $v)\"", "bash", "name:in-pieces");

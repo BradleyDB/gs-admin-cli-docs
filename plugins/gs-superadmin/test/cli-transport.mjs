@@ -725,6 +725,30 @@ for (const route of CLI_ROUTES) {
   check("lazy: the CLI is not resolved at construction or for a refusal, only for a call that runs", refusedFirst.ok === false && none === 0 && ok.ok && resolved === 1, { none, resolved });
 }
 
+// Resolved once per transport (F-630): a thunk can cost a process of its own (`npm root -g`), so it is called for
+// the first call that runs and never again, on either route, and its time is no part of a call's own length.
+{
+  const slow = (counter) => () => { counter.n++; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400); return [process.execPath, FAKE]; };
+  const onSpawn = { n: 0 };
+  const s = makeCliTransport({ cliArgv: slow(onSpawn), catalog: CATALOG, route: "spawn", env: { ...process.env } });
+  const t0 = Date.now();
+  const first = await s.run({ argv: [...DESCRIBE, "--id", "r-1"], timeoutMs: 20_000 });
+  const firstWall = Date.now() - t0;
+  const second = await s.run({ argv: [...DESCRIBE, "--id", "r-2"], timeoutMs: 20_000 });
+  const third = await s.run({ argv: [...DESCRIBE, "--id", "r-3"], timeoutMs: 20_000 });
+  await s.close();
+  check("F-630 spawn route: three calls resolve the CLI once", first.ok && second.ok && third.ok && onSpawn.n === 1, { resolved: onSpawn.n });
+  check("F-630 the resolution's time is not in the call's own length", first.ok && first.ms + 350 <= firstWall, { ms: first.ms, firstWall });
+  const onProcess = { n: 0 };
+  const log = join(ROOT, "resolve-once-route.log");
+  const p = makeCliTransport({ cliArgv: slow(onProcess), catalog: CATALOG, env: { ...process.env, FAKE_CATALOG: CATALOG_FILE, FAKE_ROUTE_LOG: log } });
+  const a = await p.run({ argv: [...DESCRIBE, "--id", "r-1"], timeoutMs: 20_000 });
+  const b = await p.run({ argv: [...DESCRIBE, "--id", "r-2"], timeoutMs: 20_000 });
+  const rep = p.report();
+  await p.close();
+  check("F-630 process route: the first call's spawn, the process start and a later call resolve the CLI once", a.ok && b.ok && rep.route === "process" && rep.processStarts === 1 && onProcess.n === 1, { resolved: onProcess.n, rep });
+}
+
 // A caller that never calls close() still exits, and its process does not outlive it.
 {
   const log = join(ROOT, "orphan-route.log");
