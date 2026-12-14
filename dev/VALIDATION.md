@@ -6946,3 +6946,35 @@ removes or marks one (deletions only from provably complete pagination, with the
 confirmation). The deleted rules stay in the knowledge base as documented entries, so B-V's
 Check line for Noticed 6 (a production ingest of rules leaves none failed after the refresh)
 cannot be met this way. Not a product defect (the skill did what it says); on the Noticed line.
+
+**(a) The setup walk, as reworded — PASS.** The owner typed `/gs-superadmin:setup --budget 100`
+on production (whoami 3259 s at the start). Phase 1 (CLI 1.0.14; usable life by the 1.0.10-and-later
+rule), Phase 2 (slug from the matching manifest; the plugin link to this checkout, `current`;
+init `existed: true`). Phase 3: scaffold apply, 8 current and 1 offered (the operating model, local
+edits): the owner chose "reconcile later" (`defer`); pack already adopted (§2 skipped); bundle
+copied; catalog and cheatsheet generated from 1.0.14 and the post-condition held; §4 and §5 found
+every rule present (the session's merge script reformatted the settings file with nothing to add,
+and the session restored it byte for byte); §6, §7 nothing to change; §8 all three at 1.0.14.
+Phase 4: every recorded list re-run exhaustively (the rules list whole this time), all exit 0,
+nothing added or newly stale since (c). Candidate gate: Data Designs undecided, list captured,
+check `noneIndexed`; the owner ruled DEFER (an exclusion as a judgment call, reason stated, recheck
+in 30 days) over adopting (98-design run would take the token and the walk); the two blocked
+commands re-run three times each, the same server errors as in September, re-blocked with a new
+recheck date; `--require-decided` exit 0 naming both blocks. Report relayed (domain counts from
+`domainCounts`, the two scope-limited lines quoted, exclusions and not-enumerable counts); the
+owner confirmed the totals. Phase 5 (crawl mode recorded deep; run straight through): smallest
+domain first; each describe invocation's `--limit` sized by the batch paragraph as the smaller of
+about 100, what the domain had left and the budget left (1, 1, 2, 7, 19, 25, 28, then the
+budget's remainder on reports); every summary with calls read `ran: process`, `fellBack: false`,
+one process start; list-only domains stubbed (no budget). Three domains each met one asset the
+tenant no longer has ("not found" / "does not exist"); the re-invocation on that key alone failed
+it again and the stop rule ended the domain (a one-describe run reads `ran: null`: its only call,
+the first spawn, failed and decided nothing, as the paragraph says a run of one gains nothing).
+The Power List step found one new gap after the budget was spent (carried to the next refresh).
+Quiescent report: no metadata or unrecorded depth anywhere; pending and stale remain, so Phase 6
+was skipped as the skill says. Bar met: sizing by the paragraph, `cliRoute` read from every
+summary, nothing said about 10–15. Whole run under 10 minutes of token. Also measured here: the
+rules list taken whole reconciles to its total and is shorter than the knowledge base's rule
+entries outside its Power Lists by about one rule in six (the deleted rules B-V met); setup never
+removes an entry, and refresh removes only on the operator's confirmation from a complete list,
+which a refresh's recency-filtered rules list never is (Noticed).
