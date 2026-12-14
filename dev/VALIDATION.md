@@ -6666,3 +6666,16 @@ Arm 2 — the settings, on the sandbox, each `engagement.mjs plan --workspace <s
   a full-width 2, "Infinity", "NaN", "9999", "4 4" are refused by the same sentence; none clamped. The route reads
   "SPAWN" and " Spawn " as spawn and refuses "mcp", "spawned", "0" by name. Each refused run of (c) left a run
   directory holding only `run.json` (`prepareRun` runs before the settings are read; Noticed (3)).
+
+Walk — email-report, on the sandbox (the tester invoked `/gs-superadmin:email-report search 'renewal'` through the
+Skill tool; the workspace's `.gs-superadmin\plugin` link targets `C:\wt-p\plugins\gs-superadmin`; token 2054 s at
+its start). Bar (stated before measuring): no second `gs-admin` command or script is started while one runs, and
+nothing in the skill's reading of the rule stops it using a script that holds calls in flight. Gap-fill declined
+as the kickoff says (`--budget 0`; the index found 0 stubs, 0 live-only programs and 0 missing templates anyway).
+Ran, each in the foreground after the previous one ended: `whoami`; step 2's `capture.mjs --paginate` sweep
+(`reconciled`, 6 pages, 1086 rows = payload total); step 3's `jo-report.mjs index` (1086 programs, 1242 templates,
+0 caveats, 0 warnings); step 5's `jo-report.mjs search --query 'renewal'` (76 of 1242 templates matched, 30
+programs via 56 links, 2 caveats; report `sandbox/reports-adhoc/search-2026-12-14.md` in the workspace). No two
+overlapped. The Ground rules line read: "never start a second `gs-admin` command, or a second script that makes CLI
+calls, while one is running … an email engagement pull sends its report runs to ONE long-lived CLI process it
+starts itself, a few in flight at once, and that is still one command to you": it allows the pull. Walk: PASS.
