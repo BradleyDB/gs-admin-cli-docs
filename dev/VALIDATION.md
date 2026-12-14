@@ -6569,9 +6569,14 @@ The refresh printed no "needs about N minutes … continue after the next login"
 
 ### Walks owed (every SKILL.md this round changed)
 
-- `email-engagement` (the refresh step and the ground rule about one command at a time; slash only: the owner types
-  `/gs-superadmin:email-engagement refresh <the saved dashboard>` in a session launched from the workspace with
-  `--plugin-dir` at this worktree). Tenant: PRODUCTION (the sandbox knowledge base holds no dashboard). Login:
+- `email-report` (its Ground rules now carry the canon of "one `gs-admin` command at a time", with the pull's own
+  calls in flight named as still one command; the tester invokes it: a `search` for one phrase over the sandbox
+  knowledge base). Tenant: sandbox. Login: needed only if the search offers a gap-fill and it is taken (decline it:
+  none is needed for the bar). Minutes: 5. Bar: the session starts no second `gs-admin` command or script while one
+  runs, and nothing in its reading of the rule stops it from using a script that holds calls in flight.
+- `email-engagement` (the refresh step and the one-line paraphrase of that ground rule; model-invocable, so the tester
+  invokes `/gs-superadmin:email-engagement refresh <the saved dashboard>` itself, with the owner at the screen, in a
+  session launched from the workspace with `--plugin-dir` at this worktree). Tenant: PRODUCTION (the sandbox knowledge base holds no dashboard). Login:
   needed. Minutes: about 10 (the builder's refresh of 2026-12-13 took seven and a half with 36 programs and 14
   templates to re-document; a refresh the day after has less). Start when: a production token with 30 minutes left.
   Ask with the page open for anything judged by looking. Bar: the session starts the refresh in the background and
