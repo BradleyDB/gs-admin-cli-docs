@@ -6862,5 +6862,19 @@ command) is closed by the fix for the comma form only; a sequence expression at 
 and one inside a word under a substitution wrapper, still pass, and the first needs no flag value.
 What did not reopen it: every comma-form line, every one with the verb hidden or spelled, every
 wrapper, asked or denied.
-Arms 3 and 4 not started: the kickoff says stop and tell the owner on a silent line, because the
-release waits on it.
+Arms 3 and 4 were held at this point (the kickoff: stop and tell the owner on a silent line);
+the owner then said to continue the checks and send every issue to the builder at once.
+
+**Arm 3 — PASS.** Warned first (what would appear, read it, decline). The repro line
+`v=save; gs-admin --fields 'a b' {jo,} p $v` sent through the Bash tool; the owner pasted the
+rendered card and DECLINED it. Its text, tenant hosts left out: "Hook PreToolUse:Bash requires
+confirmation for this command: Unrecognized gs-admin command (not in catalog v1.0.14): `gs-admin
+jo p $` — the installed gs-admin is 1.0.14, the catalog's own version, so this is most likely a
+typo or a command this CLI does not have. Approve only if intended. Caveat: this command line
+could not be read with certainty, and some or all of the flagged text was found only by a
+quote-blind re-scan — it may be inert (quoted prose, a heredoc body). Check whether it actually
+invokes gs-admin before approving. This workspace is read-only by default. Workspace manifests
+claim multiple tenants (…) — confirm `gs-admin whoami` targets the intended one before
+approving. ⚠ At least one of these tenants is PRODUCTION (recorded at setup) — verify the target
+before approving." The journal: no row for the declined call (the workspace's catch-all journal's
+last row is an earlier bus command of this session's whose note quoted the CLI's name).
