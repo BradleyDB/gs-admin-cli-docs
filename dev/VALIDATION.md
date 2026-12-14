@@ -6895,3 +6895,18 @@ used by `live()` and handed as the thunk to every plan and pull transport by `pu
 `resolveCliArgv` call in the file (the import and one comment); the describe-batch child is handed
 the resolved `--bin` spelling only when one was given and otherwise resolves its own once. Not
 measured, as banked: a dashboard command with no `--bin` against a counting stand-in for npm.
+
+**Cleanup paperwork (session C), B-V's Noticed items with no tenant:**
+- Noticed 2 (the setup walk's recipe): REWORDED in "One-process describe route", Walks owed
+  (a plain resume run, since neither knowledge base holds a stub `--deep` would queue).
+- Noticed 5 (an arm for refresh 3b's carry-over): NONE CAN BE BANKED on the knowledge bases
+  this workspace holds. `power-list-gaps.mjs` run on both (local read, no tenant): the sandbox's
+  queue is empty and production's is a short one, and neither references as many as a thousand
+  Power List rules in all, so even every one re-queued stays inside the 1,000-rule budget on
+  the process route. The carry-over is reachable only at the 200-rule budget on the spawn route
+  (`GS_SUPERADMIN_CLI_ROUTE=spawn` with more than 200 Power Lists marked stale by an owner's
+  ruling, about six minutes of describes at the spawn pace): not banked under the kickoff's rule
+  (an arm only if a queue past 1,000 exists); on the Noticed line with an owner.
+- Noticed 7 (the settle rule of arms 2 and 3): nothing to reword. Both arms PASSED at
+  hb-20261210-01 and leave this file in the prune (CLEANUP-PLAN rule 3), so the rule leaves with
+  them.
