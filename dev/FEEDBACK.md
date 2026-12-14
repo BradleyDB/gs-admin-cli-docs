@@ -3953,6 +3953,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-639 — OPEN
+Reported: 2026-12-14 (builder)
+Severity: polish — tooling only; what ships is correct. It cost one red docs-drift run on dev in session C and a warning carried by hand in two ledger entries
+Source: Noticed (hb-20261213-02) item 5; the bus header's Version literals note (F-389) already states the convention (write another version bare); logged at session R2's kickoff
+What: check-stale-facts fails a bare v-prefixed PLUGIN version in bus or VALIDATION prose as a CLI version claim
+Repro: Write the letter v joined to a released plugin version (the 0.62.0 release tag's spelling) in a dev/VALIDATION.md or dev/FEEDBACK.md prose line and run node build/check-stale-facts.mjs: it fails the line as a CLI version that is not the pin
+Expected: Either the checker passes a v-prefixed version it can prove is the plugin's own (a heading in plugins/gs-superadmin/CHANGELOG.md), or WONTFIX on F-389's convention as written. Owner: the next builder round that touches build/check-stale-facts.mjs; the release ceremony auto-defers it once
+
 ## F-638 — OPEN
 Reported: 2026-12-14 (builder)
 Severity: normal — the dependency and email reports go on naming rules and programs that no longer exist, and a describe batch over them aborts; nothing is lost and the same holds in the released 0.62.0
