@@ -3939,7 +3939,7 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-636 — OPEN
+## F-636 — FIXED
 Reported: 2026-12-13 (builder)
 Severity: normal — a command that changes Gainsight can run with no prompt; nobody types the line by accident, and the released 0.62.0 is silent on it too (by reading)
 Source: the security review before the cut (session R, 2026-12-13); held off this bus until fixed on the owner's ruling of that day, as F-609 and F-610 were; the same class as F-610, which reads VERIFIED and is terminal here, so it takes its own number
@@ -3947,6 +3947,9 @@ Class: guard-plain-text-net-word-start
 What: The guard is silent on a command whose first word bash makes by brace expansion, after a global flag's value of several words
 Repro: Send the hook, in a workspace: v=save; gs-admin --fields 'a b' {jo,} p $v. Silent before the fix, and bash runs gs-admin --fields a b jo p save. Take away any one of the three (the value of several words, the braces on the first word, the word in a variable or behind a redirection) and it asks. Also silent before the fix: {,jo}, a nested {{jo,},}, {--json,jo}, {jo,p} and {jo,} {p,}
 Expected: The guard asks: past a value it cannot step over, a word that bash makes by brace expansion begins a command like any other
+Fix: 2026-12-13 (builder) — The class: past a flag value it cannot step over, the net read a word as beginning a command only after whitespace, a quote or an operator, while bash also begins a word after a brace or a comma (brace expansion), and the scans before the net stop at a brace that opens a word. Fix: the net's candidate pass counts a brace and a comma as a word start too (one character class in hooks/gs-admin-guard.mjs); the two readings are untouched, so the change only adds asks (tenet 3). Siblings run against it that were not in the report: {,jo}, a nested brace, a flag inside the braces before the word, the braces over two words, on each word, and inside a word; an empty substitution, an empty variable or a backslash joined to the first word were already asked about by the scans before the net. Cost, stated in the README parsing boundary and held by a fixture: a read-only line whose value of several words has a command word right after a comma inside it now asks. Not done: the tokenizer still opens a group at a brace that starts a word mid-command; the net is where the class is closed. No mutation sweep: the proof each new check can fail is the 89 red rows before the fix. Pick-up: restart the session (hooks)
+Class: guard-plain-text-net-word-start
+Judge: test/guard-oracle.mjs, the shell-as-oracle differential: it generates the braced first word (four spellings, eight value shapes, two hidden verbs, bare and inside quotes) and the braces over two words, runs each line through real bash with a stand-in CLI that records its arguments, and fails on any line the shell runs and the guard passes in silence. On the unfixed hook 89 of its 1,565 lines ran unasked, every one a new row; after the fix: 0 of 1,577. The value shapes and brace spellings are the builder's list; the tester's own shapes through a real shell are the second judge
 
 ## F-635 — OPEN
 Reported: 2026-12-13 (builder)
