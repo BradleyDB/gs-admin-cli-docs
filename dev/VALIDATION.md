@@ -6679,3 +6679,53 @@ programs via 56 links, 2 caveats; report `sandbox/reports-adhoc/search-2026-12-1
 overlapped. The Ground rules line read: "never start a second `gs-admin` command, or a second script that makes CLI
 calls, while one is running … an email engagement pull sends its report runs to ONE long-lived CLI process it
 starts itself, a few in flight at once, and that is still one command to you": it allows the pull. Walk: PASS.
+
+Walk — email-engagement refresh, on PRODUCTION, the owner at the screen (his production login, `whoami` 3568 s; the
+tester invoked `/gs-superadmin:email-engagement refresh digital-outreach-health-v2` through the Skill tool and the
+skill's step P line `dashboard.mjs refresh <dash> --kb prod` ran in the background, 19:48:50 to 19:53:57 local, 5 m 7
+s; nothing else ran `gs-admin` beside it, only local reads of its stderr file). Bar (stated before measuring): as
+banked. Result, mechanics: PASS (the page look below).
+- Progress, relayed in chat line by line as printed (42 lines), never divided or multiplied: the first, 57 s into
+  the pull, `2 of about 439 calls made this run · 57 s elapsed · about 3 min left (8 s at this run's pace; the
+  plan's 3 min for 23 families not yet seen), 4 calls at a time`; the last, `410 of about 440 … 3 min elapsed ·
+  about 30 s left (3 s at this run's pace; the plan's 27 s for 1 family not yet seen), 4 calls at a time`
+  (`progress.json`: elapsedSeconds 188, atATime 4). Every line ends `, 4 calls at a time`. The pull began 19:50:39
+  (`pulledAt`) and the refresh ended at 19:53:57 with the pages, so the pull's calls took at most about 3.3 minutes
+  and those after the first line at most about 2.3: "about 3 min" is within a factor of two of either. No "needs
+  about N minutes" line printed.
+- Summary: exit 0; `pull.mode` selective ("months before 2026-11 are carried from the snapshot pulled
+  2026-12-13T16:29:14-08:00"), 173 programs, 418 calls made; `pull.cliRoute` `{requested process, ran process,
+  fellBack false, calls {spawn 3, process 416}, processStarts 1, overlap 4, resent 0}`; `pull.reconciled` true;
+  `redocumented`: 0 programs behind, 24 templates documented of 24, 0 failed, on the process route with no fallback;
+  `delta` since 2026-12-13T16:29:14-08:00 over 12 closed months: sent, delivered, opened ratio 1, every rate 0
+  points, 0 programs added or gone; pages latest-admin.html 2.45 MB, latest-exec.html 0.82 MB; publish target none.
+  The session said nothing about a fallback (none happened).
+- Seen live for the first time (the builder's Blind spots: a tenant under load with calls in flight, unmeasured):
+  five report runs answered with the server's own "The query has timed out" (classified `timeout` by
+  `engagement.mjs` classifyFailure line 721) at 35.8 to 37.7 s, far under the pull's own 300 s timeout: the plan's
+  four count-first reads, sent together (totals, count-clicks, count-bounces, uniques-month, 35787 to 36194 ms),
+  and one pull uniques-month (37735 ms). Each was tried once more, as the rule for a timeout says, and answered; no
+  process was ended (`processStarts` 1), none was split or failed, the figures reconciled. Two describes read
+  not-found twice and were recorded as deleted programs, as designed. Cost: about 36 s on the plan and one lane's
+  38 s on the pull; Noticed (4).
+- Asked with the page open (owner, 2026-12-13): latest-admin.html loads with the 7:50 PM pull date and the months
+  December 2025 to October 2026 read as after the 4:29 PM pull: "Looks right".
+- The tester's own comparison, independent of the summary's `delta` (counts and key names only, no values): the
+  previous snapshot (`20261213T162914`) against the new one (`20261213T195039`), rows keyed by their non-number
+  fields with `provenance` and `pulledAt` set aside, every month before `incompleteFrom` 2026-12-01: byTemplate
+  1099 rows equal, byAccount 2707, uniques 530, responses 209, none only on one side; November 2026 was pulled
+  again (`provenance` pulled) and still equal; the one row that differed in byTemplate and in byAccount is in
+  December 2026, the incomplete month, which the comparison's string bound let in.
+Walk verdict: PASS, mechanics and look.
+
+Noticed (hb-20261213-01), each in the five-field shape in the verdict report (PR #88 comment):
+(1) the judge judges a run's own retry count (`honesty.calls.retried`) as a fact, so one retry on either route
+reads FAIL with no route difference (arm 1's first run) → session L, F-NNN polish; (2) the progress lines count
+"of about 64" calls where 80 are made (judge, sandbox), so the last lines read "about 4 s left" with about 25 s to
+go, within arm 1's minute → session L, polish or WONTFIX; (3) a refused overlap or route value leaves a run
+directory holding only `run.json` → session L, polish or WONTFIX; (4) at 4 in flight on production five report
+runs drew the server's "The query has timed out" at about 36 s (the plan's four count-first reads, sent together,
+all four), each tried once more and answered: the default of 4 (R20) rests on two production pulls that drew none
+→ owner ruling (keep 4, or the count-first reads one at a time), measured again by session L; (5) with no pace file
+the first line's "left" reads 1.3 times long at 4 in flight and about 2.4 times at 1 (arm 1) → session L, polish or
+WONTFIX.
