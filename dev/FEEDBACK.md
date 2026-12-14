@@ -189,6 +189,17 @@ Noticed (hb-20261024-01): 2026-10-24 (tester) — (1) arm D's bar reads "a line 
 Noticed (hb-20261021-02): 2026-10-21 (tester) — (1) VALIDATION § R16's banked F-576 line and the kickoff carry `PROCESSING,PAUSED`, but PAUSED is not a status the writer accepts (`must be one of PROCESSING, PAUSE, NEW, STOP`), so the line as banked exits 1 even on the fixed tree → builder, correct the banked value at the next round touching R16; (2) the fast path saved a dashboard that selects 0 programs on the sandbox with no word of it (the closing ask priced "about 40 calls and about 5 minutes"; the pull summary's `pull.programs` 0 and the pages empty) → owner ruling: polish finding or WONTFIX, at the next round touching the fast path or the closing step; (3) R1 case (a)'s bar reads the last line's measured part, which is 0 whenever the tail is all unseen families (it was here: 0 s for 0 s), so case (a) checks the split's honesty, not the live pace → builder, reword the bar if case (a) is re-run. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #71 @ hb-20261021-02.
 Noticed (hb-20261021-01): 2026-10-21 (tester) — (1) VALIDATION § R16 R1's BROKEN list names "status.progress null while the run holds the lock", the designed state through the plan's reads (step P: null until the first fact call) → builder, reword the bar in the next round touching R16; (2) F-581's whoami re-read and retry never ran live (no call died on the login wording in R3; both pulls small, re-documentation 0) → builder, bank a re-run of R3 with both pulls re-documenting, at the next round touching engagement.mjs's auth path or the pull lock per knowledge base; (3) the refusal sample is unreachable on the sandbox (0 entry refusals in the last 30 days) → builder, bank it for a tenant with recent refusals; (4) the accounts add-on's price moved from 3 calls / 21 s (A's first plan) to 14 calls / 94.70 s (A's second), unexplained, and change --dry-run quotes it → builder, explain or log at the next round touching F-575's pricing. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #71 @ hb-20261021-01.
 
+<!-- builder 2026-12-14 (homes for the live sections after release 0.63.5; no status changed):
+     All seventeen live sections read DEFERRED (past 0.63.5) and each has a builder round that names it in its
+     kickoff. The describe-overlap round (plan session L): F-622, F-624, F-625, F-626, F-627, F-628, F-629, F-631,
+     F-632, F-634, F-640. The rule-schedules round (plan session S): F-623, F-633, F-635, F-637, F-638, F-639.
+     Until now F-622, F-639 and F-640 named a trigger and no round (F-622 no owner at all; F-639 "the next round
+     in build/check-stale-facts.mjs"; F-640 "the next change to the guard"); neither round touches those files
+     otherwise, so each was written into a kickoff by name: F-622 and F-640 to the first, F-639 to the second.
+     F-622 and F-639 each go to the owner as one question (fix or WONTFIX). A round flips what it takes back to
+     OPEN in its first commit. The fourteen polish sections have spent their one automatic deferral, so at the
+     next cut each blocks unless fixed, WONTFIX or deferred by hand. The retro waits on the owner's word. -->
+
 <!-- builder 2026-12-14 (0.63.5 RELEASED — post-release housekeeping):
      Payload: the one-process describe route (documenting a tenant about five times faster, issue 12), the engagement
        pull on the same process with up to four report runs in flight, refresh --document skipping unchanged assets
