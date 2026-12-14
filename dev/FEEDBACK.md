@@ -3954,6 +3954,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-640 — OPEN
+Reported: 2026-12-14 (builder)
+Severity: polish — the guard asks, which is the control; one sentence of the prompt says the call may be inert when it is a real call at the start of a command. Ruled polish by the owner on 2026-12-14 in session R2-V
+Source: Noticed (hb-20261214-01) item 1 (VALIDATION, F-636 second round, tester round at hb-20261214-01); new in the F-636 second-round fix, the builder's own slip
+What: the guard's ask for a brace in a gs-admin call's first word carries the operand-position caveat, which is false there
+Repro: Send the hook gs-admin {j..j}o p save (or gs-admin {jo,} p save) in a workspace: it asks, and the reason ends with the caveat that the flagged text stands in operand position, not at the start of a command segment, so it may be inert. Cause, read in hooks/gs-admin-guard.mjs: the branch for a call with no words in hand adds its text to operandOnly unconditionally, which was right while only a call in operand position reached it; the second-round fix lets a braced call at command position reach it too
+Expected: The operand caveat only when the call is not at command position: guard that one line with the same test the other branches use, and a fixture row holding that the reason for gs-admin {j..j}o p save does not carry it. One line of code; a prompt's wording changes, so it takes a version bump and its tester row when fixed. Owner: the next change to the guard; the release ceremony auto-defers it once
+
 ## F-639 — OPEN
 Reported: 2026-12-14 (builder)
 Severity: polish — tooling only; what ships is correct. It cost one red docs-drift run on dev in session C and a warning carried by hand in two ledger entries
