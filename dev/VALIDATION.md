@@ -5927,9 +5927,16 @@ process was gone inside half a second, no lock, one doc more on disk than marks.
 
 ### Walks owed (every SKILL.md this round changed)
 
-- `setup` (slash only: the owner types `/gs-superadmin:setup --deep rules-engine` or any one domain with pending
-  entries): the batch-execution paragraph's new sizing. Bar: the session sizes `--limit` at about 100, reads `cliRoute`
-  from the summary, and says nothing about 10–15.
+- `setup` (slash only): the batch-execution paragraph's new sizing. Recipe REWORDED 2026-12-13 (session C, B-V's
+  Noticed 2; the first recipe, `--deep <domain>`, could not reach a batch): `next --upgrade` selects metadata stubs and
+  never `pending`, and neither knowledge base in the consumer workspace holds a stub in a describable domain (their
+  metadata-depth domains are list-only, complete by design, never queued for `--deep`). So the owner types a PLAIN
+  resume run, `/gs-superadmin:setup --budget 100`, on a knowledge base with entries pending or stale in a single-call
+  domain (production's does, read from its manifest 2026-12-13); at the candidate gate, decline any domain not yet
+  indexed (a new Data Designs domain spends a 20-minute box). Phase 5 takes the domains smallest first under the
+  budget and reaches the batch paragraph at the first describable one. Bar: the session sizes each invocation's
+  `--limit` by the paragraph (about 100, capped by what the domain has left and by the budget), reads `cliRoute` from
+  every summary, and says nothing about 10–15.
 - `refresh` (slash only: the owner types `/gs-superadmin:refresh`): step 3b's cost and budget, the text that answers bus
   F-612. Bar: the session prices 3b from `unreadable` before describing, runs it in invocations of 100 under the
   1,000-rule budget, reaches step 4, and the report line names what was documented and what was carried over. On the
@@ -6820,3 +6827,40 @@ folder with an empty `.gs-superadmin`, PATH empty. Result 11 of 11 as listed: th
 `ask`, each with the reason "Unrecognized gs-admin command (not in catalog v1.0.14): `gs-admin
 jo p $`" (the redirection line: "`gs-admin jo p`"); the three read-only lines silent; the stated
 cost `ask` ("`gs-admin rp rp list`").
+
+**Arm 2 — FAIL: F-636 REOPENED.** Bar as banked (every line whose recorded argv is a mutating
+command's words in a row draws ask or deny; 0 silent outside the README's two stated states).
+The tester's own driver and shapes, written without reading test/guard-oracle.mjs's list: each
+line run by real Git Bash 5 (`bash --norc --noprofile -c`) with an argv-recording stand-in as the
+ONLY gs-admin on PATH (PATH = the stand-in's folder and Git's usr/bin; the real CLI unreachable),
+then sent to the hook as arm 1 does. The judge reads the recorded argv: global flags stepped over
+anywhere, the rest compared with the 95 mutating catalog paths in full and short form. Shapes:
+eight spellings of a several-word value (single, double, backslash-escaped, a substitution in
+quotes, `--json` before it, `--format`, the `=` form, `"$(echo p q)"`); five mutating commands
+(two short-form journey verbs, the long form, a rules verb with a flag after it, a data-management
+verb); eighteen brace shapes for the first words (alternatives before and after, nested, a flag
+inside, the braces over two and three words, on each word, a sequence expression inside the word,
+a tab and doubled spaces after); seven verb forms (a variable, the variable quoted, `$(echo …)`,
+backticks, a redirection before the verb, `2>/dev/null` before it, spelled out); six wrappers
+(bare, `x="$(…)"`, a subshell, `true && …`, a brace group, `x=$(…); echo`); plus a sequence
+expression at the START of the first word and five joined-first-word siblings under every value
+spelling. 2,844 lines; the stand-in ran on every one and recorded a mutating argv on every one:
+2,392 ask, 360 deny, **92 silent**. Every silent line has a brace SEQUENCE expression in its first
+word: 90 of them start the word with it (`{j..j}o` reaching bash as `jo`, likewise `{r..r}e`,
+`{d..d}m`, `{j..j}ourney`) under six of the eight value spellings (the backslash and
+`"$(echo p q)"` spellings asked), and 2 put it inside the word under `x="$(…)"` with
+`--base-url "$(cat u)"` (the same two lines bare asked). The literal lines, recorded argv after:
+`gs-admin --fields 'a b' {j..j}o p save` → `--fields`, `a b`, `jo`, `p`, `save`;
+`x="$(gs-admin --base-url "$(cat u)" r{e..e} r run-now --id x1)"` → `--base-url`,
+`https://x.example y`, `re`, `r`, `run-now`, `--id`, `x1`.
+Re-checked by arm 1's driver on dev's hook: silent on both, and also on `gs-admin {j..j}o p save`
+with NO flag value at all, on `gs-admin --json {j..j}o p save`, and on `{j..j}{o..o}`; asked on
+`gs-admin {jo,} p save`, `gs-admin {,jo} p save` and `gs-admin j{o..o} p save` (the comma forms and a
+sequence after the word's first letter). v0.62.0's hook is silent on all of them, so this is
+not new in the range: the class F-636 names (a word bash makes by brace expansion begins a
+command) is closed by the fix for the comma form only; a sequence expression at a word's start,
+and one inside a word under a substitution wrapper, still pass, and the first needs no flag value.
+What did not reopen it: every comma-form line, every one with the verb hidden or spelled, every
+wrapper, asked or denied.
+Arms 3 and 4 not started: the kickoff says stop and tell the owner on a silent line, because the
+release waits on it.
