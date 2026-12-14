@@ -3910,6 +3910,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-631 — OPEN
+Reported: 2026-12-13 (builder)
+Severity: polish — speed only: every figure is right on the route it falls back to; the trigger was not seen in three production refreshes
+Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict PLAUSIBLE (every code step traced; no live trigger observed)
+What: A resumed pull decides its route on a report count that can move, so a refresh can fall back to one CLI start per call with nothing wrong
+Repro: Read doc-lib.mjs makeCliTransport runOne (the first-call branch) with dashboard.mjs runAdapter: a refresh's pull resumes its plan's run directory on a fresh transport, the token read has no tool and cannot decide, everything else up to the facts is reused from disk, so the deciding call is the first fact unit (distinct recipients per program and month over a window that holds the month still being written). It is read by spawn, then on the long-lived process about 15 to 30 s later, and the two answers are compared whole; one difference, or one failure of the process half (the server's own query timeout of F-629 included), is a fallback for the whole pull with no second look. The summary then reads fellBack true, the pull runs several times its priced minutes, and fallbackWhy says the process answered differently
+Expected: A resumed run decides on an answer that cannot move (a schema or program-list read), or carries its plan's decided route, or reads the spawn side once more before falling back; or an owner WONTFIX with the trigger named in MAINTAINERS. Owner: session L (it changes the lanes and measures on production next)
+
 ## F-630 — OPEN
 Reported: 2026-12-13 (builder)
 Severity: normal — new since 0.62.0: on the spawn route (the rollback, or a pull that fell back) a refresh makes one extra npm process per call, minutes slower than the released version, and the pace it saves reads long
