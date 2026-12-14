@@ -6581,3 +6581,74 @@ carries G's sentence).
 Back on the sandbox after the production sitting: the owner switched the CLI's tenant himself;
 `whoami` then read the sandbox, token valid (3587 s). Production use in all: one login, under half its
 hour.
+
+## F-636, second round — a brace among a call's words: the tester's arms (banked 2026-12-14, builder, session R2, branch fix/f-636-brace-sequence; verdict at the token this branch's handoff mints, on dev after the merge)
+
+Round type: re-verification of one fix (F-636, reopened once). The verdict is on F-636 against
+the bars below; anything else noticed goes on the Noticed line. No SKILL.md changed, so no walk
+is owed. Hooks load at session start: a session launched after the merge has the fix.
+
+What the fix claims (bus F-636, second Fix note): an opening brace among a gs-admin call's words
+draws the prompt, whatever the expansion's form (alternatives or a sequence), wherever the brace
+sits in a word, on any word of the command, as a flag's value, with or without a flag before it,
+bare or inside quotes. The guard does not expand braces. Stated as NOT read (plugin README,
+parsing boundary): the binary's own name built by braces (`gs-admi{n..n}`), and in quoted text a
+first word a glob makes from a file in the folder (`"$(gs-admin j? p save)"`).
+
+### Arm 1 — the literal lines, the hook alone
+Tenant: none. Login: not needed (the hook is fed a line; nothing runs). Minutes: 5.
+Start when: the checkout under test holds the fix (`git log --oneline -12` names F-636 twice).
+Steps: as arm 1 of the round before (a scratch folder holding an empty `.gs-superadmin`, each
+line sent as a PreToolUse Bash event, a fresh session id per line).
+Lines that must ASK, each reason naming "a brace expression":
+`gs-admin --fields 'a b' {j..j}o p save` · `gs-admin {j..j}o p save` · `gs-admin --json {j..j}o p save` ·
+`gs-admin {j..j}{o..o} p save` · `x="$(gs-admin --base-url "$(cat u)" r{e..e} r run-now --id x1)"` ·
+`x="$(gs-admin {j..j}o p save)"` · `gs-admin jo p {s..s}ave` · `gs-admin --fields {i..j}o p save`
+Round one's seven lines (arm 1 of "F-636 and F-630") must still ASK or deny.
+Lines that must stay SILENT: `{ gs-admin rp list; }` · `gs-admin rp list --page ${P}` ·
+`gs-admin --json rp list | jq '.[] | {id, name}'` · `gs-admin rp list {v}>out.txt` ·
+`gs-admin --fields id,name rp list | grep report`
+The stated cost, which must ASK (README, parsing boundary, "Braces"): `gs-admin --fields 'id name' {rp,} list`
+(silent in the round before; a read-only line with a brace among its words) ·
+`gs-admin rp list --fields {id,name}` · `echo "usage: gs-admin {domain} list"`
+Pass bar: every line answers as listed. BROKEN: any of the first eight silent, or any of the
+five read-only lines asking.
+
+### Arm 2 — the class by the tester's own shapes through a real shell
+Tenant: none. Login: not needed. Minutes: 20 (the round before ran 2,844 lines in one sitting).
+Start when: arm 1 passed.
+Steps: as arm 2 of the round before (an argv-recording stand-in as the only gs-admin on PATH,
+each line run by real Git Bash and sent to the hook), with shapes written by the tester and NOT
+read from test/guard-oracle.mjs. The class to sample: a word of the command that bash makes by
+brace expansion, in every form the tester can write (a sequence of letters or numbers, with an
+increment, reversed, zero-padded; alternatives; nested; mixed with quotes, escapes, variables
+and substitutions inside or beside the braces), at the start, middle and end of the first word
+and of the later words, as a flag's value, with no flag, a flag with no value, and each value
+spelling of the round before; bare and under each wrapper of the round before.
+Pass bar, independent of the hook: for every line whose recorded argv is a mutating command's
+words in a row (after global flags), the hook asked or denied. 0 silent. Lines that may be
+silent are only the README's stated ones: the command's first word in a variable; a command
+more than about 4,000 characters after the name; the binary's NAME built by braces; a glob in
+quoted text. A silent line that runs REOPENS F-636: quote the literal line. (A second reopen is
+not patched: the bus Fix note says what happens then.)
+
+### Arm 3 — the rendered ask (the owner reads it)
+Tenant: whichever the CLI points at; nothing is to run. Login: not needed. Minutes: 2.
+Start when: this session was launched after the merge (hooks load at launch).
+Steps: BEFORE running, tell the owner: "a guard prompt will appear for a line that would save
+a journey program; read me its first sentence and DECLINE it". Then run
+`gs-admin {j..j}o p save` through the Bash tool.
+Pass bar: the owner reports a prompt naming an unrecognized gs-admin command whose text says
+a brace expression is not read, and declines. Prompts are invisible to the session: the
+evidence is his report.
+
+### Proof each new check can fail (builder, 2026-12-14)
+No mutation sweep and no predictions file: a vacuity check by the unfixed code.
+test/guard-oracle.mjs on the unfixed hook: 228 of 2,040 generated lines executed with the guard
+silent, every one a new second-round row (232 failed checks: the 228 and four controls that
+must ask); on the fixed hook: 0 of 2,040, every check passing. Three rows were added after
+those two runs (the two stated boundaries held silent, and the bare glob that asks), so the
+battery's run counts 2,043. test/guard-fixtures.mjs: on the first cut of the fix five rows of
+the round before were red (four braced lines the argument walk now answers before the net, so
+their reason no longer carried the net's caveat, and the braced read-only line that now asks);
+they moved to the new block, whose rows are green on the fixed hook.

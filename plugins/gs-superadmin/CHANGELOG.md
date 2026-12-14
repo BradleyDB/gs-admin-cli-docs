@@ -5,6 +5,21 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.63.5 — 2026-12-14
+
+- **The guard asks on every brace among a command's words.** 0.63.4 closed one brace
+  spelling (`{jo,}` after a flag value of several words). Bash builds words from any brace
+  expression, though: `gs-admin {j..j}o p save` runs `jo p save`, with no flag at all,
+  and ran with no prompt (in 0.62.0 too). The guard does not expand braces; an opening
+  brace among a call's words, on any word of the command, as a flag's value, in quotes
+  or not, now draws the prompt, which says a brace expression is not read. The cost,
+  listed in the README's parsing boundary under *Braces*: a prompt on a read-only line
+  with a brace among its words (`gs-admin rp list --fields {id,name}`), on text that puts
+  a brace where a command would begin, and after a flag value of several words. A group
+  or script block around a call (`{ gs-admin rp list; }`) and `${name}` do not prompt.
+  Still unread, and now listed there: the binary's own name built by braces
+  (`gs-admi{n..n}`). Restart the session to pick it up (hooks).
+
 ## 0.63.4 — 2026-12-13
 
 - **The guard asks on one more hidden command.** A command whose first word bash makes by
