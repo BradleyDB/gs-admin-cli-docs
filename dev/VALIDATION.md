@@ -6577,3 +6577,7 @@ polish batch", Walks owed: F-619's live arm) is CLEARED on the same record (P-V'
 `redocumented.cliRoute`). G's two banked walks: setup's changed clause is walked by (a) above;
 email-engagement's changed sentence by P-V's refresh walk (the skill as it stood at 0.63.3, which
 carries G's sentence).
+
+Back on the sandbox after the production sitting: the owner switched the CLI's tenant himself;
+`whoami` then read the sandbox, token valid (3587 s). Production use in all: one login, under half its
+hour.
