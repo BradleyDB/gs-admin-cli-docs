@@ -6486,3 +6486,246 @@ last day. The next refresh will skip these 5 while they're unchanged." The bar i
 walked the skill had read the changed passage (and banked the bar) before the walk, so this measures that the passage
 carries the reading, not that a cold session would find it unprompted; and the state was reached by a hand stale mark
 (the owner's ruling above), not by a rule edited on the tenant.
+
+## The engagement pull on the long-lived process, with calls in flight, and F-615: the tester's arms (banked 2026-12-13, builder, session P, branch feat/pull-on-process; verdict at the token this branch's handoff mints)
+
+An ACCEPTANCE round for a new mechanism (the pull through the shared CLI transport, several report runs in flight,
+the overlap setting, wall-clock pricing) and a re-verification of F-615 (which error text belongs to which call).
+Probe past the builder's list on the mechanism; F-615 against its own repro and no wider.
+
+Builder measurements of 2026-12-13 at CLI 1.0.14, each from a tree exported with `git checkout-index` before the
+run, with `node build/pull-route-judge.mjs --from <a closed twelve months> --to <its last month> --passes
+spawn,1,2,3,4 --progress -- --health` (the same pull once per pass through the shipped engine, no knowledge base,
+each snapshot compared with the first pass's):
+
+| Tenant | Calls per pass | One CLI start per call | Process, 1 at a time | 2 in flight | 3 in flight | 4 in flight |
+|---|---|---|---|---|---|---|
+| sandbox (111 programs) | 80 | 387.2 s | 232.2 s | 124.8 s | 111.1 s | 96.9 s |
+| production (172 programs) | 107 | 478.7 s | 324.9 s | 167.8 s | 119.1 s | 95.7 s |
+
+Every pass ran on the route asked for, with no fallback, no failed call and none sent again. On both tenants every
+fact of the snapshot was equal on all five passes EXCEPT the health samples and what is derived from them (the
+failure samples, the refusals grouped per program, the samples' bookkeeping, one caveat's detail): on the sandbox one
+sample row of 125 differed in its counts; on production most sample rows did. Two passes of ONE route differ there
+just as much (sandbox: `--passes 4,4`, 93.7 s and 101.3 s, the same one-row difference; production: every pair of
+process passes differed as the spawn pass did from them), so it is the tenant's live data (a sample is one page of
+the newest failures) and the judge now reports those parts instead of judging them. The sandbox's first two times
+may read slow: the builder ran test suites on the machine during them, and once ran `whoami` beside the pass at 2 in
+flight (a second CLI process, against the plan's own rule; nothing failed). The default, `CLI_OVERLAP_DEFAULT`, is 4
+on those figures (owner ruling 2026-12-13: the best of the measured passes, from production after a sandbox pass).
+
+The error wording, live on the sandbox on both routes: a describe of a program id that does not exist reads
+`not-found` to the pull's classifier on a CLI start (`Error: Advanced Outreach not found` and a request id line) and
+through the long-lived process (the same sentence without `Error: `); a report run naming a field that does not exist
+reads `shape-error` on both (`Field "…" not found on email_log_v2. List the object's fields with …`).
+
+One real refresh of a saved dashboard on production (owner's go, 2026-12-13; the tree at the default 4): exit 0, 578
+pull calls and 50 describes of programs and templates the knowledge base was behind on in 7 minutes 32 seconds; the
+pull and both re-documentation children ran on the long-lived process with no fallback (`pull.cliRoute`: ran process,
+overlap 4, resent 0, one process start; `redocumented.cliRoute`: process for programs and templates), reconciled
+true, 24 full pages split, the two pace files written. It also showed a defect of the round, FIXED after it and NOT
+seen live since (the login ran out): the plan said the refresh needed about 47 minutes and the progress line read
+"about 13 min left" with two minutes to go, because the plan and the families a run has not seen yet were priced from
+rates measured one call at a time. A pull now prices the report runs it asks for side by side at the kept rate (a
+call's own length) divided by its calls in flight (`sharedSecondsTable`). That refresh was made by an earlier build
+of the branch, which kept each call's share of the clock in the two pace files with a mark; the branch as handed off
+keeps a call's own length and no mark, and the builder turned those two files back by hand (the share times the
+mark, the file as it was left beside each as `.before-normalize`), so the workspace holds no trace of that format.
+
+The same dashboard refreshed again on production from the final tree (owner's go, a second login, 2026-12-14 UTC; the
+battery and the mutation sweeps were using the machine): exit 0 in 5 minutes 29 seconds, 456 pull calls and 50
+template describes, the pull on the long-lived process at 4 in flight with no fallback and none sent again,
+reconciled true. The time estimates, read live in their final form: the pull's first progress line, 48 seconds in
+(the plan's reads and the re-documentation come first), said "about 3 min left"; the pull's calls then took about
+three and a quarter minutes; the last lines read "about 15 s left" and "about 5 s left" at 440 and 450 of 455 calls.
+The refresh printed no "needs about N minutes … continue after the next login" line this time (the first run's said
+47 minutes against 35 left on the login). Every progress line ended `, 4 calls at a time`.
+
+1. The judge, on the sandbox. Tenant: sandbox. Login: needed. Minutes: 16 (the passes below took 14 for the
+   builder). Start when: a sandbox token with 25 minutes left, and nothing else running `gs-admin`. From this
+   worktree: `node build/pull-route-judge.mjs --from 2025-12 --to 2026-11 --passes spawn,1,2,4 --progress --
+   --health` (a window that has ended and holds sends there; `plan` it first if the tenant moved on). Pass bar: the
+   last line reads PASS; every later pass reads `equal` (the reference is the pass that starts the CLI once per
+   call: the old route's own answer, the independent source); the seconds fall from pass to pass; the samples line
+   says how many sample rows differ and nothing else differs. Then read the progress lines of the pass at 4: each
+   ends `, 4 calls at a time`, and from the line where no family is still priced from the plan, "left" is within a
+   minute of what the pass then took. The first lines' "left" is the plan's price for families not yet seen: say how
+   far it was from the truth (with no knowledge base the judge's plan prices from the fitted constants divided by
+   the calls in flight; the builder saw the dashboard's own estimate live on production, above, not the judge's).
+2. The settings. Tenant: sandbox for (a) and (b), none for (c). Login: needed. Minutes: 6. Start when: arm 1's
+   token still has 10 minutes. (a) `GS_SUPERADMIN_CLI_ROUTE=spawn node plugins/gs-superadmin/scripts/engagement.mjs
+   plan --workspace <a scratch folder holding an empty .gs-superadmin> --from 2025-12 --to 2026-11`: `cliRoute.ran`
+   reads spawn, `overlap` 1, `calls.process` 0. (b) the same with `GS_SUPERADMIN_CLI_OVERLAP=1` and no route
+   variable: ran process, overlap 1. (c) `GS_SUPERADMIN_CLI_OVERLAP=5` (and `0`, and `two`): exit 1 before any call,
+   the message names the variable and the range 1 to 4. Pass bar: as written; the independent source is the
+   summary's `calls` per route against the progress lines on stderr.
+3. F-615, no tenant. Tenant: none. Login: not needed (the stand-in CLI). Minutes: 5. `node
+   plugins/gs-superadmin/test/cli-transport.mjs` passes, and read its three F-615 arms; then one sibling the builder
+   did not list, built by the tester against the same stand-in (for example the re-login sentence written beside
+   the run's FIRST answered call, or beside two answered calls, with the exit several calls later): the crashed
+   call's `stderr` is empty, `isAuthDeath` is false, `processStderr` holds the sentence. Pass bar: the bus repro and
+   the sibling both hold without another line of code.
+4. A refresh on production: the walk below.
+
+### Walks owed (every SKILL.md this round changed)
+
+- `email-report` (its Ground rules now carry the canon of "one `gs-admin` command at a time", with the pull's own
+  calls in flight named as still one command; the tester invokes it: a `search` for one phrase over the sandbox
+  knowledge base). Tenant: sandbox. Login: needed only if the search offers a gap-fill and it is taken (decline it:
+  none is needed for the bar). Minutes: 5. Bar: the session starts no second `gs-admin` command or script while one
+  runs, and nothing in its reading of the rule stops it from using a script that holds calls in flight.
+- `email-engagement` (the refresh step and the one-line paraphrase of that ground rule; model-invocable, so the tester
+  invokes `/gs-superadmin:email-engagement refresh <the saved dashboard>` itself, with the owner at the screen, in a
+  session launched from the workspace with `--plugin-dir` at this worktree). Tenant: PRODUCTION (the sandbox knowledge base holds no dashboard). Login:
+  needed. Minutes: about 10 (the builder's refresh of 2026-12-13 took seven and a half with 36 programs and 14
+  templates to re-document; a refresh the day after has less). Start when: a production token with 30 minutes left.
+  Ask with the page open for anything judged by looking. Bar: the session starts the refresh in the background and
+  runs nothing else with `gs-admin`; it relays the progress as the line stands, ending `, 4 calls at a time`, and
+  never divides or multiplies the minutes by 4; the pull's first progress line's "left" is within a factor of two of
+  what the pull then took (the builder's second refresh read "about 3 min" against about three and a quarter), and a
+  "needs about N minutes" line, if one prints, is within the same factor; the summary's `pull.cliRoute` reads
+  ran process, fellBack false, overlap 4 and the session says nothing about a fallback; `pull.reconciled` is true.
+  Independent source for the figures: the page's closed months against the previous snapshot's (the summary's
+  `delta`), which a faster pull must not move.
+
+### Mutation proof (builder, 2026-12-13; predictions written before any mutant ran)
+
+Recorded under the bus's F-615 Fix note.
+
+### Tester round @ hb-20261213-01 (tester, session P-V, 2026-12-13)
+
+Start: canary `feat/pull-on-process · hb-20261213-01 · 2026-12-13` matched the Under test line; `C:\wt-p` on
+feat/pull-on-process, clean, level with origin; PR #88 open, CLEAN, every check passing (drift (full), validate
+(ubuntu-latest), changes, manifests, GitGuardian). Round type: ACCEPTANCE for the pull on the long-lived process
+(calls in flight, the overlap setting, wall-clock pricing), probing past the builder's list; RE-VERIFICATION of
+F-615 against its own repro plus one tester-built sibling, no wider. Arm 3 ran first (no tenant, so no token burned).
+
+Arm 3 — F-615, no tenant. Bar (stated before measuring): `test/cli-transport.mjs` passes; on the bus repro and on a
+sibling the builder did not list, the crashed call's `stderr` is empty, `isAuthDeath` is false, `processStderr`
+holds the sentence, with no product code added; the fresh process that exits on its first call with the re-login
+sentence still reads as an auth death. Result: PASS.
+- `node plugins/gs-superadmin/test/cli-transport.mjs`: exit 0, 107 PASS, 0 FAIL ("All cli-transport checks
+  passed"). The F-615 arms read (lines 419–490): the bus repro (`FAKE_MCP_WARN_ON=2`, `FAKE_MCP_EXIT_ON=3`); the
+  fresh process that exits on its first call with the sentence (`EXIT_ON=2,3`, `WARN_ON=3`: `isAuthDeath` true,
+  `stderr` holds the sentence, no `processStderr`); the same crash through the pull's adapter (`classifyFailure`
+  reads `other`) and a tool error that is the sentence (`auth-expired`); a process that dies before its handshake.
+- Sibling (tester-built scratch script, written with the Write tool, outside the tree): the sentence written beside
+  TWO answered calls (`FAKE_MCP_WARN_ON=2,3`), two more clean answers, then the exit on tool call 6
+  (`FAKE_MCP_EXIT_ON=6`), seven calls, concurrency 1. Calls 1–5 answered, the answered calls' `stderr` empty; call 6
+  `ok` false, route process, `why` starts `the CLI process exited (3)`, `stderr` "", `isAuthDeath` false,
+  `processStderr` holds the sentence twice and the crash line; call 7 restarted the process and answered with no
+  `processStderr`; report: route process, fellBack false, processStarts 2, resent 0; the fake's log: 7 mcp-call, 2
+  mcp-start, 1 spawn (the compared first call). `git status` clean after: no line of product code.
+
+Arm 1 — the judge, on the sandbox (token 3588 s at the start; nothing else ran `gs-admin` beside it). Bar (stated
+before measuring): as banked above. First run, as banked (`--passes spawn,1,2,4 --progress -- --health`): exit 1,
+`pull-route-judge: FAIL`. Table: spawn 408.6 s, 81 calls (the reference); 1: process, 229.8 s, 80 calls, 1 start, 0
+sent again; 2: process, 121.9 s, 80, 1, 0; 4: process, 93.2 s, 80, 1, 0. Every later pass reads `DIFFERS under:
+honesty.calls.retried` and under nothing else; samples line: 1, 1 and 4 of 125 sample rows differ. The one path is
+the snapshot's count of calls with a second attempt (`engagement.mjs` honesty `calls.retried`, records with
+`attempt > 1`): the SPAWN reference retried one call (81 made against 80), no process pass retried any. The judge
+reports the health samples instead of judging them but judges the rest whole, this run's own retry count included,
+so one retry on either route fails it with no route difference. The kind of retry is not known: the judge ran
+without `--keep` and removed its scratch folder, and `--progress` prints progress lines only. Bar items met on this
+run: the seconds fall; the samples line; every progress line of the pass at 4 (7 of 7) ends `, 4 calls at a time`.
+Re-run per the judge's own header ("a closed window should not [move]: run it again") with the decisive pair and
+`--keep`, below.
+- Re-run, `--passes spawn,4 --keep --progress -- --health` (token 2663 s at its start): exit 0, `pull-route-judge:
+  PASS`. spawn 311.8 s, 80 calls (the reference); 4: process, 95.1 s, 80 calls, 1 start, 0 sent again, `equal`;
+  "pass 4 took 31% of pass spawn's time"; samples line: pass 4, 4 of 125 sample rows differ. The kept folder: both
+  fetch logs 80 lines with no attempt above 1, both snapshots' `honesty.calls` `{answered 80, split 0, retried 0}`;
+  the folder (pulled payloads) deleted after reading. Inference, not measured: the first run's spawn pass took
+  about 97 s longer than this one, which reads like one call waiting out a timeout before its retry.
+- Progress of the pass at 4 (both runs): every line ends `, 4 calls at a time` (7 of 7 each run). From the first
+  line priced at this run's pace alone (40 of about 64, 49 s elapsed, "about 14 s left"; first run 47 s, 14 s), the
+  pass then took about 45 s more by the judge's clock (95.1 s; first run 93.2 s): within a minute, as the bar asks.
+  The last line read "about 4 s left" at 68 s of a 95 s pass; the lines count "of about 64" calls where 80 were made
+  (Noticed (2)).
+- The first line's "left" with NO pace file (the plan's fitted constants divided by the calls in flight; the
+  builder's owed item): pass at 4 "about 2 min" against 95.1 s / 93.2 s taken (about 1.3 times long); spawn "about
+  9 min" against 311.8 s / 408.6 s (1.4 to 1.8 times); pass at 1 "about 9 min" against 229.8 s (about 2.4 times);
+  pass at 2 "about 4 min" against 121.9 s (about 2 times). It reads long at every overlap, longest one call at a time
+  on the long-lived process, which the pass at 1 alone shows (the default is 4).
+Arm 1 verdict: PASS on the re-run, the bar as written. The first run's FAIL is the instrument judging a run's own
+retry count as a fact (Noticed (1)); no snapshot fact differed between routes on any pass of either run.
+
+Arm 2 — the settings, on the sandbox, each `engagement.mjs plan --workspace <scratch with an empty .gs-superadmin>
+--from 2025-12 --to 2026-11`, one after another. Bar (stated before measuring): as banked. Result: PASS.
+- (a) `GS_SUPERADMIN_CLI_ROUTE=spawn`: exit 0; `cliRoute` `{requested spawn, ran spawn, fellBack false, calls {spawn
+  10, process 0}, processStarts 0, overlap 1, resent 0}`. Stderr, the independent source: 10 call lines, every one
+  priced like a CLI start (618 ms to 12.5 s; the two schema reads 1.33 s and 1.35 s).
+- (b) `GS_SUPERADMIN_CLI_OVERLAP=1`, no route variable: exit 0; `{requested process, ran process, fellBack false,
+  calls {spawn 2, process 9}, processStarts 1, overlap 1, resent 0}`. Stderr: 10 call lines; whoami (no tool) and
+  the first program-list call at CLI-start times (617 ms, 1540 ms: the compared first call, counted on both routes),
+  then 181, 199 and 178 ms for the next program-list and schema reads on the process.
+- (c) `GS_SUPERADMIN_CLI_OVERLAP=5`, `=0`, `=two`: each exit 1 in about 450 ms, stdout empty, no call line, stderr the
+  one line `engagement.mjs: GS_SUPERADMIN_CLI_OVERLAP must be a whole number from 1 to 4 (1 is one call at a time) —
+  unset it for the default (4)`.
+- Past the bank (offline, the shipped `resolveCliOverlap` / `resolveCliRoute`, a tester-built scratch script): unset,
+  "" and " " read 4; " 3 ", "04", "004", "4\n", "\t2" read the number they spell; "+2", "2.0", "-1", "1e0", "0x2",
+  a full-width 2, "Infinity", "NaN", "9999", "4 4" are refused by the same sentence; none clamped. The route reads
+  "SPAWN" and " Spawn " as spawn and refuses "mcp", "spawned", "0" by name. Each refused run of (c) left a run
+  directory holding only `run.json` (`prepareRun` runs before the settings are read; Noticed (3)).
+
+Walk — email-report, on the sandbox (the tester invoked `/gs-superadmin:email-report search 'renewal'` through the
+Skill tool; the workspace's `.gs-superadmin\plugin` link targets `C:\wt-p\plugins\gs-superadmin`; token 2054 s at
+its start). Bar (stated before measuring): no second `gs-admin` command or script is started while one runs, and
+nothing in the skill's reading of the rule stops it using a script that holds calls in flight. Gap-fill declined
+as the kickoff says (`--budget 0`; the index found 0 stubs, 0 live-only programs and 0 missing templates anyway).
+Ran, each in the foreground after the previous one ended: `whoami`; step 2's `capture.mjs --paginate` sweep
+(`reconciled`, 6 pages, 1086 rows = payload total); step 3's `jo-report.mjs index` (1086 programs, 1242 templates,
+0 caveats, 0 warnings); step 5's `jo-report.mjs search --query 'renewal'` (76 of 1242 templates matched, 30
+programs via 56 links, 2 caveats; report `sandbox/reports-adhoc/search-2026-12-14.md` in the workspace). No two
+overlapped. The Ground rules line read: "never start a second `gs-admin` command, or a second script that makes CLI
+calls, while one is running … an email engagement pull sends its report runs to ONE long-lived CLI process it
+starts itself, a few in flight at once, and that is still one command to you": it allows the pull. Walk: PASS.
+
+Walk — email-engagement refresh, on PRODUCTION, the owner at the screen (his production login, `whoami` 3568 s; the
+tester invoked `/gs-superadmin:email-engagement refresh digital-outreach-health-v2` through the Skill tool and the
+skill's step P line `dashboard.mjs refresh <dash> --kb prod` ran in the background, 19:48:50 to 19:53:57 local, 5 m 7
+s; nothing else ran `gs-admin` beside it, only local reads of its stderr file). Bar (stated before measuring): as
+banked. Result, mechanics: PASS (the page look below).
+- Progress, relayed in chat line by line as printed (42 lines), never divided or multiplied: the first, 57 s into
+  the pull, `2 of about 439 calls made this run · 57 s elapsed · about 3 min left (8 s at this run's pace; the
+  plan's 3 min for 23 families not yet seen), 4 calls at a time`; the last, `410 of about 440 … 3 min elapsed ·
+  about 30 s left (3 s at this run's pace; the plan's 27 s for 1 family not yet seen), 4 calls at a time`
+  (`progress.json`: elapsedSeconds 188, atATime 4). Every line ends `, 4 calls at a time`. The pull began 19:50:39
+  (`pulledAt`) and the refresh ended at 19:53:57 with the pages, so the pull's calls took at most about 3.3 minutes
+  and those after the first line at most about 2.3: "about 3 min" is within a factor of two of either. No "needs
+  about N minutes" line printed.
+- Summary: exit 0; `pull.mode` selective ("months before 2026-11 are carried from the snapshot pulled
+  2026-12-13T16:29:14-08:00"), 173 programs, 418 calls made; `pull.cliRoute` `{requested process, ran process,
+  fellBack false, calls {spawn 3, process 416}, processStarts 1, overlap 4, resent 0}`; `pull.reconciled` true;
+  `redocumented`: 0 programs behind, 24 templates documented of 24, 0 failed, on the process route with no fallback;
+  `delta` since 2026-12-13T16:29:14-08:00 over 12 closed months: sent, delivered, opened ratio 1, every rate 0
+  points, 0 programs added or gone; pages latest-admin.html 2.45 MB, latest-exec.html 0.82 MB; publish target none.
+  The session said nothing about a fallback (none happened).
+- Seen live for the first time (the builder's Blind spots: a tenant under load with calls in flight, unmeasured):
+  five report runs answered with the server's own "The query has timed out" (classified `timeout` by
+  `engagement.mjs` classifyFailure line 721) at 35.8 to 37.7 s, far under the pull's own 300 s timeout: the plan's
+  four count-first reads, sent together (totals, count-clicks, count-bounces, uniques-month, 35787 to 36194 ms),
+  and one pull uniques-month (37735 ms). Each was tried once more, as the rule for a timeout says, and answered; no
+  process was ended (`processStarts` 1), none was split or failed, the figures reconciled. Two describes read
+  not-found twice and were recorded as deleted programs, as designed. Cost: about 36 s on the plan and one lane's
+  38 s on the pull; Noticed (4).
+- Asked with the page open (owner, 2026-12-13): latest-admin.html loads with the 7:50 PM pull date and the months
+  December 2025 to October 2026 read as after the 4:29 PM pull: "Looks right".
+- The tester's own comparison, independent of the summary's `delta` (counts and key names only, no values): the
+  previous snapshot (`20261213T162914`) against the new one (`20261213T195039`), rows keyed by their non-number
+  fields with `provenance` and `pulledAt` set aside, every month before `incompleteFrom` 2026-12-01: byTemplate
+  1099 rows equal, byAccount 2707, uniques 530, responses 209, none only on one side; November 2026 was pulled
+  again (`provenance` pulled) and still equal; the one row that differed in byTemplate and in byAccount is in
+  December 2026, the incomplete month, which the comparison's string bound let in.
+Walk verdict: PASS, mechanics and look.
+
+Noticed (hb-20261213-01), each in the five-field shape in the verdict report (PR #88 comment):
+(1) the judge judges a run's own retry count (`honesty.calls.retried`) as a fact, so one retry on either route
+reads FAIL with no route difference (arm 1's first run) → session L, F-NNN polish; (2) the progress lines count
+"of about 64" calls where 80 are made (judge, sandbox), so the last lines read "about 4 s left" with about 25 s to
+go, within arm 1's minute → session L, polish or WONTFIX; (3) a refused overlap or route value leaves a run
+directory holding only `run.json` → session L, polish or WONTFIX; (4) at 4 in flight on production five report
+runs drew the server's "The query has timed out" at about 36 s (the plan's four count-first reads, sent together,
+all four), each tried once more and answered: the default of 4 (R20) rests on two production pulls that drew none
+→ owner ruling (keep 4, or the count-first reads one at a time), measured again by session L; (5) with no pace file
+the first line's "left" reads 1.3 times long at 4 in flight and about 2.4 times at 1 (arm 1) → session L, polish or
+WONTFIX.

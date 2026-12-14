@@ -1076,7 +1076,9 @@ export function answer(argv, tenant) {
     return p ? ok(programPayload(p)) : fail(FAULT_TEXT["not-found"]);
   }
   // The sanctioned template fetch (TPL-1): what the gap-fill's describe-batch spawns, never the engagement adapter.
-  if (words[0] === "jo" && words[1] === "email" && words[2] === "template") {
+  // Either spelling of the path: `jo email template` as a skill's fence spells it, `jo e template` as the catalog's
+  // short path does (what a tool call on the long-lived process is turned back into).
+  if (words[0] === "jo" && (words[1] === "email" || words[1] === "e") && words[2] === "template") {
     const payload = templatePayload(flagValue(argv, "--id"));
     return payload ? ok(payload) : fail(`Error: Email template not found\n${REQUEST_ID}`);
   }

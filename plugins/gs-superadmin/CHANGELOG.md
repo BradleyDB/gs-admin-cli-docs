@@ -5,6 +5,49 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.63.3 — 2026-12-13
+
+- **An email engagement pull no longer starts the CLI once per call.** A pull, a dashboard
+  refresh and an account timeline now send their report runs to one long-lived CLI
+  process the script starts itself, the same way `describe-batch.mjs` has sent its
+  describes since 0.63.0, and hold a few report runs in flight on it at once. The first
+  call of a run that the process can carry (the program list, in a pull) is still made as
+  an ordinary CLI start and compared with the same call through the process; if the two
+  differ, or the process will not start, the whole run starts the CLI
+  once per call as before and its summary says why (`cliRoute`, in a pull's and an account
+  timeline's summary and in a refresh's `pull` block). Reads only, as ever: the script runs a command on either
+  route only when its read-only check against the catalog admitted it.
+- **Two settings, both environment variables** (the shell, or the `env` block of the
+  workspace's `.claude/settings.json`). `GS_SUPERADMIN_CLI_ROUTE=spawn`, the rollback
+  `describe-batch.mjs` already had, now puts the pull back to one CLI start per call too.
+  `GS_SUPERADMIN_CLI_OVERLAP` is new: how many report runs a pull holds in flight, 1 to 4,
+  where 1 is one at a time on the long-lived process. Lower it if a tenant answers slowly
+  or with errors when several report runs arrive together.
+- **The progress line says how many calls the pull may hold in flight.** With more than
+  one, it ends `, <N> calls at a time`; with one it reads as before. Elapsed and "left"
+  are clock time either way.
+- **A plan's minutes are for the calls the pull holds in flight.** A knowledge base's kept
+  rates are how long one call of each kind takes; a plan now divides them by the number in
+  flight for the report runs a pull asks for side by side, so the minutes it quotes, and
+  whether the pull fits the login, are clock time. That division is an estimate (a report
+  run takes a little longer with others beside it); the progress line prices what is left
+  from what the pull itself measures.
+- **Measured.** The same pull made five ways (twelve closed months, health figures on; 107
+  calls on a production tenant, 80 on a sandbox). Production: 479 s with one CLI start per
+  call, 325 s on the long-lived process one call at a time, and 168 s, 119 s and 96 s with
+  2, 3 and 4 in flight. Sandbox: 387 s, 232 s, then 125 s, 111 s and 97 s. Every figure
+  pulled was equal on all five except the samples of recent failures, which are pages of a
+  tenant's newest rows and differed just as much between two pulls made the same way. The
+  default is 4. One refresh of a saved dashboard on production (578 pull calls and 50 describes
+  of programs and templates the knowledge base was behind on) took seven and a half
+  minutes. Your tenant's figures will differ.
+- **A crashed CLI process is not read as an expired login.** When the long-lived process
+  died, a call it took with it carried everything the process had written to its error
+  stream since it started, so a re-login sentence printed earlier could have made an
+  unrelated crash stop a run with "the login expired". Not seen on any CLI version so
+  far (an expired login arrives as an error on the call that met it, and still stops the
+  run). The text is now kept apart from what the scripts classify.
+
 ## 0.63.2 — 2026-12-12
 
 - **A rule that only ran is no longer re-documented.** `refresh --document` compares a

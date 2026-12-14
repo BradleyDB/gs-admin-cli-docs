@@ -117,12 +117,15 @@ Mutating actions are guarded on both surfaces, and both **prompt** rather than b
   `permissions.ask` in `.claude/settings.json`. MCP-lane mutations are **not** journaled —
   prefer the CLI for writes when change history matters.
 - **The plugin's scripts have a private route that is neither lane**: `describe-batch.mjs`
-  runs its describes through one long-lived `gs-admin --mcp` process it starts itself and
-  speaks to over stdio. It is not this workspace's MCP lane (no MCP server is connected
-  by it, and no tool appears in the session), it carries only commands the script's
-  read-only gate admitted, and it never carries a write. `GS_SUPERADMIN_CLI_ROUTE=spawn`
-  (the shell, or the `env` block of `.claude/settings.json`) puts the script back to one
-  CLI start per describe.
+  runs its describes, and an email engagement pull its report runs, through one
+  long-lived `gs-admin --mcp` process the script starts itself and speaks to over stdio.
+  It is not this workspace's MCP lane (no MCP server is connected by it, and no tool
+  appears in the session), it carries only commands the script's read-only gate
+  admitted, and it never carries a write. `GS_SUPERADMIN_CLI_ROUTE=spawn` (the shell, or
+  the `env` block of `.claude/settings.json`) puts both back to one CLI start per call.
+  A pull holds a few report runs in flight on that one process;
+  `GS_SUPERADMIN_CLI_OVERLAP` (set the same way, 1 to 4) is how many, and 1 is one at a
+  time.
 
 The explicit-override path is the approval prompt itself: state the intended write, run the
 command, and let the user approve or reject it there. An approval card shown somewhere other
@@ -431,7 +434,8 @@ commands and output are still in this session.
   fixed, and one cause is measured (CLI 1.0.14, 2026-12-09): several `gs-admin` processes
   started at the same time, where some lose the stored token while it is valid. So run
   the calls one after another, never in parallel; a fresh login is not the fix for that
-  cause. If the symptom shows on calls that ran one at a time, it has no known cause:
+  cause. (A pull's report runs in flight side by side are not this: they are calls on ONE
+  CLI process the script started, and no second process starts beside them.) If the symptom shows on calls that ran one at a time, it has no known cause:
   still never loop on re-login, and capture it with `/gs-superadmin:report-bug`.
 
 ---

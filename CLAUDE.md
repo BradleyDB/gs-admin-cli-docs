@@ -84,9 +84,9 @@ View the wiki: open `wiki/index.html` in a browser — it's self-contained (runs
   Everything here reads the installed package's manifests from disk, so no live MCP
   connection is needed to build or verify anything. Wiring it is an open option, not a
   missing step — don't add it as a drive-by fix. This is about sessions in this repo.
-  The plugin's describe script starts the CLI's stdio server as a child process for
-  catalog-gated reads in a user's workspace; that is the plugin's transport, not a
-  wiring of this repo, and its tests use a fake CLI (AGENTS.md tenet 8).
+  The plugin's describe script and its engagement pull start the CLI's stdio server as
+  a child process for catalog-gated reads in a user's workspace; that is the plugin's
+  transport, not a wiring of this repo, and its tests use a fake CLI (AGENTS.md tenet 8).
 - The **gs-superadmin plugin** (`plugins/gs-superadmin/`) shipped and is maintained here:
   a Claude Code plugin that bootstraps per-tenant Gainsight workspaces, with a PreToolUse
   mutation guard (asks, never blocks) and a pipe-safety lint. See its README and
@@ -115,7 +115,9 @@ build/        lib.mjs — the lane's shared module (ROOT + BOM-tolerant readJson
               sweep-fence-grammar.mjs · fingerprint-judge.mjs (live, read-only:
               the --if-changed fingerprint against a sandbox, at each CLI upgrade) ·
               route-judge.mjs (live, read-only: describe-batch's two CLI routes
-              against a sandbox, same occasion)
+              against a sandbox, same occasion) · pull-route-judge.mjs (live,
+              read-only: the engagement pull's routes and calls in flight against
+              a sandbox, same occasion)
 data/         catalog.json + reader-shapes.json (both generated)
 reference/    concept docs + domains/ (generated) + workflows/
 wiki/         index.html (generated, self-contained — ~500 KB; don't read it whole)

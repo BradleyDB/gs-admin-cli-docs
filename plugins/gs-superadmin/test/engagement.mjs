@@ -37,9 +37,9 @@ import { STEP_REMAINDER,
   SAMPLES_PER_PROGRAM, SAMPLE_PROGRAM_CAP, SAMPLE_PAGE, MAX_PAGES, sampleTargets, matchCategory,
   templatesReferenced, templateGap, templateContentOf, TEMPLATE_GAP_LIST_FILE, TEMPLATE_GAP_STALE_FILE, TEMPLATE_GAP_KEYS_FILE,
   resolveAccountParams, reduceAccountTimeline, loadAccountRun, parseLast, accountResolutionText, reconcileWithDashboard,
-  rankFromStore, accountStoreText, decodeAccountStore,
+  rankFromStore, accountStoreText, decodeAccountStore, sharedSecondsTable,
 } from "../scripts/engagement.mjs";
-import { readLinkTracking } from "../scripts/doc-lib.mjs";
+import { readLinkTracking, CLI_OVERLAP_DEFAULT } from "../scripts/doc-lib.mjs";
 import { buildReport } from "../scripts/engagement-report.mjs";
 // The T-10 read floor and the tables the adapter counts with live in the query
 // module (ENG-4); the adapter imports them, and so does this suite.
@@ -102,29 +102,57 @@ const PULLED_AT = "2026-09-15T09:00:00-07:00";
 const STORE = Symbol("account store");
 const withStore = (snapshot, store) => (snapshot && typeof snapshot === "object" ? Object.defineProperty(snapshot, STORE, { value: store ?? null, enumerable: false, configurable: true }) : snapshot);
 const storeOf = (snapshot) => snapshot?.[STORE] ?? null;
+/**
+ * The template fetches a stand-in CLI answered, from its own log (argv.jsonl under `state`, from line `from` on), as
+ * command lines: either spelling of the path (`jo email template` on a CLI start, `jo e template` on a tool call,
+ * which the catalog's short path spells), and never the one call the long-lived process answers a second time (the
+ * run's first call, compared: the stand-in marks it `compare`).
+ */
+const templateFetches = (state, from = 0) => readFileSync(join(state, "argv.jsonl"), "utf8").split("\n").filter(Boolean).slice(from).map((l) => JSON.parse(l)).filter((x) => !x.compare).map((x) => x.argv.join(" ")).filter((a) => / (?:email|e) template --id /.test(a));
+/** `list.map(f)` for an asynchronous `f`, one item after another (a pull at a time, in the list's order). */
+const mapSeq = async (list, f) => { const out = []; for (let i = 0; i < list.length; i++) out.push(await f(list[i], i)); return out; };
 /** A deep copy of a snapshot that keeps its store (the suite's JSON copies, which drop the symbol, go through here). */
 const copyOf = (s) => withStore(JSON.parse(JSON.stringify(s)), storeOf(s));
 /**
  * One pull through the in-process transport. Returns everything a check may want.
- * @param {{variant?: *, raw?: *, faults?: Array<*>, previous?: *, previousStore?: *, kb?: boolean|string, phase?: "all"|"plan", runDir?: ?string, now?: () => number, gate?: (argv: string[]) => ?string, linkSettings?: *}} [opts]
- *   kb: true for the suite's KB, or a KB directory
+ * @param {{variant?: *, raw?: *, faults?: Array<*>, previous?: *, previousStore?: *, kb?: boolean|string, phase?: "all"|"plan", runDir?: ?string, now?: () => number, gate?: (argv: string[]) => ?string, linkSettings?: *, overlap?: number, delayMs?: number, slow?: ?{match: string, ms: number}, saidMs?: ?number, dropAfter?: ?number}} [opts]
+ *   kb: true for the suite's KB, or a KB directory; overlap and delayMs: how many calls the transport holds in
+ *   flight, and how long after it was asked for each answer lands (one at a time and at once, unless given)
  */
-function pull({ variant = {}, raw = {}, faults = [], previous = null, previousStore = storeOf(previous), kb = false, phase = "all", runDir = null, now, gate = GATE, linkSettings = null } = {}) {
+async function pull({ variant = {}, raw = {}, faults = [], previous = null, previousStore = storeOf(previous), kb = false, phase = "all", runDir = null, now, gate = GATE, linkSettings = null, overlap = 1, delayMs = 0, slow = null, saidMs = null, dropAfter = null } = {}) {
   const tenant = buildTenant(variant);
   const dir = runDir ?? join(ROOT, `run-${++runSeq}`);
   const argv = [];
   const progress = [];
+  const progressLines = [];
   const counts = {};
+  // `overlap` more than 1 with a `delayMs`: the transport holds that many calls in flight (each answer lands
+  // delayMs after it was asked for), and `flight.most` is the most it ever held. One at a time otherwise, as a
+  // plain function, exactly as before the pull could overlap.
+  const flight = { now: 0, most: 0, asked: 0, mostAfterDrop: 0 };
+  const answerOf = (req) => {
+    argv.push(req.argv);
+    let r = applyFaults(faults, counts, req.argv);
+    let warn = "";
+    if (r?.warn) { warn = r.stderr; r = null; }
+    r ??= answer(req.argv, tenant);
+    return { ok: r.status === 0, status: r.status, stdout: r.stdout, stderr: [warn, r.stderr].filter(Boolean).join("\n"), timedOut: false, ms: saidMs ?? delayMs };
+  };
   const transport = {
     name: "fake",
-    concurrency: 1,
+    // `dropAfter`: the transport holds `overlap` calls in flight until it has been asked for that many calls, and one
+    // from then on (a run that falls back to one CLI start per call inside a batch). `flight.mostAfterDrop` is the
+    // most it then held among calls asked for once the ones in flight at the drop had landed.
+    get concurrency() { return dropAfter != null && flight.asked >= dropAfter ? 1 : overlap; },
     run(req) {
-      argv.push(req.argv);
-      let r = applyFaults(faults, counts, req.argv);
-      let warn = "";
-      if (r?.warn) { warn = r.stderr; r = null; }
-      r ??= answer(req.argv, tenant);
-      return { ok: r.status === 0, status: r.status, stdout: r.stdout, stderr: [warn, r.stderr].filter(Boolean).join("\n"), timedOut: false, ms: 0 };
+      if (!(delayMs > 0)) return answerOf(req);
+      flight.asked++;
+      flight.most = Math.max(flight.most, ++flight.now);
+      if (dropAfter != null && flight.asked > dropAfter + overlap) flight.mostAfterDrop = Math.max(flight.mostAfterDrop, flight.now);
+      const r = answerOf(req);
+      // `slow`: the calls whose command line holds its `match` land that much later, so answers land out of the plan's order.
+      const ms = slow && req.argv.join(" ").includes(slow.match) ? slow.ms : delayMs;
+      return new Promise((done) => setTimeout(() => { flight.now--; done(r); }, ms));
     },
   };
   // Health facts are ON for the suite's pulls, like the account grain (the adapter's own default is off; its block is with the health checks).
@@ -134,7 +162,7 @@ function pull({ variant = {}, raw = {}, faults = [], previous = null, previousSt
   let summary = null;
   let error = null;
   try {
-    summary = fetchEngagement({ params, runDir: dir, transport, gate, kbDir: kb === true ? KB_DIR : kb || null, previous, previousStore, phase, now, onCall: (line) => progress.push(line) });
+    summary = await fetchEngagement({ params, runDir: dir, transport, gate, kbDir: kb === true ? KB_DIR : kb || null, previous, previousStore, phase, now, onCall: (line) => progress.push(line), onProgress: (p, line) => progressLines.push({ p, line }) });
   } catch (e) {
     error = e;
   }
@@ -145,7 +173,7 @@ function pull({ variant = {}, raw = {}, faults = [], previous = null, previousSt
     const reduced = reduceWithStore(input);
     snapshot = withStore(reduced.snapshot, reduced.store);
   }
-  return { tenant, params, summary, error, snapshot, store: storeOf(snapshot), input, argv, progress, runDir: dir };
+  return { tenant, params, summary, error, snapshot, store: storeOf(snapshot), input, argv, progress, progressLines, flight, runDir: dir };
 }
 
 // ── The oracle: straight counts over the fixture's rows ──────────────────────
@@ -224,7 +252,7 @@ const parsed = (a) => ({
 
 try {
   // ══ The baseline pull: every later check compares against it ══════════════
-  const base = pull({ kb: true });
+  const base = (await pull({ kb: true }));
   const S = base.snapshot;
   check("baseline: the pull completes and reduces", base.summary?.status === "ok" && !!S, base.summary ?? String(base.error));
   const O = oracle(base.tenant, S);
@@ -271,12 +299,12 @@ try {
       check("the cross-program picks: every most-engaged pick has at least the floor delivered and the open rates fall from first to last; the least-engaged rates rise; every most-bounced pick bounced, falling; and each kept account has its own rows on every program it is on (the oracle's set)",
         most.length > 0 && most.every((k) => acrossOf.get(k).delivered >= 10) && most.every((k, i) => i === 0 || rate(most[i - 1]) >= rate(k)) && least.every((k, i) => i === 0 || !(acrossOf.get(least[i - 1]).delivered >= 10 && acrossOf.get(k).delivered >= 10) || rate(least[i - 1]) <= rate(k)) &&
           bounced.length > 0 && bounced.every((k) => acrossOf.get(k).bounced > 0) && bounced.every((k, i) => i === 0 || acrossOf.get(bounced[i - 1]).bounced >= acrossOf.get(k).bounced) && onEveryProgram, [most, least, bounced]);
-      const r24Only = pull({ raw: { accounts: { ...ACC, lists: [] } } }).snapshot;
+      const r24Only = (await pull({ raw: { accounts: { ...ACC, lists: [] } } })).snapshot;
       const per24 = new Map();
       for (const r of r24Only.facts.byAccount.filter((x) => x.bucket === "account")) per24.set(r.programId, (per24.get(r.programId) ?? new Set()).add(r.accountKey));
       check("R24 alone (--no-account-lists): with no cross-program list a program carries at most busiest + low-engagement + most-bounces accounts, as before the redesign, and the selection records no list",
         [...per24.values()].every((s) => s.size <= ACC.busiest + ACC.lowEngagement + ACC.mostBounces) && r24Only.honesty.accountSelection.lists.length === 0);
-      const segmented = pull({ raw: { accounts: { ...ACC, fields: ["Industry"], lists: [{ kind: "most-engaged", n: 2, floor: 1 }, { kind: "least-engaged", n: 2, floor: 1, per: "Industry" }] } } });
+      const segmented = (await pull({ raw: { accounts: { ...ACC, fields: ["Industry"], lists: [{ kind: "most-engaged", n: 2, floor: 1 }, { kind: "least-engaged", n: 2, floor: 1, per: "Industry" }] } } }));
       const seg = segmented.snapshot;
       const segLists = seg.honesty.accountSelection.lists.filter((l) => l.per === "Industry");
       check("a company field the spec names rides the names call (one show field more, checked against the company schema) and lands as attrs on every kept account; a per-segment list is one list per value of that field over the kept accounts, ranked within the segment",
@@ -284,7 +312,7 @@ try {
           segLists.length >= 2 && segLists.every((l) => l.kind === "least-engaged" && ACCOUNT_INDUSTRIES.includes(l.segment) && l.kept.length <= 2 && l.kept.every((k) => seg.dimensions.accounts.find((a) => a.key === k)?.attrs.Industry === l.segment)) &&
           seg.honesty.accountSelection.lists.find((l) => l.kind === "most-engaged" && l.per === null).kept.length <= 2, [seg.dimensions.accounts.slice(0, 2), segLists]);
       check("a company field the schema lacks is refused before any names call is made (never read as a blank), and a per-segment list naming a field the pull does not read is refused at the parameters",
-        (() => { const r = pull({ raw: { accounts: { ...ACC, fields: ["Region"] } } }); return r.error != null && /Region/.test(String(r.error?.message ?? r.error)) && !rpRuns(r.argv).some((a) => flag(a, "--object") === "company"); })() &&
+        (await (async () => { const r = (await pull({ raw: { accounts: { ...ACC, fields: ["Region"] } } })); return r.error != null && /Region/.test(String(r.error?.message ?? r.error)) && !rpRuns(r.argv).some((a) => flag(a, "--object") === "company"); })()) &&
           (() => { try { resolveParams({ today: TODAY, accounts: { ...ACC, lists: [{ kind: "least-engaged", n: 2, floor: 1, per: "Industry" }] } }); return false; } catch (e) { return /per Industry/.test(e.message); } })() &&
           (() => { try { resolveParams({ today: TODAY, accounts: { ...ACC, lists: [{ kind: "churn", n: 2, floor: 1 }] } }); return false; } catch (e) { return /the kind must be one of most-engaged, least-engaged, most-bounced/.test(e.message); } })());
     }
@@ -362,7 +390,7 @@ try {
       gone.length === 2 && /^describe-[0-9a-f]+ not found: trying once more \(\d+ ms\)$/.test(gone[0]) && /^describe-[0-9a-f]+ not found twice: recorded as a deleted program, not a failure \(\d+ ms\)$/.test(gone[1]) &&
         base.summary.status === "ok" && base.summary.failed.length === 0 && !base.progress.some((l) => /failed/.test(l)) && base.progress.length === base.summary.calls.made && base.progress.filter((l) => / ok \(\d+ ms\)$/.test(l)).length === base.summary.calls.made - 2,
       [gone, base.progress.filter((l) => !/ ok \(/.test(l))]);
-    const broken = pull({ faults: [{ match: '"LinkClickedJson"', kind: "generic", times: 99 }] });
+    const broken = (await pull({ faults: [{ match: '"LinkClickedJson"', kind: "generic", times: 99 }] }));
     check("F-479: a call that IS recorded as failed says failed, with its kind, exactly once per failure in the summary",
       broken.summary.status === "partial" && broken.summary.failed.length >= 1 && broken.progress.filter((l) => /failed: /.test(l)).length === broken.summary.failed.length && broken.progress.some((l) => /^click-json-[0-9a-f]+ failed: other \(\d+ ms\)$/.test(l)),
       [broken.summary.failed, broken.progress.filter((l) => /failed/.test(l))]);
@@ -375,12 +403,12 @@ try {
   check("the window is the last 12 full months plus the current one, and the month before it is not pulled", isDeepStrictEqual(S.dimensions.months, monthsBetween("2025-09", "2026-09")) && !S.facts.byTemplate.some((r) => r.month === "2025-08") && base.tenant.tables.email_log_v2.some((r) => r.ExecutedDate.startsWith("2025-08")));
   check("incompleteFrom defaults to the start of the current month; pulledAt carries a UTC offset", S.meta.incompleteFrom === "2026-09-01" && /[+-]\d\d:\d\d$/.test(S.meta.pulledAt));
   {
-    const paged = pull({ kb: true, variant: { listMax: 2 } });
+    const paged = (await pull({ kb: true, variant: { listMax: 2 } }));
     check("jo p list is paged by its envelope: three pages of two list every program", paged.argv.filter((a) => a.includes("list")).map((a) => flag(a, "--page")).join(",") === "1,2,3" && isDeepStrictEqual(paged.snapshot.dimensions.programs, base.snapshot.dimensions.programs.map((p) => p)));
   }
 
   // ── The calls themselves (what the engine builds, read off the argv) ─────
-  const stepPull = pull({ kb: true, raw: { stepDetail: true } });
+  const stepPull = (await pull({ kb: true, raw: { stepDetail: true } }));
   const SS = stepPull.snapshot;
   const every = [...rpRuns(base.argv), ...rpRuns(stepPull.argv)];
   check("every rp run passes --page-size (omitted, the CLI returns 50 rows and says nothing); a per-program sample passes its own small page", every.length > 60 && every.every((a) => a.includes("--page-size") && Number(flag(a, "--page-size")) === (a.includes("--order-by") ? SAMPLE_PAGE : 400)) && every.some((a) => a.includes("--order-by")));
@@ -428,11 +456,11 @@ try {
   check("cost: plan estimates the calls and seconds of this run, of a full run, and what step detail adds, against the token's remaining life",
     base.summary.estimate.thisRun.calls > 30 && base.summary.estimate.thisRun.seconds > 0 && base.summary.estimate.stepDetail.addsCalls > 0 && base.summary.estimate.stepDetail.addsSeconds > 0 && base.summary.estimate.token.fits === true && base.summary.estimate.token.expiresInSeconds === 3200, base.summary.estimate);
   {
-    const p = pull({ phase: "plan" });
+    const p = (await pull({ phase: "plan" }));
     let refused = "";
     try { loadRun(p.runDir); } catch (e) { refused = e.message; }
     check("plan makes only the cheap tenant-wide calls (sends, accounts reached, the count-first reads of clicked sends, bounced attempts, the templates the sends reference, failed participants, refusals per month and refusals still happening in the day window), writes the estimate, and leaves a run reduce refuses",
-      p.summary.status === "ok" && rpRuns(p.argv).length === 8 && isDeepStrictEqual(rpRuns(p.argv).map((a) => flag(a, "--object")), ["email_log_v2", "email_log_v2", "email_log_v2", "email_log_v2", "email_log_v2", "ao_failed_participants", "ao_failed_participants", "ao_failed_participants"]) && rpRuns(pull({ raw: { health: {} }, phase: "plan" }).argv).length === 5 && existsSync(join(p.runDir, "plan.json")) && /not complete/.test(refused), [rpRuns(p.argv).length, refused]);
+      p.summary.status === "ok" && rpRuns(p.argv).length === 8 && isDeepStrictEqual(rpRuns(p.argv).map((a) => flag(a, "--object")), ["email_log_v2", "email_log_v2", "email_log_v2", "email_log_v2", "email_log_v2", "ao_failed_participants", "ao_failed_participants", "ao_failed_participants"]) && rpRuns((await pull({ raw: { health: {} }, phase: "plan" })).argv).length === 5 && existsSync(join(p.runDir, "plan.json")) && /not complete/.test(refused), [rpRuns(p.argv).length, refused]);
   }
 
   // ── Step detail (R21) ─────────────────────────────────────────────────────
@@ -460,7 +488,7 @@ try {
     check("step rows carry the step's name and order where the KB has the design", SS.dimensions.steps.find((s) => s.stepId === "st-ob-2")?.name === "Day 7 check-in" && SS.dimensions.steps.find((s) => s.stepId === "st-pr-1")?.name === null);
   }
   {
-    const extra = pull({ variant: { extraJoRow: true }, raw: { stepDetail: true } });
+    const extra = (await pull({ variant: { extraJoRow: true }, raw: { stepDetail: true } }));
     const c = extra.snapshot.reconciliation.checks.find((x) => x.id === "steps-sum-to-template");
     check("a seeded mismatch between the two logs is reported: one send only the JO log holds shows up in steps-sum-to-template, by program and month, and nowhere else",
       extra.snapshot.reconciliation.ok === false && c.mismatches >= 1 && c.examples[0].key[0] === "p-onboard" && c.examples[0].left === c.examples[0].right + 1 && extra.snapshot.reconciliation.checks.filter((x) => !x.ok).length === 1 && extra.snapshot.caveats.some((x) => x.id === "reconciliation-mismatch"), c);
@@ -489,7 +517,7 @@ try {
   // The failure samples are one page of whatever came back: a smaller page is a smaller sample, never a different fact.
   const sansSamples = (facts) => ({ ...facts, health: { ...facts.health, failureSamples: null } });
   {
-    const small = pull({ kb: true, raw: { pageSize: 20 } });
+    const small = (await pull({ kb: true, raw: { pageSize: 20 } }));
     check("a result as long as the page is treated as truncated and split, by program, then by day, then by flag: a 20-row page reduces to the same facts as a 400-row one",
       small.summary?.status === "ok" && small.summary.calls.split > 20 && isDeepStrictEqual(sansSamples(small.snapshot.facts), sansSamples(S.facts)) && small.snapshot.reconciliation.ok, small.summary);
     check("the truncated answer is kept as evidence and never reduced: its record says truncated", readFileSync(join(small.runDir, "fetch-log.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).some((r) => r.truncated === true && r.rows === 20));
@@ -505,24 +533,24 @@ try {
   {
     // May's template unit, by the lower bound of its window (April's ends on the same day).
     const MAY_FROM = '"operator":"GTE","rightOperand":{"value":"2026-05-01"}';
-    const once = pull({ faults: [{ match: ["EmailTemplateName", MAY_FROM], kind: "timeout", times: 1 }] });
+    const once = (await pull({ faults: [{ match: ["EmailTemplateName", MAY_FROM], kind: "timeout", times: 1 }] }));
     check("timeouts are transient: a timed-out call is retried once on its own and the run completes with the same facts, unsplit",
-      once.summary.status === "ok" && once.summary.calls.retried === base.summary.calls.retried + 1 && once.summary.calls.split === 0 && isDeepStrictEqual(once.snapshot.facts, pull({}).snapshot.facts));
-    const twice = pull({ faults: [{ match: ["EmailTemplateName", MAY_FROM], kind: "timeout", times: 2 }] });
+      once.summary.status === "ok" && once.summary.calls.retried === base.summary.calls.retried + 1 && once.summary.calls.split === 0 && isDeepStrictEqual(once.snapshot.facts, (await pull({})).snapshot.facts));
+    const twice = (await pull({ faults: [{ match: ["EmailTemplateName", MAY_FROM], kind: "timeout", times: 2 }] }));
     check("a call that times out again after its retry is split (two half-month windows here), and the facts are unchanged",
       twice.summary.status === "ok" && twice.summary.calls.split === 1 && isDeepStrictEqual(twice.snapshot.facts, once.snapshot.facts) && twice.argv.some((a) => a.join(" ").includes('"value":"2026-05-16"')), twice.summary);
-    const blip = pull({ faults: [{ match: '"name":"Source"},{"name":"AddressType"}', kind: "outage", times: 1 }] });
+    const blip = (await pull({ faults: [{ match: '"name":"Source"},{"name":"AddressType"}', kind: "outage", times: 1 }] }));
     check("a 'network outage' that does not reproduce was transient: one retry, run complete", blip.summary.status === "ok" && blip.summary.calls.retried === base.summary.calls.retried + 1);
-    const shape = pull({ faults: [{ match: '"name":"Source"},{"name":"AddressType"}', kind: "outage", times: 99 }] });
+    const shape = (await pull({ faults: [{ match: '"name":"Source"},{"name":"AddressType"}', kind: "outage", times: 99 }] }));
     let refused = "";
     try { loadRun(shape.runDir); } catch (e) { refused = e.message; }
     check("a reproducible 'network outage' is a query-shape error: retried once, never again, recorded as shape-error, and the run is partial — no snapshot is built from it",
       shape.summary.status === "partial" && shape.summary.failed.length === 1 && shape.summary.failed[0].kind === "shape-error" && shape.argv.filter((a) => a.join(" ").includes('"name":"Source"},{"name":"AddressType"}')).length === 2 && /not complete/.test(refused), shape.summary);
-    const generic = pull({ faults: [{ match: "click-attr-never", kind: "generic" }, { match: '"LinkClickedJson"', kind: "generic", times: 99 }] });
+    const generic = (await pull({ faults: [{ match: "click-attr-never", kind: "generic" }, { match: '"LinkClickedJson"', kind: "generic", times: 99 }] }));
     check("a generic refusal is not retried: one call, the unit fails, the run is partial", generic.summary.status === "partial" && generic.summary.failed[0].kind === "other" && generic.argv.filter((a) => a.join(" ").includes('"LinkClickedJson"')).length === 1);
-    const warn = pull({ faults: [{ match: '"name":"Source"},{"name":"AddressType"}', kind: "warn" }] });
+    const warn = (await pull({ faults: [{ match: '"name":"Source"},{"name":"AddressType"}', kind: "warn" }] }));
     check("non-empty stderr is not a failure: a warning with exit 0 is recorded on the call and changes nothing", warn.summary.status === "ok" && isDeepStrictEqual(warn.snapshot.facts, once.snapshot.facts) && readFileSync(join(warn.runDir, "fetch-log.jsonl"), "utf8").includes("normalizeGroupByDedup"));
-    const falseNf = pull({ faults: [{ match: ["describe", "p-unlisted"], kind: "not-found", times: 1 }] });
+    const falseNf = (await pull({ faults: [{ match: ["describe", "p-unlisted"], kind: "not-found", times: 1 }] }));
     check("a seeded false not-found is re-checked and cleared: the program is in the snapshot, not among the deleted", falseNf.snapshot.dimensions.programs.some((p) => p.id === "p-unlisted") && falseNf.snapshot.honesty.excluded.deletedPrograms.programs === 1 && falseNf.argv.filter((a) => a.includes("describe") && a.includes("p-unlisted")).length === 2);
     check("classifyFailure sorts stderr into auth-expired / timeout / not-found / outage / other",
       isDeepStrictEqual(["auth", "timeout", "not-found", "outage", "generic"].map((k) => classifyFailure({ stderr: FAULT_TEXT[k] })), ["auth-expired", "timeout", "not-found", "outage", "other"]) && classifyFailure({ stderr: "", timedOut: true }) === "timeout");
@@ -531,37 +559,152 @@ try {
     // deleted program. The differential is the outage case above: the same unit, one call instead of two.
     check("F-549: a 1.0.11-and-later field refusal (Field \"X\" not found on <object>; Filter field …) is a shape-error to classifyFailure, never a not-found",
       classifyFailure({ stderr: FAULT_TEXT["field-refused"] }) === "shape-error" && classifyFailure({ stderr: FAULT_TEXT["filter-field-refused"] }) === "shape-error" && classifyFailure({ stderr: FAULT_TEXT["not-found"] }) === "not-found");
-    const fieldRefused = pull({ faults: [{ match: '"name":"Source"},{"name":"AddressType"}', kind: "filter-field-refused", times: 99 }] });
+    const fieldRefused = (await pull({ faults: [{ match: '"name":"Source"},{"name":"AddressType"}', kind: "filter-field-refused", times: 99 }] }));
     check("F-549: a field refusal on an rp run is made once (not retried as a not-found) and recorded as shape-error; the run is partial",
       fieldRefused.summary.status === "partial" && fieldRefused.summary.failed.length === 1 && fieldRefused.summary.failed[0].kind === "shape-error" && fieldRefused.argv.filter((a) => a.join(" ").includes('"name":"Source"},{"name":"AddressType"}')).length === 1, fieldRefused.summary);
-    const describeRefused = pull({ faults: [{ match: ["describe", "p-unlisted"], kind: "field-refused", times: 99 }] });
+    const describeRefused = (await pull({ faults: [{ match: ["describe", "p-unlisted"], kind: "field-refused", times: 99 }] }));
     check("F-549: a field refusal on a describe is never settled as a deleted program: one call, failed as shape-error, no notFound record",
       describeRefused.argv.filter((a) => a.includes("describe") && a.includes("p-unlisted")).length === 1 && describeRefused.summary.failed.some((f) => f.family === "describe" && f.kind === "shape-error") && !readFileSync(join(describeRefused.runDir, "fetch-log.jsonl"), "utf8").split("\n").some((l) => l.includes("p-unlisted") && l.includes('"notFound":true')), describeRefused.summary);
   }
 
+  // ── Calls in flight side by side ─────────────────────────────────────────
+  // The in-process transport holds several calls at once (each answer lands a little after it was asked for). What
+  // is pulled, and what it reduces to, must not depend on that; only how long it takes and how that is said may.
+  {
+    const DELAY = 60;
+    const one = (await pull({ kb: true, delayMs: DELAY }));
+    const three = (await pull({ kb: true, overlap: 3, delayMs: DELAY }));
+    check("overlap: three calls are in flight at once, never a fourth, and one at a time stays one", three.flight.most === 3 && one.flight.most === 1, [one.flight.most, three.flight.most]);
+    check("overlap: the pull with calls in flight side by side reduces to the snapshot the one-at-a-time pull reduces to",
+      three.summary.status === "ok" && isDeepStrictEqual(three.snapshot, one.snapshot) && isDeepStrictEqual(three.snapshot, base.snapshot), firstDiff(three.snapshot, one.snapshot));
+    const sorted = (argv) => argv.map((a) => a.join(" ")).sort();
+    check("overlap: the same calls are made, each once, whatever was in flight beside them",
+      isDeepStrictEqual(sorted(three.argv), sorted(one.argv)) && isDeepStrictEqual(three.summary.calls, one.summary.calls), [three.summary.calls, one.summary.calls]);
+    // The pace: a call's time is shared among the calls in flight beside it, so a family's seconds per call are what
+    // one more call adds to the pull's length. One at a time that is the call's own length; three at once, a third.
+    // The two fact families with the most calls: every call of theirs had others in flight beside it.
+    const busiest = ["template", "account"].filter((f) => (three.summary.measuredPace[f]?.calls ?? 0) >= 6);
+    const secondsOf = (run) => Object.values(run.summary.measuredPace).reduce((s, x) => s + x.calls * x.seconds, 0);
+    // What a pull KEEPS as its pace is each call's own length, whatever was in flight beside it (the plan that prices
+    // from it divides by the calls in flight then): the same figures one at a time and three at once.
+    check("overlap pace: the pace a pull keeps is each call's own length, the same with three in flight as one at a time, and carries no mark of how it ran",
+      busiest.length === 2 && Object.values(one.summary.measuredPace).every((x) => x.seconds === DELAY / 1000 && Object.keys(x).sort().join() === "calls,seconds") &&
+        Object.values(three.summary.measuredPace).every((x) => x.seconds === DELAY / 1000 && Object.keys(x).sort().join() === "calls,seconds") && secondsOf(three) === secondsOf(one),
+      [three.summary.measuredPace, secondsOf(three), secondsOf(one)]);
+    // What the PROGRESS line prices the calls left from is each call's share of the clock. The transport here says
+    // every call took 6 s (and answers in a few milliseconds): once no family is priced from the plan any more, a
+    // call left costs about 6 s one at a time and about 2 s with three in flight.
+    const SAID = 6000;
+    // The part of "left" priced from what the run measured (left less the plan's part), at its largest over the run:
+    // the same calls are left at that point either way, so the two runs differ by the price of a call alone.
+    const measuredLeft = (run) => Math.max(0, ...run.progressLines.map((x) => x.p.leftSeconds - x.p.planSeconds));
+    // A mass-send day at a small page: the account family is cut into many calls, so many are still left once every family has been seen.
+    const manyCalls = { variant: { massDay: true }, raw: { pageSize: 20 } };
+    const leftOne = measuredLeft((await pull({ ...manyCalls, delayMs: 5, saidMs: SAID })));
+    const leftThree = measuredLeft((await pull({ ...manyCalls, overlap: 3, delayMs: 5, saidMs: SAID })));
+    check("overlap progress: what is left is priced at each call's share of the clock — with three in flight the measured part of \"left\" is about a third of what it is one at a time, for the same calls",
+      leftOne > 120 && leftThree / leftOne > 0.2 && leftThree / leftOne < 0.5,
+      [leftOne, leftThree]);
+    check("overlap progress: the line ends by saying how many calls are in flight, and the record carries it; one at a time neither does (owner ruling 2026-12-13)",
+      three.progressLines.length >= 2 && three.progressLines.every((x) => x.p.atATime === 3 && x.line.endsWith(", 3 calls at a time") && /^progress: \d+ of about \d+ calls made this run · /.test(x.line)) &&
+        one.progressLines.length >= 2 && one.progressLines.every((x) => !("atATime" in x.p) && !/calls at a time/.test(x.line) && / at this run's pace(?: \(.*\))?$|not yet seen\)$/.test(x.line)),
+      [three.progressLines.at(-1)?.line, one.progressLines.at(-1)?.line]);
+    // A transport that stops holding calls side by side in the middle of a batch (a run that falls back to one CLI
+    // start per call there): the lanes thin out to one instead of queueing calls behind it, the progress line stops
+    // saying how many at a time, and the pull still reduces to the same snapshot.
+    const dropped = (await pull({ kb: true, overlap: 3, delayMs: 10, dropAfter: 30 }));
+    check("overlap dropped mid-batch: once the transport holds one call at a time the pull asks for one at a time (no call queued beside another), its later progress lines say nothing of calls at a time, and the snapshot is the same",
+      dropped.flight.most === 3 && dropped.flight.mostAfterDrop === 1 && dropped.summary.status === "ok" && isDeepStrictEqual(dropped.snapshot, base.snapshot) &&
+        dropped.progressLines.length >= 2 && !/calls at a time/.test(dropped.progressLines.at(-1).line),
+      [dropped.flight, dropped.summary.status, dropped.progressLines.at(-1)?.line]);
+    // The PLAN is priced for the calls the pull holds in flight: a family the pull asks for side by side at a third
+    // of its one-at-a-time price with three in flight; the reads that always run one after another, and what the
+    // plan proposes describe-batch should fetch (one after another too), at their own.
+    const planOne = (await pull({ kb: true, phase: "plan" })).summary.estimate;
+    const planThree = (await pull({ kb: true, phase: "plan", overlap: 3, delayMs: 5 })).summary.estimate;
+    const sideBySide = ["account", "template", "uniques-window", "click-json", "health-bounce-sample", "account-names"];
+    const oneAfterAnother = ["whoami", "programs", "schema", "describe", "sent-since", "account-lookup", "account-pick", "account-days"];
+    // A shared price is kept to the millisecond.
+    const near = (a, b) => Math.abs(a - b) < 0.001 * 600;
+    const third = (s) => Math.round((s / 3) * 1000) / 1000;
+    check("overlap plan: with three calls in flight the plan prices each family the pull asks for side by side at a third of its one-at-a-time seconds, the one-after-another reads and the proposed describes and template fetches at their own, and says so (atATime); one at a time nothing moves",
+      planThree.atATime === 3 && planOne.atATime === undefined && sideBySide.filter((f) => f in planOne.secondsPerCall).length >= 4 && sideBySide.every((f) => !(f in planOne.secondsPerCall) || planThree.secondsPerCall[f] === third(planOne.secondsPerCall[f])) &&
+        oneAfterAnother.every((f) => planThree.secondsPerCall[f] === planOne.secondsPerCall[f]) &&
+        // The plan's own figure sums back from its recorded table and its calls by family.
+        Object.keys(planThree.full.byFamily).every((f) => f in planThree.secondsPerCall) && near(Object.entries(planThree.full.byFamily).reduce((s, [f, n]) => s + n * planThree.secondsPerCall[f], 0), planThree.full.seconds) && isDeepStrictEqual(planThree.thisRun.byFamily, planOne.thisRun.byFamily) &&
+        planThree.thisRun.seconds < planOne.thisRun.seconds * 0.5 && planThree.thisRun.seconds > planOne.thisRun.seconds / 3 - 1 &&
+        planThree.kb.refreshSeconds === planOne.kb.refreshSeconds && planThree.templates.secondsEach === planOne.templates.secondsEach && planThree.templates.seconds === planOne.templates.seconds,
+      [planThree.atATime, planThree.thisRun.seconds, planOne.thisRun.seconds, planThree.kb.refreshSeconds, planOne.kb.refreshSeconds]);
+    // The table itself, family by family (the plan's recorded table names only the families it counts, so the
+    // report runs a pull never asks for side by side are held here): shared, a family the pull runs in its lanes;
+    // at its own length, every read that decides what is asked next, named in the table or not.
+    const sharedAt3 = sharedSecondsTable({ account: 6, "sent-since": 6, "account-lookup": 6, "account-pick": 6, "account-days": 6, whoami: 6, programs: 6, schema: 6, describe: 6 }, 3);
+    check("the price table for three calls in flight: a family the pull asks for side by side at a third; sent-since, the account timeline's lookup, pick and day reads, the token read, the program list, the schemas and the describes at their own; a report-run family no table names at a third of the unpriced 7 s; and with one call in flight the table as it was given",
+      sharedAt3.account === 2 && ["sent-since", "account-lookup", "account-pick", "account-days", "whoami", "programs", "schema", "describe"].every((f) => sharedAt3[f] === 6) &&
+        sharedAt3["click-json"] === Math.round((7 / 3) * 1000) / 1000 && isDeepStrictEqual(sharedSecondsTable({ account: 6 }, 1), { account: 6 }),
+      sharedAt3);
+    // Failures are listed in the plan's order, not in the order the answers landed. Two kinds of fact call fail (the
+    // click detail, and every read of the survey object); the kind the plan makes FIRST is made to land last.
+    const CLICK = '"LinkClickedJson"';
+    const SURVEY_OBJECT = "survey_participant";
+    const twoFaults = [{ match: CLICK, kind: "generic", times: 99 }, { match: ["rp run", SURVEY_OBJECT], kind: "generic", times: 99 }];
+    const failedOne = (await pull({ kb: true, delayMs: 5, faults: twoFaults }));
+    const failIds = (run) => run.summary.failed.map((f) => f.id);
+    const firstIsClick = failedOne.summary.failed[0]?.family === "click-json";
+    const failedThree = (await pull({ kb: true, overlap: 3, delayMs: 5, faults: twoFaults, slow: { match: firstIsClick ? CLICK : SURVEY_OBJECT, ms: 150 } }));
+    const landed = failedThree.progress.filter((l) => / failed: /.test(l)).map((l) => l.split(" ")[0]);
+    check("overlap failures: the failed calls and the status are the one-at-a-time pull's, listed in the plan's order though they landed in another",
+      new Set(failedOne.summary.failed.map((f) => f.family)).size >= 2 && isDeepStrictEqual(failIds(failedThree), failIds(failedOne)) && !isDeepStrictEqual(landed, failIds(failedOne)) && isDeepStrictEqual([...landed].sort(), [...failIds(failedOne)].sort()) &&
+        failedThree.summary.status === "partial" && failedOne.summary.status === "partial",
+      [failedThree.summary.status, failIds(failedThree), failIds(failedOne), landed]);
+    // A health read that fails costs its part alone, in flight side by side as one at a time.
+    const healthFault = [{ match: ["rp run", '"BouncedReason"'], kind: "generic", times: 99 }];
+    const healthOne = (await pull({ kb: true, delayMs: 5, faults: healthFault }));
+    const healthThree = (await pull({ kb: true, overlap: 3, delayMs: 5, faults: healthFault }));
+    check("overlap health: a health read that fails is listed under its part and never among the pull's failures, the same parts and kinds as one at a time, and the snapshot is the same",
+      Object.keys(healthOne.summary.health.unread).length >= 1 && isDeepStrictEqual(healthThree.summary.health, healthOne.summary.health) && healthThree.summary.failed.length === 0 && healthThree.summary.status === "ok" && isDeepStrictEqual(healthThree.snapshot, healthOne.snapshot),
+      [healthThree.summary.status, healthThree.summary.health, healthOne.summary.health]);
+    // The login dies under calls in flight: the run stops once, what landed is kept, and the next run finishes it.
+    const stopDir = join(ROOT, "overlap-resume");
+    const stoppedRun = (await pull({ kb: true, overlap: 3, delayMs: 5, runDir: stopDir, faults: [{ match: "rp run", kind: "auth", skip: 20, times: 9999 }] }));
+    const finished = (await pull({ kb: true, overlap: 3, delayMs: 5, runDir: stopDir }));
+    check("overlap stop: a login that dies under calls in flight stops the run as token-expired, with what is left priced, and the same run directory finishes to the same snapshot",
+      stoppedRun.summary.status === "token-expired" && stoppedRun.snapshot === null && stoppedRun.summary.remaining?.calls > 0 &&
+        finished.summary.status === "ok" && finished.summary.calls.reused >= 10 && isDeepStrictEqual(finished.snapshot, base.snapshot),
+      [stoppedRun.summary.status, stoppedRun.summary.stopped, finished.summary.status, finished.summary.calls]);
+    // Calls die of the login together while the token reads live (F-581's case): they share ONE read of it. The
+    // pull's first five report runs are the five count-first reads, asked for side by side: all five die once.
+    const sharedRead = (await pull({ kb: true, overlap: 5, delayMs: 30, faults: [{ match: "rp run", kind: "auth", times: 5 }] }));
+    const whoamis = (run) => run.argv.filter((a) => a.length === 1 && a[0] === "whoami").length;
+    check("overlap token re-read: five calls that die of the login side by side share ONE read of the token, each is made once more, and the pull finishes to the same snapshot",
+      sharedRead.flight.most === 5 && whoamis(sharedRead) === 1 + 1 && sharedRead.summary.calls.retried === base.summary.calls.retried + 5 && sharedRead.progress.filter((l) => /reads live: trying once more/.test(l)).length === 5 &&
+        sharedRead.summary.status === "ok" && isDeepStrictEqual(sharedRead.snapshot, base.snapshot),
+      [whoamis(sharedRead), sharedRead.summary.calls, sharedRead.summary.status, sharedRead.flight.most]);
+  }
+
   // ── The token ────────────────────────────────────────────────────────────
   {
-    const dead = pull({ variant: { token: { state: "expired" } } });
+    const dead = (await pull({ variant: { token: { state: "expired" } } }));
     check("token pre-flight: an expired token stops the run at whoami, before any tenant call", dead.summary.status === "token-expired" && dead.argv.length === 1 && /gs-admin login/.test(dead.summary.stopped));
     const dir = join(ROOT, "resume-in-process");
-    const first = pull({ runDir: dir, faults: [{ match: "rp run", kind: "auth", skip: 12, times: 9999 }] });
+    const first = (await pull({ runDir: dir, faults: [{ match: "rp run", kind: "auth", skip: 12, times: 9999 }] }));
     check("an expired token stops cleanly: status token-expired, the calls already made kept, nothing reduced", first.summary.status === "token-expired" && first.snapshot === null && first.summary.calls.made > 12 && first.summary.failed.length === 0, first.summary);
-    const second = pull({ runDir: dir });
+    const second = (await pull({ runDir: dir }));
     check("…and stays resumable: the second run re-reads whoami, skips every call already answered, makes only the rest, and reduces to the baseline's facts",
-      second.summary.status === "ok" && second.summary.calls.reused >= 12 && second.summary.calls.made + second.summary.calls.reused === base.summary.calls.made - base.summary.calls.retried + base.summary.calls.reused + 1 && second.argv[0][0] === "whoami" && isDeepStrictEqual(second.snapshot.facts, pull({}).snapshot.facts), [second.summary.calls, base.summary.calls]);
+      second.summary.status === "ok" && second.summary.calls.reused >= 12 && second.summary.calls.made + second.summary.calls.reused === base.summary.calls.made - base.summary.calls.retried + base.summary.calls.reused + 1 && second.argv[0][0] === "whoami" && isDeepStrictEqual(second.snapshot.facts, (await pull({})).snapshot.facts), [second.summary.calls, base.summary.calls]);
     // F-518 (reopened at S5-V's fourth sitting): a run stopped on the login prices what is LEFT of the plan, at or
     // below the whole, falling as calls land, also when the stop falls inside the account family after units were
     // cut (a mass-send program-day at a small page forces cuts down to the address rung, every piece of which the
     // estimator prices like the whole program-month). Each stop is a fresh run of the same plan, stopped later each time.
     const small = { pageSize: 20 };
     const mass = { massDay: true };
-    const whole = pull({ variant: mass, raw: small, phase: "plan" }).summary.estimate.thisRun;
-    const totalRp = rpRuns(pull({ variant: mass, raw: small }).argv).length;
-    const stops = [0.15, 0.3, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95].map((f, i) => {
+    const whole = (await pull({ variant: mass, raw: small, phase: "plan" })).summary.estimate.thisRun;
+    const totalRp = rpRuns((await pull({ variant: mass, raw: small })).argv).length;
+    const stops = await mapSeq([0.15, 0.3, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95], async (f, i) => {
       const runDir = join(ROOT, `f518-${i}`);
-      const stoppedRun = pull({ variant: mass, raw: small, runDir, faults: [{ match: "rp run", kind: "auth", skip: Math.floor(totalRp * f), times: 9999 }] });
+      const stoppedRun = (await pull({ variant: mass, raw: small, runDir, faults: [{ match: "rp run", kind: "auth", skip: Math.floor(totalRp * f), times: 9999 }] }));
       const log = readFileSync(join(runDir, "fetch-log.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
-      const remaining = pull({ variant: mass, raw: small, runDir, phase: "plan" }).summary.estimate.thisRun.remaining;
+      const remaining = (await pull({ variant: mass, raw: small, runDir, phase: "plan" })).summary.estimate.thisRun.remaining;
       return { status: stoppedRun.summary.status, made: stoppedRun.summary.calls.made, accountCut: log.some((r) => r.family === "account" && (r.truncated || r.status === "split")), remaining, atStop: stoppedRun.summary.remaining };
     });
     check("F-518 a stopped run's remainder is never above the whole and falls as calls land: eight stops of the same plan, later each time, some inside the account family after its units were cut, each priced at or below the plan, none above the stop before it, and below the whole once anything was made; the stop carries the same remainder the resume's plan prices",
@@ -570,7 +713,7 @@ try {
         stops.every((s, i) => i === 0 || (s.remaining.calls <= stops[i - 1].remaining.calls && s.remaining.seconds <= stops[i - 1].remaining.seconds)) && stops.every((s) => isDeepStrictEqual(s.atStop, s.remaining)),
       { whole: { calls: whole.calls, seconds: whole.seconds, units: whole.units }, stops: stops.map((s) => [s.made, s.accountCut, s.remaining.calls, s.remaining.seconds, s.remaining.units]) });
     let clock = 0;
-    const short = pull({ variant: { token: { state: "valid", seconds: 60 } }, now: () => (clock += 5000) });
+    const short = (await pull({ variant: { token: { state: "valid", seconds: 60 } }, now: () => (clock += 5000) }));
     check("a run that would outlast the token stops before the call that would cross it, and says so", short.summary.status === "token-expired" && /would expire/.test(short.summary.stopped) && short.argv.length < 12 && short.argv.length > 2, [short.summary, short.argv.length]);
     check("parseWhoami decides on the lines, never the exit code: valid with its seconds, expired, none, and the host from Base URL",
       isDeepStrictEqual(parseWhoami("Base URL: https://acme.gainsightcloud.com\nToken: valid (expires in 3252s)"), { tokenState: "valid", expiresInSeconds: 3252, baseUrl: "https://acme.gainsightcloud.com", host: "acme.gainsightcloud.com" }) &&
@@ -582,9 +725,9 @@ try {
     const t = buildTenant({ dropSchemaField: { object: "email_log_v2", field: "AddressType" } });
     const all = JSON.parse(answer(["--json", "rp", "run", "--object", "email_log_v2", "--show-fields", '[{"name":"Gsid","aggregation":"COUNT"}]', "--where-filters", '{"conditions":[{"leftOperand":{"fieldName":"AddressType"},"operator":"EQ","rightOperand":{"value":"To"}}]}', "--page-size", "10"], t).stdout)[0].count_of_email_log_v2_Gsid.v;
     check("the hazard the rule exists for: a where-filter on a field the schema lacks is silently dropped and the query widens (CC copies come back)", all === t.tables.email_log_v2.length);
-    const p = pull({ variant: { dropSchemaField: { object: "email_log_v2", field: "AddressType" } } });
+    const p = (await pull({ variant: { dropSchemaField: { object: "email_log_v2", field: "AddressType" } } }));
     check("every filter field is validated against rp schema first: the run refuses, naming the field, before any rp run is made", /email_log_v2\.AddressType \(filter\) is not in the object's schema/.test(String(p.error?.message)) && rpRuns(p.argv).length === 0, String(p.error?.message));
-    const noSurvey = pull({ variant: { noSurveyObject: true } });
+    const noSurvey = (await pull({ variant: { noSurveyObject: true } }));
     check("an object with no schema is read as unavailable, not as empty: responses are unknown for every program and no survey call is made",
       noSurvey.summary.status === "ok" && Object.values(noSurvey.snapshot.meta.metricAvailability.responses.programs).every((x) => x.state === "unknown" && x.evidence.surveyParticipants === null) && !rpRuns(noSurvey.argv).some((a) => flag(a, "--object") === "survey_participant") && noSurvey.snapshot.caveats.some((c) => c.id === "responses-unreadable"));
   }
@@ -592,12 +735,12 @@ try {
   // ── Selectors ─────────────────────────────────────────────────────────────
   {
     check("a CRLF id list works: parseIdList strips the carriage returns and a BOM", isDeepStrictEqual(parseIdList(String.fromCharCode(0xfeff) + "p-onboard\r\np-nps\r\n\r\n"), ["p-onboard", "p-nps"]));
-    const byIds = pull({ raw: { ids: parseIdList("p-onboard\r\np-nps\r\n") } });
+    const byIds = (await pull({ raw: { ids: parseIdList("p-onboard\r\np-nps\r\n") } }));
     check("…and the ids select exactly those programs, with no carriage return reaching a filter; the rest are counted as unselected",
       isDeepStrictEqual(byIds.snapshot.dimensions.programs.map((p) => p.id), ["p-nps", "p-onboard"]) && !byIds.argv.some((a) => a.join(" ").includes("\\r")) && byIds.snapshot.honesty.excluded.unselectedPrograms.programs === 4 && byIds.snapshot.honesty.excluded.unselectedPrograms.sent > 0);
-    const byName = pull({ raw: { names: ["acme old promo"] } });
+    const byName = (await pull({ raw: { names: ["acme old promo"] } }));
     check("--name selects by program name, case-insensitively", isDeepStrictEqual(byName.snapshot.dimensions.programs.map((p) => p.id), ["p-promo"]));
-    const since = pull({ raw: { sentSince: "40d" } });
+    const since = (await pull({ raw: { sentSince: "40d" } }));
     const cut = "2026-08-06";
     const want = [...new Set(since.tenant.tables.email_log_v2.filter((r) => r.Source === "Advanced Outreach" && r.AddressType === "To" && r.ExecutedDate.slice(0, 10) >= cut && r.SourceId !== "p-gone").map((r) => r.SourceId))].sort();
     check("--sent-since picks only programs with a send since then, resolved from one cheap tenant-wide call, and is separate from the reporting window: the picked programs keep all 13 months",
@@ -618,8 +761,8 @@ try {
     check("the clicker's ip is dropped at fetch time, and so are the URLs: no payload file on disk holds either", !files.includes("203.0.113.") && !files.includes("example.com/guide") && !files.includes("unsubscribe?") && base.tenant.tables.email_log_v2.some((r) => r.LinkClickedJson?.includes("203.0.113.")));
     check("clicked sends are counted honestly: content, non-content only, unreadable and detail-missing add up to the clicked sends pulled",
       S.honesty.clicks.clickedSends === S.honesty.clicks.withContentClick + S.honesty.clicks.nonContentOnly + S.honesty.clicks.unreadable + S.honesty.clicks.detailMissing && S.honesty.clicks.nonContentOnly > 0 && S.honesty.clicks.withContentClick === O.rows.filter((r) => r._contentClick).length, S.honesty.clicks);
-    const raw = pull({ variant: { rawClickJson: true } });
-    check("a tenant whose LinkClickedJson has no wrapper reduces to the same facts", isDeepStrictEqual(raw.snapshot.facts, pull({}).snapshot.facts));
+    const raw = (await pull({ variant: { rawClickJson: true } }));
+    check("a tenant whose LinkClickedJson has no wrapper reduces to the same facts", isDeepStrictEqual(raw.snapshot.facts, (await pull({})).snapshot.facts));
 
     // The five R19 fixtures, on one pull: no click is recorded from December
     // 2025 on, and TPL-1's reading (supplied here by hand) covers three templates.
@@ -630,11 +773,11 @@ try {
       "tpl-welcome": { reading: "links-none-tracked", asOf: "2026-09-01" },
       "tpl-unlisted": { reading: "unreadable", asOf: "2026-09-01" },
     };
-    const five = pull({ linkSettings }).snapshot;
+    const five = (await pull({ linkSettings })).snapshot;
     const R = copyOf(five);
     const row = (t, f = (_row) => true) => R.facts.byTemplate.find((r) => r.templateId === t && f(r));
     check("R19 fixture 1: content-link clicks in the period → tracked, and the count is the count", clickAvailability(R, "tpl-welcome").state === "tracked" && readClicked(R, row("tpl-welcome", (r) => r.clicked > 0)).value > 0);
-    const hist = pull({ variant: { noClicksFrom: "2025-12-01" }, linkSettings }).snapshot;
+    const hist = (await pull({ variant: { noClicksFrom: "2025-12-01" }, linkSettings })).snapshot;
     const quiet = hist.facts.byTemplate.find((r) => r.templateId === "tpl-promo" && r.month === "2025-12" && r.recipientClass === "external");
     check("R19 fixture 2: clicks in the template's history but none in the period → tracked at 0: a real 0",
       clickAvailability(hist, "tpl-promo").state === "tracked" && clickAvailability(hist, "tpl-promo").evidence.clickHistory.lastMonth === "2025-11" && quiet.delivered > 0 && isDeepStrictEqual(readClicked(hist, quiet), { state: "tracked", value: 0 }));
@@ -646,7 +789,7 @@ try {
     // Since TPL-1 the KB doc's own reading decides a never-clicked template: tpl-renew's doc says links, none tracked.
     check("unsubscribe-link clicks never count as evidence: a template whose only recorded clicks are on the unsubscribe link has no click history, and its sends count 0 clicked; its state is then the KB doc's reading (links, none tracked: not-tracked), never tracked",
       base.tenant.tables.email_log_v2.some((r) => r.EmailTemplateId === "tpl-renew" && r.LinkClickedCount > 0) && clickAvailability(S, "tpl-renew").state === "not-tracked" && clickAvailability(S, "tpl-renew").evidence.clickHistory.everClicked === false && clickAvailability(S, "tpl-renew").evidence.linkSettings.reading === "links-none-tracked" &&
-        clickAvailability(pull({}).snapshot, "tpl-renew").state === "unknown" && S.facts.byTemplate.filter((r) => r.templateId === "tpl-renew").every((r) => r.clicked === 0));
+        clickAvailability((await pull({})).snapshot, "tpl-renew").state === "unknown" && S.facts.byTemplate.filter((r) => r.templateId === "tpl-renew").every((r) => r.clicked === 0));
     check("click history decides before the link settings: a clicked template stays tracked whatever the reading says", clickAvailability(R, "tpl-welcome").state === "tracked" && clickAvailability(R, "tpl-welcome").evidence.linkSettings.reading === "links-none-tracked");
     // ENG-1's accessor floor.
     const states = new Set(Object.values(R.meta.metricAvailability.clicks.templates).map((t) => t.state));
@@ -688,8 +831,8 @@ try {
     const INPUT = [OWN_SITE_UNSUBSCRIBE];
     const LINKS = [parseUnsubscribeLink(OWN_SITE_UNSUBSCRIBE)];
     const variant = { ownSiteUnsub: true };
-    const off = pull({ variant });
-    const on = pull({ variant, raw: { unsubscribeLinks: INPUT } });
+    const off = (await pull({ variant }));
+    const on = (await pull({ variant, raw: { unsubscribeLinks: INPUT } }));
     const A = off.snapshot;
     const B = on.snapshot;
     const tpl = (s) => factMap(s.facts.byTemplate, (r) => [r.programId, r.templateId, r.month, r.recipientClass]);
@@ -724,8 +867,8 @@ try {
     check("F-470: a mailto link to a named host is never counted as a link the input named", readLinkClicks('[{"url":"mailto:cs@acme.com","clickedCount":1}]', ["acme.com"]).byInput === 0 && readLinkClicks('[{"url":"https://www.acme.com/x","clickedCount":1}]', ["acme.com"]).byInput === 1);
     {
       // A run directory written before the input existed: its parameters have no list at all.
-      const old = loadRun(pull({ previous: copyOf(pull({ variant: { cutoff: "2026-08-16" }, raw: { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" } }).snapshot) }).runDir, {});
-      const prevAgain = copyOf(pull({ variant: { cutoff: "2026-08-16" }, raw: { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" } }).snapshot);
+      const old = loadRun((await pull({ previous: copyOf((await pull({ variant: { cutoff: "2026-08-16" }, raw: { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" } })).snapshot) })).runDir, {});
+      const prevAgain = copyOf((await pull({ variant: { cutoff: "2026-08-16" }, raw: { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" } })).snapshot);
       delete old.params.unsubscribeLinks;
       delete prevAgain.meta.params.unsubscribeLinks;
       check("F-470: parameters with no unsubscribe list at all read as none, not as a change: a selective pull still reduces as selective", reduceEngagement({ ...old, previous: prevAgain, previousStore: storeOf(prevAgain) }).meta.refresh.mode === "selective");
@@ -738,14 +881,14 @@ try {
       check(`F-470: resolveParams refuses an --unsubscribe-link that names no web host (${JSON.stringify(bad)})`, /--unsubscribe-link takes a link or a host/.test(msg), msg);
     }
     // A change to the input forces a full refresh, and click evidence classified under the old input is not carried.
-    const prevOwn = copyOf(pull({ variant: { ...variant, cutoff: "2026-08-16" }, raw: { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" } }).snapshot);
-    const same = pull({ variant, previous: prevOwn }).snapshot;
-    const changed = pull({ variant, raw: { unsubscribeLinks: INPUT }, previous: prevOwn }).snapshot;
+    const prevOwn = copyOf((await pull({ variant: { ...variant, cutoff: "2026-08-16" }, raw: { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" } })).snapshot);
+    const same = (await pull({ variant, previous: prevOwn })).snapshot;
+    const changed = (await pull({ variant, raw: { unsubscribeLinks: INPUT }, previous: prevOwn })).snapshot;
     check("F-470: a change to the unsubscribe links forces a full refresh, and says so (carried months were classified under the old input)",
       same.meta.refresh.mode === "selective" && changed.meta.refresh.mode === "full" && /unsubscribe links changed/.test(changed.meta.refresh.why) && changed.facts.byTemplate.every((r) => r.provenance === "pulled") && isDeepStrictEqual(changed.facts, B.facts), changed.meta.refresh);
     check("F-470: click evidence classified under the old input is not carried: the template the previous snapshot called tracked on unsubscribe clicks reads unknown after the change, and tracked while the input is unchanged",
       clickAvailability(prevOwn, "tpl-prefs").state === "tracked" && clickAvailability(same, "tpl-prefs").state === "tracked" && clickAvailability(changed, "tpl-prefs").state === "unknown" && isDeepStrictEqual(changed.meta.metricAvailability, B.meta.metricAvailability));
-    const back = pull({ variant, previous: copyOf(B), phase: "plan" }).summary.estimate;
+    const back = (await pull({ variant, previous: copyOf(B), phase: "plan" })).summary.estimate;
     check("F-470: dropping the input is a change too: a snapshot pulled with it is not carried into a run without it", back.mode === "full" && /unsubscribe links changed/.test(back.why), back);
   }
 
@@ -754,7 +897,7 @@ try {
     // The CLI's key, spelled here on its own (R-10): object and field name, a
     // lookup path by the object its last hop lands on and its leaf.
     const keyOf = (object, e) => (e.fieldPath ? `${e.fieldPath.hops.at(-1).to}::${e.fieldPath.leaf}` : `${object}::${e.name}`);
-    const own = pull({ variant: { ownSiteUnsub: true }, raw: { unsubscribeLinks: [OWN_SITE_UNSUBSCRIBE] } });
+    const own = (await pull({ variant: { ownSiteUnsub: true }, raw: { unsubscribeLinks: [OWN_SITE_UNSUBSCRIBE] } }));
     const all = [...every, ...rpRuns(own.argv)];
     const colliding = all.filter((a) => { const q = parsed(a); const g = new Set(q.group.map((e) => keyOf(q.object, e))); return q.show.some((e) => g.has(keyOf(q.object, e))); });
     const families = new Set([base, stepPull].flatMap((p) => readFileSync(join(p.runDir, "fetch-log.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l))).map((r) => r.family));
@@ -781,7 +924,7 @@ try {
 
   // ── F-472 · a program-day larger than the page ────────────────────────────
   {
-    const big = pull({ variant: { massDay: true }, raw: { pageSize: 20 } });
+    const big = (await pull({ variant: { massDay: true }, raw: { pageSize: 20 } }));
     const B = big.snapshot;
     const day = big.tenant.tables.email_log_v2.filter((r) => r.SourceId === "p-blast");
     const partition = day.filter((r) => r.IsOpened === "YES" && r.IsSent === "YES");
@@ -810,7 +953,7 @@ try {
     let depth = 0;
     for (let next = splitUnit(last); next; next = splitUnit(last)) { last = next[0]; depth++; }
     check("the ladder still ends: when the characters run out there is nothing left to split on, and the unit fails loudly instead of looping", depth > 30 && depth < 60 && splitUnit(last) === null);
-    const tiny = pull({ variant: { massDay: true }, raw: { pageSize: 2 }, phase: "all" });
+    const tiny = (await pull({ variant: { massDay: true }, raw: { pageSize: 2 }, phase: "all" }));
     check("a unit no cut can bring under the page is still a failed unit and a partial run: no snapshot is built from a truncated answer",
       tiny.summary?.status === "partial" && tiny.snapshot === null && tiny.summary.failed.some((x) => x.kind === "truncated" && /nothing left to split on/.test(x.stderr)), tiny.summary?.status ?? String(tiny.error));
   }
@@ -841,7 +984,7 @@ try {
     check("F-473: every send with no company link is counted once, in its program's no-company-link rows, and the honesty count says how many",
       S.honesty.noCompanyLink.sent === all && S.facts.byAccount.filter((r) => r.bucket === "no-company-link").reduce((x, r) => x + r.sent, 0) === all && all > 30);
     const variant = { orphanClicks: true };
-    const oc = pull({ variant });
+    const oc = (await pull({ variant }));
     const OC = oracle(oc.tenant, oc.snapshot);
     const orphanClicked = OC.rows.filter((r) => r.GsCompanyId == null && r._contentClick).length;
     check("F-473: a clicked send with no company link is attributed like any other: clicked counts equal a straight count, in the template table and in the no-company-link rows",
@@ -882,7 +1025,7 @@ try {
     check("F-475: the same difference in a closed month is still a failure: reconciled false, the mismatch counted and shown, and no drift",
       closed.reconciliation.ok === false && c(closed, "templates-sum-to-program").mismatches === 1 && c(closed, "templates-sum-to-program").drift === 0 && closed.caveats.some((x) => x.id === "reconciliation-mismatch") && !closed.caveats.some((x) => x.id === "incomplete-period-drift"));
     check("F-475: a clean pull has no drift and no drift caveat, and every check carries the count", S.reconciliation.checks.every((x) => x.drift === 0 && x.driftExamples.length === 0) && !S.caveats.some((x) => x.id === "incomplete-period-drift"));
-    const moved = pull({ raw: { incompleteFrom: "2026-08-10" } });
+    const moved = (await pull({ raw: { incompleteFrom: "2026-08-10" } }));
     const input = loadRun(moved.runDir, {});
     const tu = input.units.find((u) => u.family === "template" && u.cls === "all" && u.rows.some((r) => r.summarize_month_of_email_log_v2_ExecutedDate.k.startsWith("2026-08")));
     tu.rows.find((r) => r.summarize_month_of_email_log_v2_ExecutedDate.k.startsWith("2026-08")).count_of_email_log_v2_Gsid.v += 1;
@@ -893,11 +1036,11 @@ try {
   {
     const variant = { massDay: true };
     const raw = { pageSize: 50 };
-    const full = pull({ variant, raw });
-    const flat = pull({ raw });
+    const full = (await pull({ variant, raw }));
+    const flat = (await pull({ raw }));
     const within = (est, actual) => est <= actual * 2 && actual <= est * 2;
     // The calls plan makes before the estimate (whoami, the list, schemas, the four cheap reads, the describes of the two unlisted programs).
-    const cheapCalls = pull({ raw, phase: "plan" }).summary.calls.made;
+    const cheapCalls = (await pull({ raw, phase: "plan" })).summary.calls.made;
     const callsAfterPlan = (run) => run.summary.calls.made - cheapCalls;
     check("F-476 fixture: at this page the mass-send program-day splits the account grain, and the same pull without it is priced within 2x of the calls it took (its click detail splits at this page too, and the estimate prices that from the count-first read)",
       factSplits(full) > factSplits(flat) + 3 && within(flat.summary.estimate.thisRun.calls, callsAfterPlan(flat)) && flat.summary.estimate.thisRun.calls > flat.summary.estimate.thisRun.units, [flat.summary.calls, flat.summary.estimate.thisRun, full.summary.calls]);
@@ -905,8 +1048,8 @@ try {
     const afterPlan = callsAfterPlan(full);
     check("F-476: plan prices the splits it will meet: on a tenant with a mass-send day the estimated calls are within 2x of the calls the facts actually took, and above the count of unsplit units",
       planned.calls > planned.units && within(planned.calls, afterPlan) && planned.byFamily.account > flat.summary.estimate.thisRun.byFamily.account + 3 && planned.seconds > flat.summary.estimate.thisRun.seconds, [planned, afterPlan, full.summary.calls]);
-    const prev = copyOf(pull({ variant: { cutoff: "2026-08-16" }, raw: { ...raw, today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" } }).snapshot);
-    const sel = pull({ variant: { massDay: true, massMonth: "2026-09" }, raw, previous: prev });
+    const prev = copyOf((await pull({ variant: { cutoff: "2026-08-16" }, raw: { ...raw, today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" } })).snapshot);
+    const sel = (await pull({ variant: { massDay: true, massMonth: "2026-09" }, raw, previous: prev }));
     const selPlanned = sel.summary.estimate.thisRun;
     const selActual = callsAfterPlan(sel);
     check("F-476: the selective refresh, the pull users run most, is priced the same way: its estimate is within 2x of what it took when the re-pull months hold the mass-send day",
@@ -921,7 +1064,7 @@ try {
   // ── The account grain is optional, and off unless asked for (it is most of a pull's calls) ──
   {
     const OFF = { accounts: { ...ACC, pull: false } };
-    const off = pull({ kb: true, raw: OFF });
+    const off = (await pull({ kb: true, raw: OFF }));
     const N = off.snapshot;
     const families = (p) => new Set(readFileSync(join(p.runDir, "fetch-log.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).family));
     const ACCOUNT_FAMILIES = ["account", "account-nolink", "account-names"];
@@ -950,51 +1093,51 @@ try {
         base.summary.estimate.accounts.addsCalls > 0 && base.summary.estimate.accounts.addsSeconds > 0 && base.summary.estimate.thisRun.calls - off.summary.estimate.thisRun.calls === base.summary.estimate.accounts.addsCalls &&
         base.summary.estimate.thisRun.seconds - off.summary.estimate.thisRun.seconds === base.summary.estimate.accounts.addsSeconds, [off.summary.estimate.accounts, base.summary.estimate.accounts]);
     const AUG = { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" };
-    const prevOff = copyOf(pull({ variant: { cutoff: "2026-08-16" }, raw: { ...AUG, ...OFF } }).snapshot);
-    const later = pull({ previous: prevOff });
+    const prevOff = copyOf((await pull({ variant: { cutoff: "2026-08-16" }, raw: { ...AUG, ...OFF } })).snapshot);
+    const later = (await pull({ previous: prevOff }));
     // The judge of "correct": the same month's snapshot WITH accounts, refreshed in full. Both remember the same
     // click history (a click month that has left the window), so the two must agree on everything but the stated reason.
-    const prevOn = copyOf(pull({ variant: { cutoff: "2026-08-16" }, raw: AUG }).snapshot);
-    const first = pull({ previous: prevOn, raw: { forceFull: true } });
+    const prevOn = copyOf((await pull({ variant: { cutoff: "2026-08-16" }, raw: AUG })).snapshot);
+    const first = (await pull({ previous: prevOn, raw: { forceFull: true } }));
     const sansRefresh = (snap) => ({ ...snap, meta: { ...snap.meta, refresh: { ...snap.meta.refresh, why: null } } });
     check("accounts can be ADDED on a later pass: turning them on over a snapshot that holds none is a full refresh that says what it did, and the snapshot equals a full refresh over the same month's snapshot WITH accounts",
       later.snapshot.meta.refresh.mode === "full" && /accounts were switched on and the previous snapshot holds none, so every table is pulled again/.test(later.snapshot.meta.refresh.why) && later.snapshot.meta.refresh.carriedMonths.length === 0 &&
         isDeepStrictEqual(sansRefresh(later.snapshot), sansRefresh(first.snapshot)) && later.snapshot.facts.byAccount.length > 0 && later.snapshot.reconciliation.checks.some((c) => c.id === "accounts-sum-to-program" && c.ok), [later.snapshot.meta.refresh.why, firstDiff(sansRefresh(later.snapshot), sansRefresh(first.snapshot))]);
-    const stay = pull({ previous: prevOff, raw: OFF });
+    const stay = (await pull({ previous: prevOff, raw: OFF }));
     check("…and a refresh that keeps them off stays selective, with no account call and the marker still set", stay.snapshot.meta.refresh.mode === "selective" && stay.snapshot.facts.byAccount.length === 0 && !ACCOUNT_FAMILIES.some((x) => families(stay).has(x)) && stay.snapshot.meta.accounts.pulled === false);
-    const offPlan = pull({ previous: prevOff, raw: OFF, phase: "plan" }).summary.estimate;
-    const onPlan = pull({ previous: prevOff, phase: "plan" }).summary.estimate;
+    const offPlan = (await pull({ previous: prevOff, raw: OFF, phase: "plan" })).summary.estimate;
+    const onPlan = (await pull({ previous: prevOff, phase: "plan" })).summary.estimate;
     // The per-program health samples ride this run (a full refresh re-samples what a selective one carries): the account grain's cost is read without them.
     const sansSamples = (e) => { const sp = e.health.samples; const n = sp.participantFailures.planned + sp.bounceReasons.planned; return { calls: e.thisRun.calls - n, seconds: e.thisRun.seconds - sp.participantFailures.planned * sp.participantFailures.secondsEach - sp.bounceReasons.planned * sp.bounceReasons.secondsEach }; };
     check("the cost of ADDING accounts is the cost of the refresh that adds them: over a snapshot that holds none, a selective plan with accounts off prints what the full refresh with accounts would add to it, not the account calls of a selective one",
       offPlan.mode === "selective" && onPlan.mode === "full" && offPlan.accounts.addsCalls === sansSamples(onPlan).calls - sansSamples(offPlan).calls && offPlan.accounts.addsSeconds === sansSamples(onPlan).seconds - sansSamples(offPlan).seconds &&
         offPlan.accounts.addsCalls > base.summary.estimate.accounts.addsCalls, [offPlan.accounts, offPlan.thisRun, onPlan.thisRun]);
-    const oldRun = pull({});
+    const oldRun = (await pull({}));
     const oldParams = JSON.parse(readFileSync(join(oldRun.runDir, "run.json"), "utf8"));
     delete oldParams.params.accounts.pull;
     writeFileSync(join(oldRun.runDir, "run.json"), JSON.stringify(oldParams));
     check("a run directory fetched before the switch existed pulled the account grain, and reduces to the snapshot it always did: the account table filled and the marker saying pulled",
       isDeepStrictEqual(reduceEngagement(loadRun(oldRun.runDir, { cliVersion: "fixture", pluginVersion: "fixture" })), oldRun.snapshot) && oldRun.snapshot.facts.byAccount.length > 0);
-    const offOtherCounts = pull({ previous: prevOff, raw: { accounts: { ...ACC, pull: false, busiest: 9 } }, phase: "plan" }).summary.estimate;
+    const offOtherCounts = (await pull({ previous: prevOff, raw: { accounts: { ...ACC, pull: false, busiest: 9 } }, phase: "plan" })).summary.estimate;
     check("with accounts off the selection numbers decide nothing: changing one does not force a full refresh", offOtherCounts.mode === "selective", offOtherCounts.why);
-    const dropped = pull({ previous: prevOn, raw: OFF, phase: "plan" }).summary.estimate;
+    const dropped = (await pull({ previous: prevOn, raw: OFF, phase: "plan" })).summary.estimate;
     const legacy = copyOf(prevOn);
     delete legacy.meta.accounts;
     delete legacy.meta.params.accounts.pull;
-    const overLegacy = pull({ previous: legacy });
+    const overLegacy = (await pull({ previous: legacy }));
     check("turning accounts off over a snapshot that has them is a full refresh too, and says so", dropped.mode === "full" && /accounts were switched off, so every table is pulled again without them/.test(dropped.why), dropped.why);
     check("a snapshot made before the switch existed counts as having pulled accounts: it carries no marker, reads as pulled, a refresh with accounts on carries from it, and one with accounts off is a full refresh",
       isDeepStrictEqual(accountAvailability(legacy), { pulled: true, reason: null }) && overLegacy.snapshot.meta.refresh.mode === "selective" && overLegacy.snapshot.facts.byAccount.some((r) => r.provenance === "carried") &&
-        pull({ previous: legacy, raw: OFF, phase: "plan" }).summary.estimate.mode === "full", overLegacy.snapshot.meta.refresh);
+        (await pull({ previous: legacy, raw: OFF, phase: "plan" })).summary.estimate.mode === "full", overLegacy.snapshot.meta.refresh);
     check("accountAvailability is the one reader of the marker: the reason when the grain was not pulled, pulled when it was", isDeepStrictEqual(accountAvailability(N), { pulled: false, reason: "accounts-off" }) && isDeepStrictEqual(accountAvailability(S), { pulled: true, reason: null }));
-    const offSteps = pull({ kb: true, raw: { ...OFF, stepDetail: true } }).snapshot;
+    const offSteps = (await pull({ kb: true, raw: { ...OFF, stepDetail: true } })).snapshot;
     check("accounts off with step detail on: the step table is whole and reconciles, and the two markers are independent", offSteps.facts.byStep.length > 0 && offSteps.reconciliation.ok && offSteps.meta.participantRecords.pulled === true && offSteps.meta.accounts.pulled === false && isDeepStrictEqual(offSteps.facts.byStep, SS.facts.byStep));
   }
 
   // ── F-478 · nothing is read from a previous snapshot the refresh could never carry from ──
   {
     const AUG = { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" };
-    const prev = pull({ variant: { cutoff: "2026-08-16" }, raw: AUG }).snapshot;
+    const prev = (await pull({ variant: { cutoff: "2026-08-16" }, raw: AUG })).snapshot;
     // A previous snapshot that says something else in EVERY leaf a lookup could bring back, under the same ids:
     // every number moved, every boolean flipped, every name changed. Nothing here lists which lookups exist.
     const poison = (v, key = "") =>
@@ -1007,7 +1150,7 @@ try {
     const earlier = poisoned((p) => { for (const c of p.reconciliation.checks) { delete c.drift; delete c.driftExamples; } });
     const own = poisoned(() => {});
     // The fallbacks are reached when this pull cannot name a template or an account itself: take the names out of what it fetched.
-    const run = pull({});
+    const run = (await pull({}));
     const nameless = { ...run.input, units: run.input.units.filter((u) => u.family !== "account-names").map((u) => (u.family === "template" ? { ...u, rows: u.rows.map((row) => Object.fromEntries(Object.entries(row).filter(([k]) => !/EmailTemplateName$/.test(k)))) } : u)) };
     const reduceWith = (previous, params = nameless.params) => reduceEngagement({ ...nameless, params, previous });
     const sansWhy = (snap) => ({ ...snap, meta: { ...snap.meta, refresh: { ...snap.meta.refresh, why: null } } });
@@ -1025,7 +1168,7 @@ try {
     check("F-478 control: this tenant's OWN previous snapshot still gives its history to a full refresh — the same poisoned snapshot, under this tenant's host, supplies click history, template names, account names and its pull date",
       viaOwn.meta.refresh.mode === "full" && flipped.length > 0 && viaOwn.dimensions.templates.some((t) => /^OTHER /.test(t.name ?? "")) && viaOwn.dimensions.accounts.some((a) => /^OTHER /.test(a.name ?? "")) &&
         viaOwn.meta.refresh.previousPulledAt === prev.meta.pulledAt && !isDeepStrictEqual(sansWhy(viaOwn), sansWhy(reduceWith(null, forced))), [flipped, viaOwn.meta.refresh]);
-    const through = pull({ previous: foreign });
+    const through = (await pull({ previous: foreign }));
     check("F-478, through fetch as well: a pull given another tenant's snapshot makes exactly the calls a first pull makes and builds the same snapshot",
       isDeepStrictEqual(through.argv, run.argv) && isDeepStrictEqual(sansWhy(through.snapshot), sansWhy(run.snapshot)), through.snapshot.meta.refresh);
     // The sibling the report did not list: the unsubscribe-link gate on click history must hold on a usable snapshot too.
@@ -1050,7 +1193,7 @@ try {
   {
     const mutating = structuredClone(CATALOG);
     mutating.commands.find((c) => c.path === "report run").mutating = true;
-    const p = pull({ gate: makeGate({ catalog: mutating, hooksDir: join(PLUGIN, "hooks") }) });
+    const p = (await pull({ gate: makeGate({ catalog: mutating, hooksDir: join(PLUGIN, "hooks") }) }));
     check("the engine refuses any catalogued-mutating command before it is spawned: with `report run` flagged mutating, no rp run is ever made", /is MUTATING/.test(String(p.error?.message)) && rpRuns(p.argv).length === 0 && p.argv.length > 0, String(p.error?.message));
     check("the gate admits exactly the adapter's five reads and refuses the rest: a real mutating command, a read it never issues, and an unknown one",
       [...ENGAGEMENT_READ_PATHS].length === 5 && GATE(["whoami"]) === null && GATE(["--json", "rp", "run", "--object", "x"]) === null && GATE(["--json", "jo", "p", "describe", "--id", "x"]) === null &&
@@ -1060,10 +1203,10 @@ try {
 
   // ── Selective refresh ─────────────────────────────────────────────────────
   {
-    const prevPull = pull({ variant: { cutoff: "2026-08-16" }, raw: { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" } });
+    const prevPull = (await pull({ variant: { cutoff: "2026-08-16" }, raw: { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" } }));
     const prev = copyOf(prevPull.snapshot);
-    const full = pull({});
-    const sel = pull({ previous: prev });
+    const full = (await pull({}));
+    const sel = (await pull({ previous: prev }));
     const F = full.snapshot;
     const L = sel.snapshot;
     check("selective refresh: with a previous snapshot the re-pull horizon is the current month and the one before, and older months are carried",
@@ -1090,8 +1233,8 @@ try {
     const sameAccounts = (s) => [...new Set(s.facts.byAccount.filter((r) => r.bucket === "account" && r.programId === "p-onboard").map((r) => r.accountKey))].sort();
     check("a carried program keeps the accounts a full pull keeps (F-548: selected over its whole window, the carried months from the store), each with its whole row series across carried and pulled months, named", isDeepStrictEqual(sameAccounts(L), sameAccounts(F)) && L.dimensions.accounts.every((a) => a.name) && L.facts.byAccount.some((r) => r.bucket === "account" && r.programId === "p-onboard" && r.provenance === "carried"));
 
-    const late = pull({ variant: { lateOpens: true }, previous: prev }).snapshot;
-    const lateFull = pull({ variant: { lateOpens: true } }).snapshot;
+    const late = (await pull({ variant: { lateOpens: true }, previous: prev })).snapshot;
+    const lateFull = (await pull({ variant: { lateOpens: true } })).snapshot;
     const opened = (s, m) => s.facts.byTemplate.filter((r) => r.month === m).reduce((x, r) => x + r.opened, 0);
     check("carried months keep the counts of the pull that made them: opens arriving after it are not captured (the caveat's subject), while the re-pulled months do capture theirs",
       opened(late, "2026-03") === opened(prev, "2026-03") && opened(lateFull, "2026-03") > opened(late, "2026-03") && opened(late, "2026-08") === opened(lateFull, "2026-08"));
@@ -1103,7 +1246,7 @@ try {
     const listsOf = (s) => s.honesty.accountSelection.lists.map((l) => [l.kind, l.n, l.floor, l.per, l.segment, l.kept]);
     const rowsOf = (s) => s.facts.byAccount.map(({ provenance, pulledAt, ...r }) => r);
     const watchOf = (s) => buildReport(s, { all: true }).sections.find((x) => x.startsWith("## Account watch list")) ?? "";
-    const again = pull({ previous: copyOf(F) }).snapshot;
+    const again = (await pull({ previous: copyOf(F) })).snapshot;
     const againLists = again.honesty.accountSelection.lists;
     check("F-548 over unchanged data a selective refresh RANKS the customer lists and they equal a full pull's (kind, n, floor, per, segment, kept, in order), each ranked by this pull and carried from nothing; its account rows (every bucket, class and measure) and kept accounts equal the full pull's, with carried months among them; the report prints the lists with no carried line",
       again.meta.refresh.mode === "selective" && isDeepStrictEqual(listsOf(again), listsOf(F)) && againLists.length === 3 && againLists.every((l) => l.kept.length > 0 && l.selectedFrom === "every program" && l.rankedAt === again.meta.pulledAt && l.carriedFrom === null && l.notRanked === null) &&
@@ -1113,15 +1256,15 @@ try {
     check("F-548 a refresh a month after its previous pull (carried months from that pull's store, two months pulled) holds a full pull's lists and account rows: the selection is the full pull's, never the previous pull's",
       L.meta.refresh.mode === "selective" && isDeepStrictEqual(listsOf(L), listsOf(F)) && isDeepStrictEqual(rowsOf(L), rowsOf(F)) && !isDeepStrictEqual(listsOf(prev), listsOf(F)), [listsOf(L).map((l) => l[5]), listsOf(prev).map((l) => l[5])]);
     const CHANGED = { recentUnopened: true };
-    const moved = pull({ variant: CHANGED, previous: copyOf(F) }).snapshot;
-    const movedFull = pull({ variant: CHANGED }).snapshot;
+    const moved = (await pull({ variant: CHANGED, previous: copyOf(F) })).snapshot;
+    const movedFull = (await pull({ variant: CHANGED })).snapshot;
     check("F-548 over CHANGED data (no send of the pulled months opened) a selective refresh's lists and account rows equal a full pull's over the same data, and the lists moved from the previous pull's: membership follows the data, which a carried ranking never did",
       moved.meta.refresh.mode === "selective" && isDeepStrictEqual(listsOf(moved), listsOf(movedFull)) && isDeepStrictEqual(rowsOf(moved), rowsOf(movedFull)) && !isDeepStrictEqual(listsOf(movedFull), listsOf(F)),
       [listsOf(moved).map((l) => l[5]), listsOf(movedFull).map((l) => l[5]), listsOf(F).map((l) => l[5])]);
     const SEG = { ...ACC, fields: ["Industry"], lists: [{ kind: "most-engaged", n: 2, floor: 1 }, { kind: "least-engaged", n: 2, floor: 1, per: "Industry" }] };
-    const segFull = pull({ raw: { accounts: SEG } }).snapshot;
-    const segAgain = pull({ raw: { accounts: SEG }, variant: CHANGED, previous: copyOf(segFull) }).snapshot;
-    const segMovedFull = pull({ raw: { accounts: SEG }, variant: CHANGED }).snapshot;
+    const segFull = (await pull({ raw: { accounts: SEG } })).snapshot;
+    const segAgain = (await pull({ raw: { accounts: SEG }, variant: CHANGED, previous: copyOf(segFull) })).snapshot;
+    const segMovedFull = (await pull({ raw: { accounts: SEG }, variant: CHANGED })).snapshot;
     check("F-548 per-segment lists are ranked on a selective refresh too, over the kept accounts with the company fields the names call read for them (the newly listed ones included): equal to a full pull's over the same data, every segment",
       segAgain.meta.refresh.mode === "selective" && isDeepStrictEqual(listsOf(segAgain), listsOf(segMovedFull)) && segAgain.honesty.accountSelection.lists.filter((l) => l.per === "Industry").length > 1 && segAgain.dimensions.accounts.every((a) => a.attrs && "Industry" in a.attrs),
       [listsOf(segAgain), listsOf(segMovedFull)]);
@@ -1129,11 +1272,11 @@ try {
     // no hand step and no refusal; then the next refresh is selective again.
     const pre548 = withStore(copyOf(F), null);
     delete pre548.meta.accountStore;
-    const migrated = pull({ previous: pre548 });
-    const migratedPlan = pull({ previous: pre548, phase: "plan" }).summary.estimate;
-    const gone = pull({ previous: withStore(copyOf(F), null), phase: "plan" }).summary.estimate;
-    const notItsOwn = pull({ previous: withStore(copyOf(F), storeOf(prev)), phase: "plan" }).summary.estimate;
-    const afterMigration = pull({ previous: copyOf(migrated.snapshot) }).snapshot;
+    const migrated = (await pull({ previous: pre548 }));
+    const migratedPlan = (await pull({ previous: pre548, phase: "plan" })).summary.estimate;
+    const gone = (await pull({ previous: withStore(copyOf(F), null), phase: "plan" })).summary.estimate;
+    const notItsOwn = (await pull({ previous: withStore(copyOf(F), storeOf(prev)), phase: "plan" })).summary.estimate;
+    const afterMigration = (await pull({ previous: copyOf(migrated.snapshot) })).snapshot;
     check("F-548 migration: a snapshot made before the account store is continued by ONE full pull, said ('the customer lists need one full pull to start ranking on every refresh') and priced (the plan's this-run estimate is the full pull's), never a refusal; it writes a store, and the next refresh is selective again",
       migrated.error == null && migrated.snapshot.meta.refresh.mode === "full" && /the customer lists need one full pull to start ranking on every refresh/.test(migrated.snapshot.meta.refresh.why) &&
         migratedPlan.mode === "full" && migratedPlan.thisRun.calls === migratedPlan.full.calls && /start ranking on every refresh/.test(migratedPlan.why) &&
@@ -1144,7 +1287,7 @@ try {
     // F-529's root: a list change ranked from the store with no pull, over a SELECTIVE latest pull (the case the narrow path could not rank).
     const NEW_LISTS = [{ kind: "most-bounced", n: 3, floor: 0 }, { kind: "least-engaged", n: 2, floor: 3 }];
     const reranked = rankFromStore({ snapshot: again, store: storeOf(again), lists: NEW_LISTS });
-    const fullNew = pull({ raw: { accounts: { ...ACC, lists: NEW_LISTS } } }).snapshot;
+    const fullNew = (await pull({ raw: { accounts: { ...ACC, lists: NEW_LISTS } } })).snapshot;
     check("F-548 (F-529's root) a list change over a selective latest pull is ranked from its account store with no pull, and equals a full pull with the new lists over the same data: the lists, the account rows and the kept accounts; the pull's list echo is the new lists; the reconciliation is untouched",
       isDeepStrictEqual(listsOf(reranked.snapshot), listsOf(fullNew)) && isDeepStrictEqual(rowsOf(reranked.snapshot), rowsOf(fullNew)) && isDeepStrictEqual(reranked.snapshot.dimensions.accounts.map((a) => a.key), fullNew.dimensions.accounts.map((a) => a.key)) &&
         isDeepStrictEqual(reranked.snapshot.meta.params.accounts.lists, NEW_LISTS) && isDeepStrictEqual(reranked.snapshot.reconciliation, again.reconciliation) && reranked.snapshot.facts.byAccount.some((r) => r.provenance === "carried") &&
@@ -1159,28 +1302,28 @@ try {
     check("F-548 the account store is plain JSON, one cell per line (a file a person or a session reads), and reads back to the same cells; the snapshot records its size",
       storeText.split(String.fromCharCode(10)).length > storeOf(F).cells.length && isDeepStrictEqual(JSON.parse(storeText), storeOf(F)) && isDeepStrictEqual([...decodeAccountStore(JSON.parse(storeText)).keys()].sort(), [...decodeAccountStore(storeOf(F)).keys()].sort()) && storeOf(F).pulledAt === F.meta.pulledAt && F.meta.accountStore.cells === storeOf(F).cells.length);
 
-    const partialPrev = copyOf(pull({ variant: { cutoff: "2026-08-16" }, raw: { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00", ids: ["p-onboard", "p-nps", "p-renew", "p-pilot", "p-unlisted"] } }).snapshot);
-    const grown = pull({ previous: partialPrev });
+    const partialPrev = copyOf((await pull({ variant: { cutoff: "2026-08-16" }, raw: { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00", ids: ["p-onboard", "p-nps", "p-renew", "p-pilot", "p-unlisted"] } })).snapshot);
+    const grown = (await pull({ previous: partialPrev }));
     check("a program new to the snapshot is pulled for its whole window while the others are carried, and the totals still equal a full refresh",
       grown.snapshot.meta.refresh.mode === "selective" && grown.snapshot.meta.refresh.fullPrograms === 1 && sameMap(totals(grown.snapshot, "byTemplate"), totals(F, "byTemplate")) && sameMap(totals(grown.snapshot, "byAccount"), totals(F, "byAccount")) && grown.snapshot.facts.byTemplate.filter((r) => r.programId === "p-promo").every((r) => r.provenance === "pulled"), grown.snapshot.meta.refresh);
-    const stale = copyOf(pull({ variant: { cutoff: "2026-06-16" }, raw: { today: "2026-06-15", pulledAt: "2026-06-15T09:00:00-07:00" } }).snapshot);
-    const skipped = pull({ previous: stale }).snapshot;
+    const stale = copyOf((await pull({ variant: { cutoff: "2026-06-16" }, raw: { today: "2026-06-15", pulledAt: "2026-06-15T09:00:00-07:00" } })).snapshot);
+    const skipped = (await pull({ previous: stale })).snapshot;
     check("a skipped refresh re-pulls from the month the previous snapshot was pulled in, not only the horizon: that month was incomplete when it was pulled, and the months after it never were",
       isDeepStrictEqual(skipped.meta.refresh.pulledMonths, ["2026-06", "2026-07", "2026-08", "2026-09"]) && sameMap(totals(skipped, "byTemplate"), totals(F, "byTemplate")) && sameMap(totals(skipped, "byAccount"), totals(F, "byAccount")), skipped.meta.refresh);
-    const reasons = [
+    const reasons = await mapSeq([
       [{ raw: { forceFull: true } }, /asked for/],
       [{ raw: { internalDomains: ["acme.com", "example.net"] } }, /internal domains changed/],
       [{ raw: { unsubscribeLinks: [OWN_SITE_UNSUBSCRIBE] } }, /unsubscribe links changed/],
       [{ raw: { stepDetail: true } }, /step-detail switch changed/],
       [{ raw: { accounts: { ...ACC, busiest: 4 } } }, /account selection changed/],
       [{ raw: { from: "2025-06" } }, /starts later/],
-    ].map(([o, re]) => [pull({ ...o, previous: prev, phase: "plan" }).summary.estimate, re]);
+    ], async ([o, re]) => [(await pull({ ...o, previous: prev, phase: "plan" })).summary.estimate, re]);
     check("a previous snapshot the new pull cannot extend forces a full refresh, and the reason is stated: forced, domains changed, unsubscribe links changed, step detail changed, selection changed, window reaches further back", reasons.every(([e, re]) => e.mode === "full" && re.test(e.why)), reasons.map(([e]) => e.why));
     const older = copyOf(prev);
     for (const c of older.reconciliation.checks) { delete c.drift; delete c.driftExamples; }
-    const dated = pull({ previous: older, phase: "plan" }).summary.estimate;
+    const dated = (await pull({ previous: older, phase: "plan" })).summary.estimate;
     check("a snapshot built under earlier metric definitions (before Delivered changed and the no-company-link sends were read) is never carried from", dated.mode === "full" && /earlier metric definitions/.test(dated.why), dated);
-    const foreign = pull({ previous: { ...prev, meta: { ...prev.meta, tenantHost: "acme-sbx.gainsightcloud.com" } }, phase: "plan" }).summary.estimate;
+    const foreign = (await pull({ previous: { ...prev, meta: { ...prev.meta, tenantHost: "acme-sbx.gainsightcloud.com" } }, phase: "plan" })).summary.estimate;
     check("another tenant's snapshot is never carried from", foreign.mode === "full" && /another tenant/.test(foreign.why), foreign);
   }
 
@@ -1201,14 +1344,14 @@ try {
       isDeepStrictEqual(lists.map((l) => [l.kind, l.segment, l.keys]), [["most-engaged", null, ["a", "b"]], ["least-engaged", null, ["c", "b"]], ["most-bounced", null, ["c", "b"]]]) &&
         isDeepStrictEqual(selectAccountsAcross(across, [{ kind: "most-bounced", n: 1, floor: 0, per: "Tier" }], { attrs: new Map([["b", { Tier: "Gold" }], ["c", { Tier: "Silver" }]]) }).map((l) => [l.segment, l.keys]), [["(none)", []], ["Gold", ["b"]], ["Silver", ["c"]]]), lists);
     check("--account-list parses <kind>[:<n>[:<floor>[:<per>]]]", isDeepStrictEqual(parseAccountListFlag("least-engaged:10:5:Industry"), { kind: "least-engaged", n: 10, floor: 5, per: "Industry" }) && isDeepStrictEqual(parseAccountListFlag("most-bounced"), { kind: "most-bounced", n: undefined, floor: undefined }));
-    const pinned = pull({ raw: { accounts: { ...ACC, busiest: 1, lowEngagement: 0, mostBounces: 0, pinned: ["co-10"] } } }).snapshot;
+    const pinned = (await pull({ raw: { accounts: { ...ACC, busiest: 1, lowEngagement: 0, mostBounces: 0, pinned: ["co-10"] } } })).snapshot;
     check("accounts named in the spec are always kept as their own rows, whatever their rank", pinned.facts.byAccount.some((r) => r.programId === "p-onboard" && r.accountKey === "co-10" && r.bucket === "account"));
-    const noNames = pull({ raw: { accounts: { ...ACC, names: false } } });
+    const noNames = (await pull({ raw: { accounts: { ...ACC, names: false } } }));
     check("account names are a name only when asked for: without them the key stays and no company call is made", noNames.snapshot.dimensions.accounts.every((a) => a.name === null && a.key) && !rpRuns(noNames.argv).some((a) => flag(a, "--object") === "company"));
-    const noDomains = pull({ raw: { internalDomains: [] } }).snapshot;
+    const noDomains = (await pull({ raw: { internalDomains: [] } })).snapshot;
     check("with no internal domain declared nobody is known to be internal: every row is external, external uniques equal all, and the snapshot says the split is not configured",
       noDomains.facts.byTemplate.every((r) => r.recipientClass === "external") && noDomains.facts.uniques.every((r) => r.external.people === r.people) && noDomains.caveats.some((c) => c.id === "recipient-class-not-configured"));
-    const looping = pull({ variant: { listNoEnvelope: true } });
+    const looping = (await pull({ variant: { listNoEnvelope: true } }));
     check("the jo p list loop is bounded: a list that repeats its rows and names no last page is refused after 100 pages, never paged until the token runs out", /still returning rows after 100 pages/.test(String(looping.error?.message)) && looping.argv.filter((a) => a.includes("list")).length === 100, [String(looping.error?.message), looping.argv.length]);
     const d = new Date();
     check("the default today is the local date, like pulledAt", resolveParams({}).today === `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
@@ -1263,16 +1406,62 @@ try {
     const takenRun = cli("run", ["--run", "golden", "--out", out], env);
     check("a stale knowledge-base pull lock is taken over by the engine's run (said on stderr) and gone after it", takenRun.code === 0 && /took over a stale pull lock of the knowledge base held by ben since/.test(takenRun.stderr) && !existsSync(kbLockFile), takenRun.stderr?.slice(-300));
     check("resume skips calls already done: the second invocation of the same --run makes only what was left, exits 0, and writes the snapshot",
-      resumed.code === 0 && resumed.json?.ok === true && resumed.json.calls.reused >= 15 && lines.length - before === resumed.json.calls.made && existsSync(out) && resumed.json.reconciled === true, resumed.json ?? resumed.stderr);
-    check("gs-admin calls run one at a time: across both invocations no call started while another was in flight", lines.length >= 30 && lines.every((l) => l.overlap === false), [lines.length, lines.filter((l) => l.overlap).length]);
-    check("the summary a caller sees carries counts and verdicts, never rows: bulk JSON does not reach stdout (the bound grew by the per-family pace table, F-575: calls and seconds per call, counts again; and once more by the plan's full pull by family with the table it priced at — the re-pricing inputs, F-575's owed item — counts and seconds again, never rows)", JSON.stringify(resumed.json).length < 9500 && resumed.json.rows.byTemplate > 0 && !("facts" in resumed.json) && !JSON.stringify(resumed.json).includes("Welcome to Acme"), JSON.stringify(resumed.json).length);
+      // What reached the CLI is the calls the run made, and one more: on the long-lived process the run's first call is
+      // asked twice (a CLI start, then the same call through the process, compared), which the route report counts
+      // once on each route.
+      resumed.code === 0 && resumed.json?.ok === true && resumed.json.calls.reused >= 15 && lines.length - before === resumed.json.cliRoute.calls.spawn + resumed.json.cliRoute.calls.process &&
+        lines.length - before === resumed.json.calls.made + (resumed.json.cliRoute.ran === "process" ? 1 : 0) && existsSync(out) && resumed.json.reconciled === true, resumed.json ?? resumed.stderr);
+    // A CLI START never has company: no other start, and no tool call held by the long-lived process (the stand-in
+    // marks either as an overlap). Tool calls on the one process may: never more than the overlap asked for (the
+    // default here), and with the stand-in answering at once, in fact one at a time.
+    const cliStarts = lines.filter((l) => l.route === "spawn");
+    const toolCalls = lines.filter((l) => l.route === "process");
+    check("gs-admin calls run one at a time wherever a call is a CLI start: across both invocations no CLI start began while another start, or a tool call on the long-lived process, was in flight; and the process never held more tool calls than the overlap asked for",
+      lines.length >= 30 && cliStarts.length >= 4 && cliStarts.every((l) => l.overlap === false) && toolCalls.length >= 20 && toolCalls.every((l) => l.inFlight >= 1 && l.inFlight <= CLI_OVERLAP_DEFAULT) && cliStarts.length + toolCalls.length === lines.length,
+      [lines.length, cliStarts.filter((l) => l.overlap).length, Math.max(0, ...toolCalls.map((l) => l.inFlight))]);
+    check("the summary a caller sees carries counts and verdicts, never rows: bulk JSON does not reach stdout (the bound grew by the per-family pace table, F-575: calls and seconds per call, counts again; and once more by the plan's full pull by family with the table it priced at — the re-pricing inputs, F-575's owed item — counts and seconds again, never rows; and by the route the run's calls took, cliRoute: counts and one reason, never rows)", JSON.stringify(resumed.json).length < 10000 && resumed.json.rows.byTemplate > 0 && !("facts" in resumed.json) && !JSON.stringify(resumed.json).includes("Welcome to Acme"), JSON.stringify(resumed.json).length);
     const snap = JSON.parse(readFileSync(out, "utf8"));
     const golden = { ...snap, meta: { ...snap.meta, cliVersion: "fixture", pluginVersion: "fixture" } };
     check("the snapshot records the CLI and plugin versions it was pulled with", snap.meta.cliVersion === CATALOG.meta.cliVersion && snap.meta.pluginVersion === JSON.parse(readFileSync(join(PLUGIN, ".claude-plugin", "plugin.json"), "utf8")).version);
     if (WRITE_GOLDEN) writeFileSync(GOLDEN, JSON.stringify(golden, null, 1) + "\n");
     check("reduce produces the expected snapshot: the run through the real process, interrupted and resumed, equals the committed fixture snapshot (versions aside)", isDeepStrictEqual(golden, JSON.parse(readFileSync(GOLDEN, "utf8"))));
-    const twin = pull({ kb: true, raw: { from: "2026-06", stepDetail: true, unsubscribeLinks: [OWN_SITE_UNSUBSCRIBE] }, linkSettings: JSON.parse(readFileSync(LINKS, "utf8")) }).snapshot;
+    const twin = (await pull({ kb: true, raw: { from: "2026-06", stepDetail: true, unsubscribeLinks: [OWN_SITE_UNSUBSCRIBE] }, linkSettings: JSON.parse(readFileSync(LINKS, "utf8")) })).snapshot;
     check("the two transports agree: the same pull in process reduces to the same snapshot as the CLI transport's", isDeepStrictEqual(twin, golden));
+    // The pull on each route, through the real process and the two-way fake: one CLI start per call behind the
+    // switch, the long-lived process one call at a time, the long-lived process with four calls in flight (the fake
+    // answers each a little later, so they really overlap), and a CLI with no stdio server. Each reduces to the same
+    // snapshot, and the FAKE's own log says how each ran — never the summary alone.
+    for (const [n, label, routeEnv, want] of /** @type {Array<[number, string, Record<string, string>, {ran: string, overlap: number, fellBack?: boolean}]>} */ ([
+      [1, "one CLI start per call (the switch on spawn)", { GS_SUPERADMIN_CLI_ROUTE: "spawn", GS_SUPERADMIN_CLI_OVERLAP: "4" }, { ran: "spawn", overlap: 1 }],
+      [2, "the long-lived process, one call at a time", { GS_SUPERADMIN_CLI_OVERLAP: "1", FAKE_MCP_DELAY_MS: "5" }, { ran: "process", overlap: 1 }],
+      [3, "the long-lived process, four calls in flight", { GS_SUPERADMIN_CLI_OVERLAP: "4", FAKE_MCP_DELAY_MS: "40" }, { ran: "process", overlap: 4 }],
+      [4, "a CLI with no stdio server (the run falls back)", { FAKE_MCP: "off", GS_SUPERADMIN_CLI_OVERLAP: "4" }, { ran: "spawn", overlap: 1, fellBack: true }],
+    ])) {
+      const routeState = join(ROOT, `route-state-${n}`);
+      mkdirSync(routeState);
+      const routeOut = join(ROOT, `route-${n}.json`);
+      const r = cli("run", ["--run", `route-${n}`, "--out", routeOut], { FAKE_STATE: routeState, ...routeEnv });
+      const seen = readFileSync(join(routeState, "argv.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+      const routeSnap = r.code === 0 && existsSync(routeOut) ? JSON.parse(readFileSync(routeOut, "utf8")) : null;
+      check(`route (${label}): the pull reduces to the same snapshot`, routeSnap !== null && isDeepStrictEqual({ ...routeSnap, meta: { ...routeSnap.meta, cliVersion: "fixture", pluginVersion: "fixture" } }, golden), r.json ?? r.stderr?.slice(-400));
+      const starts = seen.filter((l) => l.route === "spawn");
+      const tools = seen.filter((l) => l.route === "process");
+      const most = Math.max(0, ...tools.map((l) => l.inFlight));
+      const cr = r.json?.cliRoute;
+      check(
+        `route (${label}): the summary names the route that ran, and the fake saw it run that way (CLI starts one at a time; ${want.ran === "process" ? `${want.overlap} tool call(s) in flight at most, and that many reached` : "no tool call"})`,
+        cr?.ran === want.ran && cr.overlap === want.overlap && cr.fellBack === (want.fellBack === true) && (want.fellBack ? /did not start/.test(cr.fallbackWhy ?? "") : cr.fallbackWhy === null) && cr.resent === 0 &&
+          starts.every((l) => l.overlap === false) && starts.length === cr.calls.spawn && tools.length === (want.fellBack ? 0 : cr.calls.process) &&
+          (want.ran === "process" ? most === want.overlap && tools.length > 20 && starts.length === 2 : tools.length === 0 && starts.length > 20),
+        { cr, starts: starts.length, tools: tools.length, most }
+      );
+      const said = (r.stderr ?? "").split("\n").filter((l) => /progress: \d+ of about/.test(l));
+      check(
+        `route (${label}): the progress line ${want.overlap > 1 ? `ends ", ${want.overlap} calls at a time"` : "reads as it always has (no calls-at-a-time phrase)"}`,
+        said.length >= 1 && said.every((l) => (want.overlap > 1 ? l.endsWith(`, ${want.overlap} calls at a time`) : !/calls at a time/.test(l))),
+        said.slice(0, 3)
+      );
+    }
     check("the fixture snapshot shows all three tracking states and both recipient classes", new Set(Object.values(golden.meta.metricAvailability.clicks.templates).map((t) => t.state)).size === 3 && new Set(golden.facts.byStep.map((r) => r.recipientClass)).size === 2);
 
     const again = cli("reduce", ["--run-dir", join(WS, ".gs-superadmin", "tmp", "engagement", "golden"), "--out", join(ROOT, "again.json")], {});
@@ -1380,7 +1569,7 @@ try {
         matchCategory(NULL_EMAIL_REASON, FAILURE_CATEGORIES.participantFailures)?.kind === "bad-address" && matchCategory("participant ALREADY EXISTS in participant list", FAILURE_CATEGORIES.participantFailures)?.id === "already-in-list", FAILURE_CATEGORIES.participantFailures.map((c) => c.id));
     check("HLT-1 send failures: failed counts an attempt that bounced or was rejected, per row of every send table, and with no attempt carrying both flags it is bounced plus rejected",
       [...S.facts.byTemplate, ...S.facts.byAccount].every((r) => r.failed === r.bounced + r.rejected) && S.facts.byTemplate.some((r) => r.failed > 0) && SS.facts.byStep.every((r) => r.failed === r.bounced + r.rejected));
-    const both = pull({ kb: true, variant: { bothFlags: true } });
+    const both = (await pull({ kb: true, variant: { bothFlags: true } }));
     const OB = oracle(both.tenant, both.snapshot);
     const sums = [...OB.byTemplate.values()].reduce((a, m) => ({ failed: a.failed + m.failed, parts: a.parts + m.bounced + m.rejected }), { failed: 0, parts: 0 });
     check("HLT-1 send failures: an attempt flagged bounced AND rejected is ONE failure — with such attempts in the log, failed equals a straight count of attempts with either flag and is less than bounced plus rejected",
@@ -1394,15 +1583,15 @@ try {
     check("HLT-1 categories CUT, the mask keeps: the rows whose address the mask missed are counted under their category with no text at all, and no stored health message holds an @",
       O.rows.some((r) => r._bounceKind === "unknown-user-local") && H.bounceReasons.filter((r) => r.category === "user-unknown").reduce((x, r) => x + r.count, 0) === O.rows.filter((r) => ["unknown-user", "unknown-user-local"].includes(r._bounceKind)).length &&
         !JSON.stringify(H).includes("@") && !JSON.stringify(H).includes("localhost"));
-    const bare = pull({ kb: true, raw: { health: { pull: true } } });
+    const bare = (await pull({ kb: true, raw: { health: { pull: true } } }));
     const BH = bare.snapshot.facts.health;
     check("HLT-1 with NO category (the shipped list): every bounce is in an other row (no text), the discovery sample carries the masked text — including the local address the mask misses, which is what the sample is for and why it never reaches a page — and the counts still equal the fixture's",
       BH.bounceReasons.length > 0 && BH.bounceReasons.every((r) => r.category === "other" && r.message === null) && BH.bounceReasons.reduce((x, r) => x + r.count, 0) === inScopeBounced(bare.tenant, bare.snapshot).length &&
         BH.failureSamples.some((r) => r.part === "bounceReasons" && /@localhost>/.test(r.message)) && !JSON.stringify(BH.bounceReasons).includes("@") && bare.snapshot.meta.health.categories.bounceReasons.ids.length === 0 && bare.snapshot.reconciliation.ok,
       BH.failureSamples.slice(0, 3));
     check("HLT-1 the stored rows scale with the categories, not the failures (F-484's class test): the same tenant with three hundred more failed participants holds the same number of failure rows, and the bounce rows per key are at most the categories plus one",
-      (() => {
-        const many = pull({ kb: true, variant: { manyFailures: 300 } });
+      await (async () => {
+        const many = (await pull({ kb: true, variant: { manyFailures: 300 } }));
         const rowsOfP = (snap) => snap.facts.health.participantFailures.filter((r) => r.programId === "p-onboard");
         const perKey = new Map();
         for (const r of H.bounceReasons) { const k = [r.programId, r.templateId, r.month, r.recipientClass, r.bounceType].join("|"); perKey.set(k, (perKey.get(k) ?? 0) + 1); }
@@ -1417,7 +1606,7 @@ try {
         logOf(base).filter((r) => r.family === "health-bounce-sample").every((r) => r.status === "ok" && !r.truncated) && !rpRuns(base.argv).some((a) => flag(a, "--group-by")?.includes("BouncedReason")), [total.length, cat.length]);
     let refusedList = "";
     try { resolveParams({ today: TODAY, health: { pull: true, categories: { bounceReasons: [{ id: "a", label: "A", pattern: "User unknown", definition: "x" }, { id: "b", label: "B", pattern: "unknown", definition: "y" }] } } }); } catch (e) { refusedList = e.message; }
-    const overlap = pull({ kb: true, raw: { health: { pull: true, categories: { bounceReasons: [{ id: "a", label: "A", pattern: "User unknown", definition: "x" }, { id: "b", label: "B", pattern: "virtual mailbox", definition: "y" }] } } } });
+    const overlap = (await pull({ kb: true, raw: { health: { pull: true, categories: { bounceReasons: [{ id: "a", label: "A", pattern: "User unknown", definition: "x" }, { id: "b", label: "B", pattern: "virtual mailbox", definition: "y" }] } } } }));
     const OH = overlap.snapshot.facts.health;
     check("HLT-1 patterns must be disjoint: a list where one pattern is inside another is refused before any call; two patterns that both match one message (which text alone cannot show) count it twice, so the other row reads BELOW ZERO — flagged as a list defect by a caveat, never clamped — and the category rows sum to the bounced count all the same",
       /patterns must be disjoint/.test(refusedList) && OH.bounceReasons.some((r) => r.category === "other" && r.count < 0) && overlap.snapshot.caveats.some((c) => c.id === "failure-categories-overlap" && c.detail.rows > 0) &&
@@ -1434,7 +1623,7 @@ try {
       return c?.ok === true && c.compared > 5 && hit >= 0 && lost.mismatches + lost.drift === 1;
     })());
     // The expected class (ruled 2026-10-04): a tenant's own expected reasons are category data, flagged, and never hidden.
-    const expected = pull({ kb: true, raw: { health: { ...HEALTH, expectedReasons: ["Duplicate participant", "Duplicate participant", "participant already exists in participant list"] } } });
+    const expected = (await pull({ kb: true, raw: { health: { ...HEALTH, expectedReasons: ["Duplicate participant", "Duplicate participant", "participant already exists in participant list"] } } }));
     const EM = expected.snapshot.meta;
     const shippedIds = FAILURE_CATEGORIES.participantFailures.map((c) => c.id);
     check("HLT-1 expected failures are data: --expected-reason becomes a participant category flagged expected (de-duplicated, echoed in meta.params; one the shipped list already names is dropped, not doubled); on this CLI the reason field takes no filter, so it is configured and not counted server-side — the snapshot says so (meta.health.categories, a caveat naming how many), every failure TOTAL row is category other and expected false, and the sampled split carries the expected category",
@@ -1563,16 +1752,16 @@ try {
       sameMap(new Map(H.entrySamples.map((r) => [[r.programId, r.category].join("|"), r.participants])), splitWant) && H.entrySamples.every((r) => r.sampleRows >= r.participants && r.pulledAt === PULLED_AT && typeof r.kind === "string" && r.expected === (r.kind === "business-rule") && (r.category !== "unclassified" || r.kind === "unknown") && Number.isInteger(r.occurrences) && r.occurrences >= r.participants) &&
         S.caveats.some((c) => c.id === "failure-samples-sampled") && isDeepStrictEqual(S.meta.health.samples.participantFailures, { cap: SAMPLE_PROGRAM_CAP, sampled: refusedPrograms.length, carried: 0, notSampled: [], programs: refusedPrograms, window: { start: "2026-06-18", endExclusive: "2026-09-16" }, counts: dayCounts }), [diffMap(new Map(H.entrySamples.map((r) => [[r.programId, r.category].join("|"), r.participants])), splitWant), S.meta.health.samples]);
     // F-484's class, reopened: a sample is per program, so a program OUTSIDE the selection that refused more participants than a page cannot fill it.
-    const outsider = pull({ kb: true, variant: { outsiderFailures: SAMPLE_PAGE * 3 } });
+    const outsider = (await pull({ kb: true, variant: { outsiderFailures: SAMPLE_PAGE * 3 } }));
     const OH2 = outsider.snapshot.facts.health;
     check("F-484 (reopened) class test: with a draft program (never selected) holding three pages of refusals this month, every selected program with refusals in the window still has its own sample, the draft has none, no sample call is tenant-wide (each names ONE program), and nothing is left unsampled or unnamed",
       refusedPrograms.every((id) => OH2.failureSamples.some((r) => r.programId === id && r.part === "participantFailures") && OH2.entrySamples.some((r) => r.programId === id)) && !OH2.failureSamples.some((r) => r.programId === "p-draft") &&
         rpRuns(outsider.argv).filter((a) => flag(a, "--object") === "ao_failed_participants" && a.includes("--order-by")).every((a) => parsed(a).where.some((c) => c.operator === "IN" && c.rightOperand.value.length === 1)) &&
         outsider.snapshot.meta.health.samples.participantFailures.notSampled.length === 0 && isDeepStrictEqual(OH2.failureSamples, H.failureSamples), outsider.snapshot.meta.health.samples);
     // The cap, and the carry: a program whose window counts did not move keeps the previous snapshot's sample at no call.
-    const capped = pull({ kb: true, raw: { health: { ...HEALTH, samplePrograms: 1 } } });
+    const capped = (await pull({ kb: true, raw: { health: { ...HEALTH, samplePrograms: 1 } } }));
     const CM = capped.snapshot.meta.health.samples.participantFailures;
-    const again = pull({ kb: true, previous: S });
+    const again = (await pull({ kb: true, previous: S }));
     const capClauses = {
       capped: CM.sampled === 1 && CM.notSampled.length === refusedPrograms.length - 1 && CM.notSampled.every((x) => x.reason === "cap"),
       caveat: capped.snapshot.caveats.some((c) => c.id === "failure-samples-capped" && c.detail.part === "participantFailures" && c.detail.notSampled === CM.notSampled.length && c.detail.cap === 1 && c.detail.secondsEach > 0),
@@ -1596,7 +1785,7 @@ try {
         H.entryFailures.some((r) => r.programId === "p-renew") && !H.failureSamples.some((r) => r.programId === "p-renew" && r.part === "participantFailures") && !S.meta.health.samples.participantFailures.programs.includes("p-renew") && !S.meta.health.samples.participantFailures.notSampled.some((x) => x.programId === "p-renew") &&
         (renewRow == null || renewRow.signals.entry.state === "none-recent") && isDeepStrictEqual(S.meta.health.samples.participantFailures.window, S.meta.health.dayWindow) && isDeepStrictEqual(Object.keys(S.meta.health.samples.participantFailures.counts), refusedPrograms) && !("p-renew" in S.meta.health.samples.participantFailures.counts),
       [bounds(windowCall ?? []), sampleCalls.map(bounds), S.meta.health.samples.participantFailures, renewRow?.signals.entry]);
-    const chronic = pull({ kb: true, variant: { chronicFailures: true } });
+    const chronic = (await pull({ kb: true, variant: { chronicFailures: true } }));
     const CH = chronic.snapshot.facts.health;
     const chronicSplit = Object.fromEntries(CH.entrySamples.filter((r) => r.programId === "p-onboard").map((r) => [r.category, r.participants]));
     const chronicRow = Object.values(programHealth(chronic.snapshot).lists).flat().find((r) => r.programId === "p-onboard");
@@ -1604,7 +1793,7 @@ try {
       chronicSplit["invalid-field-value"] === 20 && chronicSplit["opt-out-at-send"] >= 70 && CH.failureSamples.filter((r) => r.programId === "p-onboard" && r.category === "invalid-field-value" && r.kind === "bad-address" && r.expected === false).reduce((n, r) => n + r.count, 0) === 20 &&
         chronicRow.signals.entry.state === "unexpected" && chronicRow.signals.entry.sample.byKind["bad-address"] >= 20 && chronicRow.signals.entry.sample.byKind["business-rule"] >= 76 &&
         rpRuns(chronic.argv).filter((a) => flag(a, "--object") === "ao_failed_participants" && a.includes("--order-by")).every((a) => flag(a, "--order-by") === '[{"name":"OccurrenceCount","order":"DESC"}]' && flag(a, "--show-fields").includes('"OccurrenceCount"')), [chronicSplit, chronicRow?.signals.entry]);
-    const later = pull({ kb: true, previous: S, raw: { today: "2026-09-16", pulledAt: "2026-09-16T09:00:00-07:00" } });
+    const later = (await pull({ kb: true, previous: S, raw: { today: "2026-09-16", pulledAt: "2026-09-16T09:00:00-07:00" } }));
     check("F-484 (redesigned): the carry compares counts over the SAME window — a selective pull a day later, whose day window has moved, carries no refusal sample (the stored counts are another window's) and reads them again where refusals still happen, while the bounce text, compared over the window's months from stored rows, is carried as before",
       later.snapshot.meta.refresh.mode === "selective" && later.snapshot.meta.health.samples.participantFailures.carried === 0 && later.snapshot.meta.health.samples.participantFailures.sampled === refusedPrograms.length && isDeepStrictEqual(later.snapshot.meta.health.samples.participantFailures.window, later.snapshot.meta.health.dayWindow) &&
         later.snapshot.meta.health.dayWindow.start === "2026-06-19" && later.snapshot.meta.health.samples.bounceReasons.carried === S.meta.health.samples.bounceReasons.sampled && later.snapshot.meta.health.samples.bounceReasons.sampled === 0, [later.snapshot.meta.refresh.mode, later.snapshot.meta.health.samples]);
@@ -1634,7 +1823,7 @@ try {
     check("HLT-1 the program dimension carries each program's schedule from the KB (classification as the audit classifies it, cron, zone, as of the doc's date): the weekly chain, the monthly survey, a documented program with none, null for one the KB has no doc for, and null on every program of a pull made without a KB — whether or not health is pulled",
       isDeepStrictEqual(sched(S, "p-onboard"), { classification: "recurring", cronExpression: "0 0 8 ? * MON *", timeZoneName: "America/Los_Angeles", startTime: 1767225600000, endTime: 1830297600000, asOf: "2026-09-01T00:00:00.000Z", oneRunWindow: false }) && sched(S, "p-nps").classification === "recurring" &&
         isDeepStrictEqual(sched(S, "p-renew"), { classification: NO_SCHEDULE, cronExpression: null, timeZoneName: null, startTime: null, endTime: null, asOf: "2026-08-20T00:00:00.000Z", oneRunWindow: false }) && sched(S, "p-unlisted") === null &&
-        pull({}).snapshot.dimensions.programs.every((p) => p.schedule === null) && isDeepStrictEqual(pull({ kb: true, raw: { health: {} } }).snapshot.dimensions.programs.map((p) => p.schedule), S.dimensions.programs.map((p) => p.schedule)), S.dimensions.programs.map((p) => [p.id, p.schedule]));
+        (await pull({})).snapshot.dimensions.programs.every((p) => p.schedule === null) && isDeepStrictEqual((await pull({ kb: true, raw: { health: {} } })).snapshot.dimensions.programs.map((p) => p.schedule), S.dimensions.programs.map((p) => p.schedule)), S.dimensions.programs.map((p) => [p.id, p.schedule]));
     check("pickSchedule: with several schedules the most frequent recurring one decides; recurring when any is, one-time when any is and none recurs; a documented program with none says so",
       pickSchedule({ asOf: "d", schedules: [{ classification: "recurring", cronExpression: "0 0 9 1 * ? *", timeZoneName: "UTC" }, { classification: "recurring", cronExpression: "0 0 8 ? * MON *", timeZoneName: "UTC" }] }, TODAY).cronExpression === "0 0 8 ? * MON *" &&
         pickSchedule({ asOf: "d", schedules: [{ classification: "unknown", cronExpression: null }, { classification: "one-time", cronExpression: null }] }, TODAY).classification === "one-time" && pickSchedule({ asOf: "d", schedules: [] }, TODAY).classification === NO_SCHEDULE && pickSchedule(null, TODAY) === null);
@@ -1686,9 +1875,9 @@ try {
       })(), H.stepFailures);
     check("HLT-1 the reader's thresholds: a flat threshold longer than the days held by day is refused, never answered from months; the quiet due days come from the pull's own setting and a bad value is refused",
       programHealth(S, { days: 1 }).lists.ok.length >= 1 && (() => { try { programHealth(S, { days: 200 }); return false; } catch (e) { return /from 1 to 90/.test(e.message); } })() &&
-        (() => { try { programHealth(S, { quietDueDays: 0 }); return false; } catch (e) { return /quiet due days/.test(e.message); } })() && pull({ kb: true, raw: { health: { ...HEALTH, quietDueDays: 3 } } }).snapshot.meta.params.health.quietDueDays === 3);
+        (() => { try { programHealth(S, { quietDueDays: 0 }); return false; } catch (e) { return /quiet due days/.test(e.message); } })() && (await pull({ kb: true, raw: { health: { ...HEALTH, quietDueDays: 3 } } })).snapshot.meta.params.health.quietDueDays === 3);
     // The signals tenant: one program per list.
-    const sig = pull({ kb: KB_SIGNALS, variant: { silent: true, cadence: true, signals: true } });
+    const sig = (await pull({ kb: KB_SIGNALS, variant: { silent: true, cadence: true, signals: true } }));
     const sh = programHealth(sig.snapshot);
     const list = (id) => Object.entries(sh.lists).find(([, rows]) => rows.some((r) => r.programId === id))?.[0];
     const row = (id) => Object.values(sh.lists).flat().find((r) => r.programId === id);
@@ -1776,9 +1965,9 @@ try {
         isDeepStrictEqual(gapKeys, kbEst.programs.map((id) => "journey/" + id)) && isDeepStrictEqual(gapList.data.advancedOutreaches.map((r) => r.advancedOutreachId).sort(), kbMeta.undocumented.filter((id) => id !== "p-unlisted").sort()) && gapList.data.advancedOutreaches.every((r) => "participantSyncScheduleDisabled" in r && "advancedOutreachName" in r) &&
         !existsSync(join(KB_SIGNALS, "journey", "p-undoc.md")), [kbEst, gapKeys]);
     // The run directory's KB copy is re-read when the KB moved between a plan and its run (the narrow refresh lands in between).
-    const stampPlan = pull({ kb: KB_STAMP, variant: { silent: true, cadence: true, signals: true }, phase: "plan" });
+    const stampPlan = (await pull({ kb: KB_STAMP, variant: { silent: true, cadence: true, signals: true }, phase: "plan" }));
     writeFiles(join(ROOT, "kb-stamp"), kbFiles("acme-prod", { cadence: true, signals: true, documentAll: true }));
-    const stampRun = pull({ kb: KB_STAMP, variant: { silent: true, cadence: true, signals: true }, runDir: stampPlan.runDir });
+    const stampRun = (await pull({ kb: KB_STAMP, variant: { silent: true, cadence: true, signals: true }, runDir: stampPlan.runDir }));
     const stampRow = Object.values(programHealth(stampRun.snapshot).lists).flat().find((r) => r.programId === "p-undoc");
     check("F-491 (redesigned): the KB is read again when it moved between a plan and its run — the plan named p-undoc undocumented, a refresh then wrote its doc, and the run over the same run directory judges it from the doc (Working as expected, recurring) instead of the plan's stale copy; the copy carries the KB's stamp",
       stampPlan.summary.estimate.kb.programs.includes("p-undoc") && !stampRun.snapshot.honesty.kb.undocumented.includes("p-undoc") && stampRow?.list === "ok" && stampRow.signals.schedule.state === "recurring" && existsSync(join(KB_STAMP, "journey", "p-undoc.md")) &&
@@ -1797,8 +1986,8 @@ try {
         sig.snapshot.caveats.some((c) => c.id === "unclassified-wordings" && c.detail.wordings >= 1 && c.detail.programs >= 1 && c.detail.participants >= 4 && c.detail.occurrences >= c.detail.participants && c.detail.stepParticipants === 1) && /report-bug/.test(caveatText("unclassified-wordings", sig.snapshot.caveats.find((c) => c.id === "unclassified-wordings").detail)) &&
         validateCategories([{ id: "unclassified", label: "x", pattern: "y", definition: "z" }]).some((p) => /reserved/.test(p)) && validateCategories([{ id: "a", label: "x", pattern: "y", definition: "z", kind: "unknown" }]).some((p) => /never a category/.test(p)) && FAILURE_KINDS.includes("unknown") && kindOf({ kind: "unknown" }) === "program-error",
       [refusedSplit, refusedSamples.map((r) => [r.message, r.category, r.kind, r.count, r.occurrences]), row("p-refused")?.signals.entry, sig.snapshot.caveats.find((c) => c.id === "unclassified-wordings")]);
-    const wide = pull({ kb: KB_CADENCE, variant: { silent: true, cadence: true }, raw: { health: { ...HEALTH, lookbackDays: 120 } } });
-    const quiet = pull({ kb: KB_CADENCE, variant: { silent: true, cadence: true } });
+    const wide = (await pull({ kb: KB_CADENCE, variant: { silent: true, cadence: true }, raw: { health: { ...HEALTH, lookbackDays: 120 } } }));
+    const quiet = (await pull({ kb: KB_CADENCE, variant: { silent: true, cadence: true } }));
     const ws = programHealth(wide.snapshot);
     check("HLT-1 the lookback: with a 120-day lookback the quarterly program's ingest IS judged (last due July 1st, synced that day: on-schedule) and it reads fine; plan reports the longest schedule period among the programs, how many exceed the window and how many crons could not be read, and the lookback flag stays what the runner derives from them (annual is allowed)",
       ws.lists.ok.some((r) => r.programId === "p-quarter" && r.signals.ingest.state === "on-schedule" && r.signals.ingest.lastDue === "2026-07-01") && ws.windowDays === 120 &&
@@ -1817,7 +2006,7 @@ try {
         judgeOne({ schedule: { classification: "recurring", cronExpression: "0 0 8 * * ? *", asOf: "2026-08-20T00:00:00.000Z" }, docModifiedAt: "2026-09-10T15:00:00.000Z", sources: [{ lastSyncedOn: "2026-09-14 08:01:00" }] }).signals.schedule.docBehind === true && judgeOne({ schedule: { classification: "recurring", cronExpression: "0 0 8 * * ? *", asOf: "2026-08-20T00:00:00.000Z" }, docModifiedAt: "2026-09-10T15:00:00.000Z", sources: [{ lastSyncedOn: "2026-09-14 08:01:00" }] }).signals.ingest.state === "on-schedule" &&
         isDeepStrictEqual(dueDaysBefore("0 0 8 ? * MON *", "2026-09-15", 3, "2026-06-18"), ["2026-09-14", "2026-09-07", "2026-08-31"]) && dueDaysBefore("0 0 9 1 * ? *", "2026-09-15", 5, "2026-06-18").length === 3 && dueDaysBefore("bad", "2026-09-15", 5, "2026-06-18").length === 0 &&
         cronLastDue("0 0 9 ? * MON#6 *", TODAY).readable === false);
-    const named = pull({ kb: true, variant: { silent: true }, raw: { names: ["Acme NPS Survey"] } });
+    const named = (await pull({ kb: true, variant: { silent: true }, raw: { names: ["Acme NPS Survey"] } }));
     check("HLT-1 health lists: a pull that named its programs lists only those", isDeepStrictEqual(named.snapshot.facts.health.lastSends.map((r) => r.programId), ["p-nps"]));
     check("HLT-1 health lists: a snapshot with no health facts has no list — it says why, and never reads as 'nothing wrong'",
       isDeepStrictEqual(programHealth({ ...S, meta: { ...S.meta, health: undefined } }).unavailable, { reason: "predates-health" }) &&
@@ -1829,7 +2018,7 @@ try {
     check("HLT-1 schedules: a schedule's configuration comes from the KB's program docs through the schedule audit's own parser and classifier — the weekly chain reads recurring, as of the doc's last verified date, its run-state fields as documented — and costs NO call (the only describes are the two programs the list lacks, one retried)",
       H.schedules.length === 4 && H.schedules.filter((r) => r.classification === "no schedule captured" && r.lastRunSuccess === null).map((r) => r.programId).join() === "p-pilot,p-renew" && failing?.lastRunSuccess === false && failing.classification === "recurring" && failing.asOf === "2026-09-01T00:00:00.000Z" &&
         base.argv.filter((a) => a.includes("describe")).length === 3 && S.caveats.some((c) => c.id === "schedules-from-kb" && c.detail.oldest === "2026-08-20T00:00:00.000Z") && S.caveats.some((c) => c.id === "step-names-as-of" && c.detail.oldest === "2026-08-20T00:00:00.000Z" && c.detail.programs === 4), [H.schedules, S.honesty.health]);
-    const noKb = pull({});
+    const noKb = (await pull({}));
     check("HLT-1 schedules: with no KB the part is not read and says so (no-kb) — an empty table and a caveat, never 'no failing schedules'; the signals still read their own tables, and no step-names caveat is written; with no KB no program's schedule is known, so nothing reads ok or Finished — every program not alarmed on its own data is Cannot judge yet (no-kb) (F-491, redesigned 2026-10-08)",
       isDeepStrictEqual(healthAvailability(noKb.snapshot).parts.schedules, { pulled: false, reason: "no-kb", basis: "as-documented" }) && noKb.snapshot.facts.health.schedules.length === 0 && noKb.snapshot.caveats.some((c) => c.id === "health-incomplete" && c.detail.parts.some((p) => p.part === "schedules" && p.reason === "no-kb")) &&
         noKb.argv.filter((a) => a.includes("describe")).length === 3 && !noKb.snapshot.caveats.some((c) => c.id === "step-names-as-of") && noKb.snapshot.facts.health.sources.length > 0 && programHealth(noKb.snapshot).lists.ok.length === 0 && programHealth(noKb.snapshot).lists.finished.length === 0 && programHealth(noKb.snapshot).lists["cannot-judge"].length > 0 && programHealth(noKb.snapshot).lists["cannot-judge"].every((r) => r.signals.why === "no-kb" && r.signals.schedule.state === "unknown") && isDeepStrictEqual(noKb.snapshot.honesty.kb, { source: "none", undocumented: [], behind: [] }), Object.fromEntries(Object.entries(programHealth(noKb.snapshot).lists).map(([k, v]) => [k, v.map((r) => r.programId)])));
@@ -1837,13 +2026,13 @@ try {
   {
     // Health never fails a pull.
     const rest = (snap) => ({ ...snap.facts, health: { ...snap.facts.health, participantStates: null } });
-    const flaky = pull({ kb: true, faults: [{ match: '{"name":"ParticipantState"}]', kind: "timeout", times: 99 }] });
+    const flaky = (await pull({ kb: true, faults: [{ match: '{"name":"ParticipantState"}]', kind: "timeout", times: 99 }] }));
     const stateCalls = flaky.argv.filter((a) => a.includes("run") && a.join(" ").includes('{"name":"ParticipantState"}]'));
     check("HLT-1 health never fails a pull: a participant-state call that times out twice is recorded as not read (call-failed) — the pull is ok, every other table is as on a clean pull, the part is empty with a caveat — and it is NOT halved after the timeouts: two attempts, no more",
       flaky.summary?.status === "ok" && flaky.summary.failed.length === 0 && isDeepStrictEqual(flaky.summary.health.unread.participantStates, [{ family: "health-states", kind: "timeout" }]) && stateCalls.length === 2 &&
         isDeepStrictEqual(healthAvailability(flaky.snapshot).parts.participantStates, { pulled: false, reason: "call-failed", basis: "all-time" }) && flaky.snapshot.facts.health.participantStates.length === 0 &&
         isDeepStrictEqual(rest(flaky.snapshot), rest(S)) && flaky.snapshot.caveats.some((c) => c.id === "health-incomplete") && flaky.snapshot.reconciliation.ok, flaky.summary);
-    const refused = pull({ kb: true, variant: { dropSchemaField: { object: "email_log_v2", field: "BouncedReason" } } });
+    const refused = (await pull({ kb: true, variant: { dropSchemaField: { object: "email_log_v2", field: "BouncedReason" } } }));
     check("HLT-1 health never fails a pull: on a tenant whose delivery log has no bounce-reason field the category and sample queries are refused before they are spawned (an unknown field would be dropped silently), the bounce-reason part and the samples are not read, and nothing else is affected",
       refused.summary?.status === "ok" && refused.summary.health.unread.bounceReasons?.every((f) => f.kind === "refused") && isDeepStrictEqual(healthAvailability(refused.snapshot).parts.bounceReasons, { pulled: false, reason: "call-failed", basis: "window" }) &&
         refused.snapshot.facts.health.bounceReasons.length === 0 && !refused.snapshot.reconciliation.checks.some((c) => c.id === "bounce-reasons-sum-to-bounced") && isDeepStrictEqual(refused.snapshot.facts.byTemplate, S.facts.byTemplate) &&
@@ -1851,13 +2040,13 @@ try {
     // F-504 (V2, 2026-10-10): what the bounce categories cost is said plainly in the plan — one counted call per category
     // per recipient class (all, each internal domain, the test accounts, the test accounts on each domain) — and the
     // category call is priced at its measured 2.5 s (3), not the 7 s default that priced a 55-category refresh twice too high.
-    const priced = pull({ kb: true, raw: { health: HEALTH, internalDomains: ["acme.com", "acme.co.uk"], testAccounts: ["co-03"] }, phase: "plan" });
+    const priced = (await pull({ kb: true, raw: { health: HEALTH, internalDomains: ["acme.com", "acme.co.uk"], testAccounts: ["co-03"] }, phase: "plan" }));
     const cc = priced.summary?.estimate?.health?.categoryCalls?.bounce;
     check("F-504 the plan says what the bounce categories cost: the category count, the recipient classes (1 + 2 domains + 1 test + 2 test-on-domain = 6), the calls as categories × classes on a first pull, and the seconds at 3 a call",
       cc != null && cc.categories === FIXTURE_BOUNCE_CATEGORIES.length && cc.classes === 6 && cc.calls === cc.categories * 6 && cc.secondsEach === 3 && cc.seconds === cc.calls * 3 &&
-        pull({ kb: true, raw: { health: HEALTH, internalDomains: [] }, phase: "plan" }).summary.estimate.health.categoryCalls.bounce.classes === 1 && pull({ kb: true, raw: { health: { pull: true } }, phase: "plan" }).summary.estimate.health.categoryCalls.bounce.calls === 0,
+        (await pull({ kb: true, raw: { health: HEALTH, internalDomains: [] }, phase: "plan" })).summary.estimate.health.categoryCalls.bounce.classes === 1 && (await pull({ kb: true, raw: { health: { pull: true } }, phase: "plan" })).summary.estimate.health.categoryCalls.bounce.calls === 0,
       cc);
-    const bare = pull({ kb: true, variant: { noHealthObjects: true } });
+    const bare = (await pull({ kb: true, variant: { noHealthObjects: true } }));
     check("HLT-1 health never fails a pull: a tenant without the failed-participant or participant object has those two parts not read (no-schema), no call is made on them, and the other parts are read",
       bare.summary?.status === "ok" && isDeepStrictEqual([healthAvailability(bare.snapshot).parts.participantFailures, healthAvailability(bare.snapshot).parts.participantStates], [{ pulled: false, reason: "no-schema", basis: "all-time" }, { pulled: false, reason: "no-schema", basis: "all-time" }]) &&
         !rpRuns(bare.argv).some((a) => ["ao_failed_participants", "ao_participants", "ao_participant_source_configuration"].includes(flag(a, "--object"))) && isDeepStrictEqual(bare.snapshot.facts.health.bounceReasons, H.bounceReasons) && healthAvailability(bare.snapshot).parts.lastSends.pulled &&
@@ -1865,16 +2054,16 @@ try {
     // The row budget (S3b, count-first): a part that would exceed it is not read, with the reason; the click detail refuses the plan.
     // One page of sixty rows is the whole budget: the day buckets (about two hundred rows) exceed it, the click detail (under fifty clicked sends) does not.
     const budgetRaw = { pageSize: 60, maxPages: 1 };
-    const over = pull({ kb: true, raw: budgetRaw });
+    const over = (await pull({ kb: true, raw: budgetRaw }));
     if (over.error) console.log("      over.error:", String(over.error?.stack ?? over.error).slice(0, 600));
     check("HLT-1 the row budget: a health part whose count-first read says it holds more rows than the budget (MAX_PAGES pages) is NOT read — no call is made on it, its reason is too-large, the silent list says so — and the pull is ok",
       over.summary?.status === "ok" && over.summary.health.unread.lastSends?.some((f) => f.kind === "too-large") && isDeepStrictEqual(healthAvailability(over.snapshot).parts.lastSends, { pulled: false, reason: "too-large", basis: "lookback" }) &&
         !rpRuns(over.argv).some((a) => flag(a, "--group-by")?.includes('"summarize":"Day"') && flag(a, "--object") === "email_log_v2") && programHealth(over.snapshot).unavailable.reason === "too-large" && over.summary.estimate.rowBudget.rows === 60 && MAX_PAGES === 40 && resolveParams({ today: TODAY }).maxPages === MAX_PAGES &&
         over.summary.estimate.rowBudget.overBudget.some((o) => o.family === "health-days" && o.rows > 60), [over.summary?.health, over.summary?.estimate.rowBudget]);
-    const clicks = pull({ raw: { pageSize: 20, maxPages: 1 }, phase: "plan" });
+    const clicks = (await pull({ raw: { pageSize: 20, maxPages: 1 }, phase: "plan" }));
     check("the click detail is priced from its count-first read, and a pull whose clicked sends exceed the row budget is refused at the plan, naming the count and what to narrow, before any fact call",
       /click detail of this pull is about \d+ clicked sends, more than the 20 rows \(1 pages of 20\)/.test(String(clicks.error?.message)) && /--sent-since/.test(String(clicks.error?.message)) && clicks.summary === null && !rpRuns(clicks.argv).some((a) => flag(a, "--show-fields").includes("LinkClickedJson") || flag(a, "--group-by")?.includes("EmailTemplateName")), String(clicks.error?.message));
-    const plan50 = pull({ raw: { pageSize: 50 } });
+    const plan50 = (await pull({ raw: { pageSize: 50 } }));
     const madeBy = (run, family) => logOf(run).filter((r) => r.family === family && r.status !== "split" && !(r.status === "ok" && r.attempt > 1)).length;
     const HEALTH_FAMILIES = ["health-bounce-total", "health-bounce-cat", "health-bounce-sample", "health-days", "health-reasons-total", "health-entry-window", "health-reasons-sample", "health-states", "health-sources", "health-admissions", "health-entry-month", "health-step-total", "health-step-cat", "health-step-state"];
     const healthMade = HEALTH_FAMILIES.reduce((s, f) => s + madeBy(plan50, f), 0);
@@ -1887,7 +2076,7 @@ try {
         base.summary.estimate.health.addsCalls === Object.entries(base.summary.estimate.thisRun.byFamily).filter(([f]) => f.startsWith("health-")).reduce((x, [, n]) => x + n, 0) &&
         isDeepStrictEqual(Object.keys(S.meta.health.parts), [...HEALTH_PARTS]) && base.summary.estimate.health.failedParticipantRows === base.tenant.tables.ao_failed_participants.length && base.summary.estimate.health.samples.cap === SAMPLE_PROGRAM_CAP, base.summary.estimate.health);
     // The adapter's own default: health facts are not pulled unless asked for.
-    const off = pull({ kb: true, raw: { health: { categories: HEALTH.categories } } });
+    const off = (await pull({ kb: true, raw: { health: { categories: HEALTH.categories } } }));
     const families = new Set(logOf(off).map((r) => r.family));
     check("HLT-1 health is OFF unless asked for: no health call is made (no bounce-reason, day-bucket, failed-participant or participant-state read, and no schema read of the two objects only health uses), every health table is an empty array, the marker says health-off, and no caveat is added to an output that shows no health",
       off.summary?.status === "ok" && ![...families].some((f) => f.startsWith("health-")) && !off.argv.some((a) => ["ao_failed_participants", "ao_participants", "ao_participant_source_configuration"].includes(flag(a, "--object"))) &&
@@ -1899,18 +2088,18 @@ try {
       off.summary.estimate.health.on === false && off.summary.estimate.health.samples.participantFailures.withFailures === null && off.summary.estimate.health.samples.participantFailures.planned === 0 &&
         off.summary.estimate.health.addsCalls + base.summary.estimate.health.samples.participantFailures.planned === base.summary.estimate.health.addsCalls && off.summary.estimate.health.addsSeconds + base.summary.estimate.health.samples.participantFailures.planned * base.summary.estimate.health.samples.participantFailures.secondsEach === base.summary.estimate.health.addsSeconds &&
         base.summary.estimate.thisRun.calls - off.summary.estimate.thisRun.calls === base.summary.estimate.health.addsCalls, [off.summary.estimate.health, base.summary.estimate.health]);
-    const earlierOff = pull({ kb: true, variant: { cutoff: "2026-08-01" }, raw: { today: "2026-07-31", pulledAt: "2026-07-31T09:00:00-07:00", health: {} } });
-    const turnedOn = pull({ kb: true, previous: earlierOff.snapshot });
-    const stillOff = pull({ kb: true, previous: earlierOff.snapshot, raw: { health: {} } });
-    const planOn = pull({ kb: true, previous: earlierOff.snapshot, raw: { health: {} }, phase: "plan" });
+    const earlierOff = (await pull({ kb: true, variant: { cutoff: "2026-08-01" }, raw: { today: "2026-07-31", pulledAt: "2026-07-31T09:00:00-07:00", health: {} } }));
+    const turnedOn = (await pull({ kb: true, previous: earlierOff.snapshot }));
+    const stillOff = (await pull({ kb: true, previous: earlierOff.snapshot, raw: { health: {} } }));
+    const planOn = (await pull({ kb: true, previous: earlierOff.snapshot, raw: { health: {} }, phase: "plan" }));
     check("HLT-1 health can be ADDED on a later pass: turning it on over a snapshot that holds none is a full refresh that says so, and equals a full pull; with health off on both sides the refresh stays selective; and plan prices adding it under the full refresh it would be",
       turnedOn.snapshot?.meta.refresh.mode === "full" && /health was switched on and the previous snapshot holds none/.test(turnedOn.snapshot.meta.refresh.why) && isDeepStrictEqual(turnedOn.snapshot.facts, S.facts) &&
         stillOff.snapshot?.meta.refresh.mode === "selective" && planOn.summary.estimate.mode === "selective" && planOn.summary.estimate.health.addsCalls > base.summary.estimate.health.addsCalls, [turnedOn.snapshot?.meta.refresh, planOn.summary?.estimate.health]);
   }
   {
     // Refresh: bounce reasons carry like the facts; everything else is read again.
-    const earlier = pull({ kb: true, variant: { cutoff: "2026-08-01" }, raw: { today: "2026-07-31", pulledAt: "2026-07-31T09:00:00-07:00" } });
-    const sel = pull({ kb: true, previous: earlier.snapshot });
+    const earlier = (await pull({ kb: true, variant: { cutoff: "2026-08-01" }, raw: { today: "2026-07-31", pulledAt: "2026-07-31T09:00:00-07:00" } }));
+    const sel = (await pull({ kb: true, previous: earlier.snapshot }));
     const flat = (rows) => new Map(rows.map((r) => [[r.programId, r.templateId, r.month, r.recipientClass, r.bounceType, r.category, r.message].join("|"), r.count]));
     const sansPulledAt = (rows) => rows.map(({ pulledAt: _p, ...r }) => r);
     check("HLT-1 selective refresh: bounce reasons of the carried months come from the previous snapshot with provenance carried, the rest is pulled, and the table equals a full refresh's; last sends, states and failure totals are read again; the samples equal a full pull's text for text, a program whose counts did not move keeping the earlier pull's (its pulledAt) and the rest read again",
@@ -1918,20 +2107,20 @@ try {
         sameMap(flat(sel.snapshot.facts.health.bounceReasons), flat(H.bounceReasons)) && isDeepStrictEqual(sel.snapshot.facts.health.lastSends, H.lastSends) && isDeepStrictEqual(sel.snapshot.facts.health.participantStates, H.participantStates) &&
         isDeepStrictEqual(sel.snapshot.facts.health.participantFailures, H.participantFailures) && isDeepStrictEqual(sansPulledAt(sel.snapshot.facts.health.failureSamples), sansPulledAt(H.failureSamples)) && isDeepStrictEqual(sansPulledAt(sel.snapshot.facts.health.entrySamples), sansPulledAt(H.entrySamples)) &&
         sel.snapshot.facts.health.failureSamples.every((r) => r.pulledAt === (sel.snapshot.meta.health.samples[r.part].programs.includes(r.programId) && sel.snapshot.meta.health.samples[r.part].carried && r.pulledAt !== PULLED_AT ? earlier.snapshot.meta.pulledAt : PULLED_AT)) && sel.snapshot.reconciliation.ok, [sel.snapshot?.meta.refresh, sel.snapshot?.meta.health.samples]);
-    const otherList = pull({ kb: true, previous: earlier.snapshot, raw: { health: { pull: true } }, phase: "plan" }).summary.estimate;
+    const otherList = (await pull({ kb: true, previous: earlier.snapshot, raw: { health: { pull: true } }, phase: "plan" })).summary.estimate;
     check("HLT-1 a changed category list forces a full refresh and says so: rows counted under one list never sit beside rows counted under another (a snapshot whose bounce reasons were read as text, before categories, is such a list)",
-      otherList.mode === "full" && /bounce-reason categories changed/.test(otherList.why) && (() => {
+      otherList.mode === "full" && /bounce-reason categories changed/.test(otherList.why) && await (async () => {
         const textEra = copyOf(earlier.snapshot);
         delete textEra.meta.params.health.categories;
-        return /bounce-reason categories changed/.test(pull({ kb: true, previous: textEra, phase: "plan" }).summary.estimate.why);
+        return /bounce-reason categories changed/.test((await pull({ kb: true, previous: textEra, phase: "plan" })).summary.estimate.why);
       })(), otherList.why);
     const { health: _h, ...oldMeta } = earlier.snapshot.meta;
     const old = { ...earlier.snapshot, meta: oldMeta, facts: { ...earlier.snapshot.facts, byTemplate: earlier.snapshot.facts.byTemplate.map(({ failed: _f, ...r }) => r), health: undefined } };
-    const afterOld = pull({ kb: true, previous: old });
+    const afterOld = (await pull({ kb: true, previous: old }));
     check("HLT-1 refresh: a previous snapshot made before failures were counted (no health marker, no failed on its rows) is never carried from — a full refresh that says why, with a failure count on every row",
       afterOld.snapshot?.meta.refresh.mode === "full" && /before send failures and health facts were counted/.test(afterOld.snapshot.meta.refresh.why) && afterOld.snapshot.facts.byTemplate.every((r) => Number.isInteger(r.failed)) && isDeepStrictEqual(afterOld.snapshot.facts.byTemplate, S.facts.byTemplate));
     const noPrevReasons = withStore({ ...earlier.snapshot, meta: { ...earlier.snapshot.meta, health: { ...earlier.snapshot.meta.health, parts: { ...earlier.snapshot.meta.health.parts, bounceReasons: { pulled: false, reason: "call-failed", basis: "window" } } } }, facts: { ...earlier.snapshot.facts, health: { ...earlier.snapshot.facts.health, bounceReasons: [] } } }, storeOf(earlier.snapshot));
-    const gap = pull({ kb: true, previous: noPrevReasons });
+    const gap = (await pull({ kb: true, previous: noPrevReasons }));
     check("HLT-1 selective refresh: when the previous snapshot read no bounce reasons the carried months have none to give, so the part is not read (not-in-previous) and empty — never a table that silently lacks its older months",
       gap.snapshot?.meta.refresh.mode === "selective" && isDeepStrictEqual(healthAvailability(gap.snapshot).parts.bounceReasons, { pulled: false, reason: "not-in-previous", basis: "window" }) && gap.snapshot.facts.health.bounceReasons.length === 0);
     const { health: _p, ...preParams } = base.input.params;
@@ -1943,7 +2132,7 @@ try {
   // ── Test accounts (ENG-2 item 1, ruled 2026-10-05): company records, excluded server-side, in the internal class ──
   {
     const TEST = ["co-01", "co-05"];
-    const withTests = pull({ kb: true, raw: { testAccounts: [...TEST].reverse() } });
+    const withTests = (await pull({ kb: true, raw: { testAccounts: [...TEST].reverse() } }));
     const T = withTests.snapshot;
     const isInt = (r) => isInternal(r.LowerCaseEmailId) || TEST.includes(r.GsCompanyId);
     const OT = (() => {
@@ -1995,12 +2184,12 @@ try {
     check("the calls: one IN call per family and span for the test accounts, and one overlap call per internal domain (ENDS_WITH the domain AND IN the accounts); the ids are sorted and de-duplicated so the same set in any order is the same run; nothing names an address",
       inCalls.length >= 6 && inCalls.some((a) => !flag(a, "--where-filters").includes("ENDS_WITH")) && inCalls.some((a) => flag(a, "--where-filters").includes('"ENDS_WITH","rightOperand":{"value":"@acme.com"}')) &&
         inCalls.every((a) => flag(a, "--where-filters").includes('"value":["co-01","co-05"]')) && isDeepStrictEqual(T.meta.params.testAccounts, TEST) && isDeepStrictEqual(T.honesty.testAccounts, { accounts: 2, sent: testSends.length }), inCalls.length);
-    const prevNone = copyOf(pull({ kb: true, variant: { cutoff: "2026-08-16" }, raw: { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" } }).snapshot);
-    const changed = pull({ kb: true, previous: prevNone, raw: { testAccounts: TEST }, phase: "plan" }).summary.estimate;
-    const stepsToo = pull({ kb: true, raw: { testAccounts: TEST, stepDetail: true } }).snapshot;
+    const prevNone = copyOf((await pull({ kb: true, variant: { cutoff: "2026-08-16" }, raw: { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" } })).snapshot);
+    const changed = (await pull({ kb: true, previous: prevNone, raw: { testAccounts: TEST }, phase: "plan" })).summary.estimate;
+    const stepsToo = (await pull({ kb: true, raw: { testAccounts: TEST, stepDetail: true } })).snapshot;
     check("a change to the test accounts forces a full refresh and says so (they are a different class split); with step detail the step table is by domain alone and a caveat says why; without domains or test accounts nobody is internal",
       changed.mode === "full" && /test accounts changed/.test(changed.why) && stepsToo.caveats.some((c) => c.id === "test-accounts-not-on-steps" && c.detail.accounts === 2) && stepsToo.facts.byStep.length > 0 &&
-        !T.caveats.some((c) => c.id === "test-accounts-not-on-steps") && pull({ raw: { internalDomains: [], testAccounts: TEST } }).snapshot.facts.byTemplate.some((r) => r.recipientClass === "internal"), changed.why);
+        !T.caveats.some((c) => c.id === "test-accounts-not-on-steps") && (await pull({ raw: { internalDomains: [], testAccounts: TEST } })).snapshot.facts.byTemplate.some((r) => r.recipientClass === "internal"), changed.why);
   }
 
   // ══ Template content and the gap-fill (TPL-1, R14, R19) ═══════════════════
@@ -2013,7 +2202,7 @@ try {
     const manifestPath = join(KB_GAP, "_manifest.json");
     const readManifest = () => JSON.parse(readFileSync(manifestPath, "utf8"));
     const tplKey = (id) => `${TEMPLATES_DOMAIN}/${id}`;
-    const planned = pull({ kb: KB_GAP, phase: "plan" });
+    const planned = (await pull({ kb: KB_GAP, phase: "plan" }));
     const est = planned.summary.estimate.templates;
     const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
     check("TPL-1 plan: the templates the selected programs reference (their sends over the window, and their designs) are read from one cheap tenant-wide call with the base reads, and judged against the KB: missing (no doc), behind (the doc predates the template's last send month), unread (a never-clicked template whose doc carries no link-tracking reading) — priced at one fetch each, and the pull makes no template call of its own",
@@ -2025,7 +2214,7 @@ try {
     {
       const margin = resolveParams({}).tokenMarginSeconds;
       const e0 = planned.summary.estimate;
-      const tight = pull({ kb: KB_GAP, phase: "plan", variant: { token: { state: "valid", seconds: e0.thisRun.seconds + margin + 5 } } });
+      const tight = (await pull({ kb: KB_GAP, phase: "plan", variant: { token: { state: "valid", seconds: e0.thisRun.seconds + margin + 5 } } }));
       const t = tight.summary.estimate;
       check("F-507 the plan prices the gap-fill with the pull: on a login the pull alone fits with 5 s to spare, token.fits is true, token.afterPullSeconds is 5, token.withProposals.seconds is the pull plus the knowledge-base re-documentation plus the template gap-fill, and token.withProposals.fits is false; on a roomy login both fit",
         t.token.fits === true && t.token.afterPullSeconds === 5 && t.token.withProposals.seconds === t.thisRun.seconds + t.kb.refreshSeconds + t.templates.seconds && t.templates.seconds === 15 && t.token.withProposals.fits === false &&
@@ -2062,14 +2251,14 @@ try {
       reg.code === 0 && marked.code === 0 && first.code === 0 && first.json?.moreRemaining === true && docsAfterFirst.length === 3 && second.code === 0 && second.json?.moreRemaining === false &&
         GAP_IDS.every((id) => inv[tplKey(id)]?.status === "documented" && inv[tplKey(id)].last_verified > "2026-09-15" && existsSync(join(KB_GAP, TEMPLATES_DOMAIN, `${id}.md`))) &&
         readFileSync(join(KB_GAP, TEMPLATES_DOMAIN, "tpl-day7.md"), "utf8").includes("- linkTracking: unreadable") && readFileSync(join(KB_GAP, TEMPLATES_DOMAIN, "tpl-promo.md"), "utf8").includes("- linkTracking: tracked-link-present") &&
-        readFileSync(join(ROOT, "fake-state-gap", "argv.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l).argv.join(" ")).filter((a) => a.includes("jo email template --id")).length === 5,
+        templateFetches(join(ROOT, "fake-state-gap")).length === 5,
       [reg.stderr?.slice(-300), marked.stderr?.slice(-300), first.json ?? first.stderr?.slice(-400), second.json ?? second.stderr?.slice(-400), docsAfterFirst]);
     // The plan re-issued unchanged over the same run directory reads the moved KB again; the gap is closed.
-    const replanned = pull({ kb: KB_GAP, phase: "plan", runDir: planned.runDir });
+    const replanned = (await pull({ kb: KB_GAP, phase: "plan", runDir: planned.runDir }));
     const est2 = replanned.summary.estimate.templates;
     check("TPL-1: the plan re-issued over the same run directory after the gap-fill reads the moved KB again (its stamp moved): no template missing, behind or unread, nothing planned, no file path",
       isDeepStrictEqual(est2, { source: "kb", referenced: 8, designOnly: 1, inKb: 8, missing: 0, behind: 0, unread: 0, planned: 0, seconds: 0, secondsEach: 3, domain: TEMPLATES_DOMAIN, idField: "templateId", listFile: null, staleKeysFile: null, keysFile: null }), est2);
-    const filled = pull({ kb: KB_GAP, runDir: planned.runDir });
+    const filled = (await pull({ kb: KB_GAP, runDir: planned.runDir }));
     const F = filled.snapshot;
     const tpl = (id) => F.dimensions.templates.find((t) => t.id === id);
     check("TPL-1: the run then carries content for every referenced template — the gap-filled ones included — with the link-tracking reading from the KB doc deciding each never-clicked template (tpl-day7's re-read reads unreadable: unknown; tpl-nps tracked at 0), a clicked template tracked whatever its doc says, and the marker and honesty counts say the KB is the source with nothing missing",
@@ -2082,7 +2271,7 @@ try {
       tpl("tpl-welcome").content.body === "Welcome to Acme!\nStart here: the getting-started guide" && tpl("tpl-welcome").content.variants.length === 1 && tpl("tpl-welcome").content.variants[0].name === "Variant B" && tpl("tpl-welcome").content.variants[0].subject === "Welcome aboard" &&
         !/<script|<img|cdn\.example\.com|alert\(1\)|&lt;p&gt;/.test(JSON.stringify({ ...F, dimensions: { ...F.dimensions, templates: F.dimensions.templates.filter((t) => t.id !== "tpl-day7") } })), tpl("tpl-welcome").content);
     // Over the static KB (base pull): the gap stands, and the content of the documented templates is as the docs hold it.
-    const base = pull({ kb: true });
+    const base = (await pull({ kb: true }));
     const B = base.snapshot;
     const tb = (id) => B.dimensions.templates.find((t) => t.id === id);
     check("TPL-1 reduce over a KB with gaps: the templates the sends reference carry their last send month and, where the KB has a doc, the content — subject and body with tokens rendered as their field labels (the template's own metadata), the capture day, the modified day and the \"edited after last send\" flag at month grain: after (true), before (false), inside the month or unknown (null) — null content where the KB has no doc",
@@ -2096,7 +2285,7 @@ try {
         isDeepStrictEqual(B.caveats.find((c) => c.id === "template-content-current").detail, { templates: 5, oldest: "2026-08-20" }) && isDeepStrictEqual(B.caveats.find((c) => c.id === "template-content-missing").detail, { missing: 2, referenced: 7, keysFile: TEMPLATE_GAP_KEYS_FILE, seconds: 6 }) &&
         B.caveats.find((c) => c.id === "template-content-behind").detail.behind === 1 && B.caveats.find((c) => c.id === "template-link-readings-missing").detail.count === 1 && /gap-fill/.test(caveatText("template-content-missing", { missing: 2, referenced: 7 })) && /CURRENT text/.test(caveatText("template-content-current", { oldest: "2026-08-20" })),
       [B.honesty.templates, B.caveats.filter((c) => c.id.startsWith("template-"))]);
-    const noKb = pull({}).snapshot;
+    const noKb = (await pull({})).snapshot;
     check("TPL-1: a pull made without a KB holds no content and says so (no-kb); the content, the marker and the honesty counts are additive on T-10 (a snapshot made before them reads as templates-not-pulled through the read floor); the --link-settings file still overrides the KB's reading per template",
       noKb.dimensions.templates.every((t) => t.content === null && "lastSendMonth" in t) && isDeepStrictEqual(templateAvailability(noKb), { pulled: false, reason: "no-kb", content: false, source: null }) && isDeepStrictEqual(noKb.honesty.templates, { referenced: 7, withContent: 0, missing: 7, behind: 0, unreadLinks: 0, source: "none" }) &&
         !noKb.caveats.some((c) => c.id.startsWith("template-")) && isDeepStrictEqual(templateAvailability(/** @type {*} */ ({ meta: {} })), { pulled: false, reason: "templates-not-pulled", content: false, source: null }) &&
@@ -2130,7 +2319,7 @@ try {
       const aside = join(ROOT, "tpl-nps.md.aside");
       check("F-592 set-up: after the gap-fill tpl-nps is documented with its doc on disk", existsSync(npsDoc) && readManifest().inventory[tplKey("tpl-nps")]?.status === "documented", readManifest().inventory[tplKey("tpl-nps")]);
       renameSync(npsDoc, aside);
-      const p592 = pull({ kb: KB_GAP, phase: "plan" });
+      const p592 = (await pull({ kb: KB_GAP, phase: "plan" }));
       const e592 = p592.summary.estimate.templates;
       check("F-592 plan: the doc-less documented template is missing and planned, registered, AND on the mark-stale list; the run's KB copy names it as held documented",
         e592.missing === 1 && e592.planned === 1 && isDeepStrictEqual(readJson(e592.listFile), [{ templateId: "tpl-nps" }]) && isDeepStrictEqual(readJson(e592.staleKeysFile), [tplKey("tpl-nps")]) &&
@@ -2144,7 +2333,7 @@ try {
         const old = readJson(kbFile);
         delete old.templatesDomain.documentedInManifest;
         writeFileSync(kbFile, JSON.stringify(old));
-        const again = pull({ kb: KB_GAP, phase: "plan", runDir: p592.runDir }).summary.estimate.templates;
+        const again = (await pull({ kb: KB_GAP, phase: "plan", runDir: p592.runDir })).summary.estimate.templates;
         check("F-592 cache: a kb-steps copy without documentedInManifest (an older plugin's) is re-read, not reused — the held template stays on the mark-stale list",
           again.staleKeysFile !== null && isDeepStrictEqual(readJson(again.staleKeysFile), [tplKey("tpl-nps")]) && Array.isArray(readJson(kbFile).templatesDomain.documentedInManifest),
           [again, again.staleKeysFile && readJson(again.staleKeysFile)]);
@@ -2153,7 +2342,7 @@ try {
       const reg592 = run(MANIFEST, ["upsert-batch", "--manifest", manifestPath, "--domain", TEMPLATES_DOMAIN, "--file", e592.listFile, "--id-field", e592.idField, "--partial"]);
       const mark592 = run(MANIFEST, ["mark", "--manifest", manifestPath, "--keys-file", e592.staleKeysFile, "--status", "stale"]);
       const fill592 = run(DESCRIBE_BATCH, ["--manifest", manifestPath, "--domain", TEMPLATES_DOMAIN, "--command", "gs-admin --json jo email template --id {id}", "--doc-mode", "template", "--out-dir", join(KB_GAP, TEMPLATES_DOMAIN), "--keys-file", e592.keysFile, "--limit", "50", "--bin", FAKE]);
-      const calls592 = readFileSync(join(ROOT, "fake-state-gap", "argv.jsonl"), "utf8").split("\n").filter(Boolean).slice(callsBefore).map((l) => JSON.parse(l).argv.join(" ")).filter((a) => a.includes("jo email template --id"));
+      const calls592 = templateFetches(join(ROOT, "fake-state-gap"), callsBefore);
       check("F-592 gap-fill: register, mark stale, fetch — one describe of tpl-nps, its doc back on disk, its entry documented again",
         reg592.code === 0 && mark592.code === 0 && fill592.code === 0 && Number(fill592.json?.documented) === 1 && calls592.length === 1 && calls592[0].includes("--id tpl-nps") &&
           existsSync(npsDoc) && readManifest().inventory[tplKey("tpl-nps")]?.status === "documented",
@@ -2165,7 +2354,7 @@ try {
   // The oracle counts the tenant's own rows for the account (no query, no reducer); the timeline must equal it.
   {
     const TL_GOLDEN = join(HERE, "fixtures", "engagement", "timeline-acme.json");
-    const pullAccount = ({ variant = {}, raw = {}, faults = [], kb = true, runDir = null, against = null, now = undefined } = {}) => {
+    const pullAccount = async ({ variant = {}, raw = {}, faults = [], kb = true, runDir = null, against = null, now = undefined } = {}) => {
       const tenant = buildTenant(variant);
       const dir = runDir ?? join(ROOT, `acct-${++runSeq}`);
       const argv = [];
@@ -2184,7 +2373,7 @@ try {
       let summary = null;
       let error = null;
       try {
-        summary = fetchEngagement({ params, runDir: dir, transport, gate: GATE, kbDir: kb === true ? KB_DIR : kb || null, phase: "all", now });
+        summary = await fetchEngagement({ params, runDir: dir, transport, gate: GATE, kbDir: kb === true ? KB_DIR : kb || null, phase: "all", now });
       } catch (e) {
         error = e;
       }
@@ -2225,7 +2414,7 @@ try {
     const objectOf = (a) => a[a.indexOf("--object") + 1];
     const whereOf = (a) => (a.includes("--where-filters") ? JSON.parse(a[a.indexOf("--where-filters") + 1]).conditions : []);
 
-    const one = pullAccount({ raw: { account: { name: "Acme Customer 01" } } });
+    const one = (await pullAccount({ raw: { account: { name: "Acme Customer 01" } } }));
     const w = one.params.window;
     check("ACC-1 the account is found by its exact name: one call on the company object by Name EQ, then its sends by program, email and day, equal to a straight count of the tenant's rows for that account (the internal class by domain)",
       one.summary?.resolution?.status === "resolved" && one.summary.resolution.match === "EQ" && one.timeline?.dimensions.account.key === "co-01" &&
@@ -2242,37 +2431,37 @@ try {
         throwsMsg(() => resolveAccountParams({ today: TODAY, account: { name: "x" }, last: "25m" }), /at most 24 months/) && throwsMsg(() => resolveAccountParams({ today: TODAY, account: {} }), /one of the two/) &&
         throwsMsg(() => resolveAccountParams({ today: TODAY, account: { id: "co-01", name: "x" } }), /one of the two/) && throwsMsg(() => resolveAccountParams({ today: TODAY, account: { id: "co 01;rm" } }), /--account-id takes a company GSID/) && throwsMsg(() => resolveAccountParams({ today: TODAY, account: { id: "--kb" } }), /--account-id takes a company GSID/));
     // A name two companies share (a duplicate record): a pick list, never a guess.
-    const twin = pullAccount({ raw: { account: { name: DUPLICATE_NAME } } });
+    const twin = (await pullAccount({ raw: { account: { name: DUPLICATE_NAME } } }));
     const co05 = oracleTimeline(twin.tenant, "co-05", w).reduce((n, r) => n + r.sent, 0);
     check("ACC-1 a name several accounts share is a pick list, never a guess: nothing about the account is pulled, and each candidate comes with its GSID and its sends over the same days",
       twin.summary?.status === "ok" && twin.summary.resolution?.status === "pick" && twin.summary.resolution.match === "EQ" && twin.timeline === null &&
         isDeepStrictEqual(twin.summary.resolution.candidates, [{ key: "co-05", name: DUPLICATE_NAME, sent: co05 }, { key: "co-13", name: DUPLICATE_NAME, sent: 0 }]) && co05 > 0 &&
         !rpArgs(twin.argv).some((a) => whereOf(a).some((c) => c.leftOperand.fieldName === "GsCompanyId" && c.operator === "EQ")) && /2 accounts are named/.test(accountResolutionText(twin.summary.resolution) ?? ""),
       twin.summary?.resolution);
-    const near = pullAccount({ raw: { account: { name: "Dormant" } } });
+    const near = (await pullAccount({ raw: { account: { name: "Dormant" } } }));
     check("ACC-1 a name no account has exactly is looked up again by CONTAINS, and even ONE match there is a pick list, not the account",
       near.summary?.resolution?.status === "pick" && near.summary.resolution.match === "CONTAINS" && isDeepStrictEqual(near.summary.resolution.candidates.map((c) => c.key), [QUIET_ACCOUNT.Gsid]) &&
         rpArgs(near.argv).filter((a) => objectOf(a) === "company").map((a) => whereOf(a)[0].operator).join() === "EQ,CONTAINS" && /no account is named exactly/.test(accountResolutionText(near.summary.resolution) ?? ""), near.summary?.resolution);
-    const nobody = pullAccount({ raw: { account: { name: "Nobody Here" } } });
-    const noId = pullAccount({ raw: { account: { id: "co-99" } } });
+    const nobody = (await pullAccount({ raw: { account: { name: "Nobody Here" } } }));
+    const noId = (await pullAccount({ raw: { account: { id: "co-99" } } }));
     check("ACC-1 an account that does not exist is said, by name and by GSID, and nothing is pulled",
       nobody.summary?.resolution?.status === "not-found" && noId.summary?.resolution?.status === "not-found" && noId.summary.resolution.by === "id" && rpArgs(noId.argv).every((a) => objectOf(a) === "company") && /no account has the GSID co-99/.test(accountResolutionText(noId.summary.resolution) ?? ""));
-    const quiet = pullAccount({ raw: { account: { id: QUIET_ACCOUNT.Gsid } } });
+    const quiet = (await pullAccount({ raw: { account: { id: QUIET_ACCOUNT.Gsid } } }));
     check("ACC-1 an account with no sends in the window: a timeline with no rows and no programs, its checks hold over nothing, and no comparison call is made (there is no program to compare)",
       quiet.timeline !== null && quiet.timeline.facts.accountTimeline.length === 0 && quiet.timeline.dimensions.programs.length === 0 && quiet.timeline.facts.tenantByProgram.length === 0 && quiet.timeline.reconciliation.ok === true &&
         !rpArgs(quiet.argv).some((a) => a.join(" ").includes('"operator":"IN"') && objectOf(a) === "email_log_v2" && whereOf(a).some((c) => c.leftOperand.fieldName === "SourceId")), quiet.timeline?.reconciliation);
     // The class toggle: the account named as a test account is internal whole.
-    const test = pullAccount({ raw: { account: { id: "co-01" }, testAccounts: ["co-01"] } });
+    const test = (await pullAccount({ raw: { account: { id: "co-01" }, testAccounts: ["co-01"] } }));
     check("ACC-1 an account named as a test account is internal whole: every row of it is internal, no domain call is made for it, the comparison's test classes are read (IN and the overlap with each domain), and a caveat says so",
       test.timeline?.dimensions.account.testAccount === true && isDeepStrictEqual(order(test.timeline.facts.accountTimeline), oracleTimeline(test.tenant, "co-01", w, { testAccount: true })) && test.timeline.facts.accountTimeline.every((r) => r.recipientClass === "internal") &&
         rpArgs(test.argv).filter((a) => whereOf(a).some((c) => c.leftOperand.fieldName === "GsCompanyId" && c.operator === "EQ")).length === 1 &&
         isDeepStrictEqual(byPair(test.timeline.facts.tenantByProgram), oracleTenant(test.tenant, new Set(test.timeline.dimensions.programs.map((p) => p.id)), w, { testAccounts: ["co-01"] })) &&
         test.timeline.caveats.some((c) => c.id === "timeline-test-account"));
-    const noDomain = pullAccount({ raw: { account: { id: "co-01" }, internalDomains: [] } });
+    const noDomain = (await pullAccount({ raw: { account: { id: "co-01" }, internalDomains: [] } }));
     check("ACC-1 with no internal domain named every row is external and a caveat says the classes are not configured",
       noDomain.timeline?.facts.accountTimeline.every((r) => r.recipientClass === "external") && noDomain.timeline.caveats.some((c) => c.id === "recipient-class-not-configured") &&
         isDeepStrictEqual(order(noDomain.timeline.facts.accountTimeline), oracleTimeline(noDomain.tenant, "co-01", w, { domains: [] })));
-    const year = pullAccount({ raw: { account: { id: "co-01" }, last: "12m" } });
+    const year = (await pullAccount({ raw: { account: { id: "co-01" }, last: "12m" } }));
     const goneSent = year.tenant.tables.email_log_v2.filter((r) => r.GsCompanyId === "co-01" && r.SourceId === "p-gone" && jo(r) && inWindow(r, year.params.window)).length;
     check("ACC-1 a deleted program's sends to the account (the list lacks it, and describe says not found) are left out, counted and said; an unlisted program the describe finds keeps its lane",
       goneSent > 0 && isDeepStrictEqual(year.timeline?.honesty.excluded.deletedPrograms, { programs: 1, sent: goneSent }) && year.timeline.caveats.some((c) => c.id === "deleted-programs-excluded") &&
@@ -2280,15 +2469,15 @@ try {
         isDeepStrictEqual(order(year.timeline.facts.accountTimeline), oracleTimeline(year.tenant, "co-01", year.params.window)));
     check("ACC-1 subjects and step names come from the knowledge base (the step only where the template sits on one step), and without a KB the timeline says so and still counts every send",
       one.timeline.dimensions.templates.some((t) => t.subject && t.subjectAsOf && t.uses.some((u) => u.stepCount === 1 && u.stepName)) && one.timeline.meta.templates.subjects === true &&
-        (() => { const bare = pullAccount({ raw: { account: { id: "co-01" } }, kb: false }); return bare.timeline.meta.templates.reason === "no-kb" && bare.timeline.dimensions.templates.every((t) => t.subject === null && t.uses.every((u) => u.stepCount === 0)) && isDeepStrictEqual(bare.timeline.facts, one.timeline.facts); })());
+        await (async () => { const bare = (await pullAccount({ raw: { account: { id: "co-01" } }, kb: false })); return bare.timeline.meta.templates.reason === "no-kb" && bare.timeline.dimensions.templates.every((t) => t.subject === null && t.uses.every((u) => u.stepCount === 0)) && isDeepStrictEqual(bare.timeline.facts, one.timeline.facts); })());
     // Splits: a page this small cuts the account's day call by day, then by flag, then by the address rung.
-    const small = pullAccount({ raw: { account: { id: "co-01" }, pageSize: 2 } });
+    const small = (await pullAccount({ raw: { account: { id: "co-01" }, pageSize: 2 } }));
     check("ACC-1 a full page is split (by day, by flag, by a character of the address) and the timeline is the same as unsplit",
-      small.summary?.calls.split > 0 && isDeepStrictEqual(small.timeline?.facts, (() => { const t = pullAccount({ raw: { account: { id: "co-01" } } }).timeline; return t?.facts; })()), small.summary?.calls);
+      small.summary?.calls.split > 0 && isDeepStrictEqual(small.timeline?.facts, await (async () => { const t = (await pullAccount({ raw: { account: { id: "co-01" } } })).timeline; return t?.facts; })()), small.summary?.calls);
     // The token: a pull the login runs out under stops cleanly and the same run directory continues.
     const dir = join(ROOT, "acct-resume");
-    const stoppedAcc = pullAccount({ raw: { account: { name: "Acme Customer 01" } }, runDir: dir, faults: [{ match: "rp run", kind: "auth", skip: 2, times: 9999 }] });
-    const resumedAcc = pullAccount({ raw: { account: { name: "Acme Customer 01" } }, runDir: dir });
+    const stoppedAcc = (await pullAccount({ raw: { account: { name: "Acme Customer 01" } }, runDir: dir, faults: [{ match: "rp run", kind: "auth", skip: 2, times: 9999 }] }));
+    const resumedAcc = (await pullAccount({ raw: { account: { name: "Acme Customer 01" } }, runDir: dir }));
     check("ACC-1 a pull the token dies under stops cleanly (token-expired, no timeline) and the same run continues after a login, reusing what it had, to the same timeline",
       stoppedAcc.summary?.status === "token-expired" && stoppedAcc.timeline === null && resumedAcc.summary?.status === "ok" && resumedAcc.summary.calls.reused >= 2 && isDeepStrictEqual(resumedAcc.timeline?.facts, one.timeline.facts), [stoppedAcc.summary?.status, resumedAcc.summary?.calls]);
     check("ACC-1 reads only, through the gate: every call is a read the catalog and the gate allow (whoami, jo p list, rp schema, rp run, jo p describe), one family of rp run per purpose",
@@ -2298,14 +2487,14 @@ try {
     const tlText = JSON.stringify(one.timeline);
     check("ACC-1 no contact-level data anywhere: the timeline and every payload the pull wrote carry no address, no person id and no send id (recipients are added up to the account)",
       !/@/.test(tlText) && !/pe-\d|log-\d|jo-\d|par-/.test(tlText) && files.length > 5 && files.every((t) => !/[\w.+-]+@[\w-]+\.[\w.]+/.test(t) && !/"pe-|"log-\d|"par-/.test(t)), files.filter((t) => /@|"pe-/.test(t)).map((t) => t.slice(0, 200)));
-    const hostile = pullAccount({ variant: { hostileAccount: true }, raw: { account: { id: "co-03" } } });
+    const hostile = (await pullAccount({ variant: { hostileAccount: true }, raw: { account: { id: "co-03" } } }));
     check("ACC-1 a hostile company name is data: it is stored as it is (escaping is the page's), and its sends are counted like any other",
       hostile.timeline?.dimensions.account.name === HOSTILE_ACCOUNT_NAME && isDeepStrictEqual(order(hostile.timeline.facts.accountTimeline), oracleTimeline(hostile.tenant, "co-03", w)));
 
     // Reconciliation against a dashboard snapshot's rows of the same account.
-    const dash = pull({ kb: true }).snapshot;
+    const dash = (await pull({ kb: true })).snapshot;
     const kept = dash.dimensions.accounts.find((a) => dash.facts.byAccount.some((r) => r.accountKey === a.key && r.month === "2026-07" && r.sent > 0))?.key;
-    const rec = pullAccount({ raw: { account: { id: kept } }, against: dash });
+    const rec = (await pullAccount({ raw: { account: { id: kept } }, against: dash }));
     const recCheck = rec.timeline?.reconciliation.checks.find((c) => c.id === "matches-dashboard");
     check("ACC-1 reconciliation: against a dashboard snapshot holding the account's rows, every program and whole month both cover matches on every measure and class (closed months), through the engine on both sides",
       !!kept && recCheck?.ok === true && recCheck.compared > 0 && rec.timeline.reconciliation.ok === true && rec.timeline.reconciliation.against?.basis === "class" && rec.timeline.reconciliation.against.reason === null && rec.timeline.reconciliation.against.pulledAt === dash.meta.pulledAt,
@@ -2313,22 +2502,22 @@ try {
     const bumped = structuredClone(dash);
     const julyRow = bumped.facts.byAccount.find((r) => r.accountKey === kept && r.month === "2026-07" && r.sent > 0);
     julyRow.opened += 1;
-    const bad = pullAccount({ raw: { account: { id: kept } }, against: bumped });
+    const bad = (await pullAccount({ raw: { account: { id: kept } }, against: bumped }));
     const badCheck = bad.timeline?.reconciliation.checks.find((c) => c.id === "matches-dashboard");
     check("ACC-1 reconciliation: a seeded difference in a closed month is a mismatch naming the program, month and measure, the timeline is flagged unreliable, and a caveat says so",
       badCheck?.ok === false && badCheck.mismatches === 1 && badCheck.examples[0].programId === julyRow.programId && badCheck.examples[0].month === "2026-07" && isDeepStrictEqual(badCheck.examples[0].measures, ["opened"]) &&
         bad.timeline.reconciliation.ok === false && bad.timeline.caveats.some((c) => c.id === "timeline-reconciliation-mismatch"), badCheck);
     const provisional = structuredClone(bumped);
     provisional.meta.incompleteFrom = "2026-07-01";
-    const drift = pullAccount({ raw: { account: { id: kept } }, against: provisional }).timeline?.reconciliation.checks.find((c) => c.id === "matches-dashboard");
+    const drift = (await pullAccount({ raw: { account: { id: kept } }, against: provisional })).timeline?.reconciliation.checks.find((c) => c.id === "matches-dashboard");
     check("ACC-1 reconciliation: the same difference in a month the dashboard still counted as provisional is drift, never a failure", drift?.ok === true && drift.drift === 1 && drift.mismatches === 0, drift);
-    const offDash = pull({ kb: true, raw: { accounts: { pull: false } } }).snapshot;
-    const off = pullAccount({ raw: { account: { id: kept } }, against: offDash }).timeline?.reconciliation;
+    const offDash = (await pull({ kb: true, raw: { accounts: { pull: false } } })).snapshot;
+    const off = (await pullAccount({ raw: { account: { id: kept } }, against: offDash })).timeline?.reconciliation;
     // A dashboard keeping only R24's few per program: some account is kept on one program and not on another.
-    const thin = pull({ kb: true, raw: { accounts: { ...ACC, lists: [] } } }).snapshot;
+    const thin = (await pull({ kb: true, raw: { accounts: { ...ACC, lists: [] } } })).snapshot;
     const keptOn = (key) => new Set(thin.facts.byAccount.filter((r) => r.accountKey === key).map((r) => r.programId));
     const partKey = thin.dimensions.accounts.map((a) => a.key).find((key) => one.tenant.tables.email_log_v2.some((r) => r.GsCompanyId === key && jo(r) && inWindow(r, w) && thin.dimensions.programs.some((p) => p.id === r.SourceId) && !keptOn(key).has(r.SourceId)));
-    const partial = pullAccount({ raw: { account: { id: partKey } }, against: thin }).timeline?.reconciliation;
+    const partial = (await pullAccount({ raw: { account: { id: partKey } }, against: thin })).timeline?.reconciliation;
     const partialCheck = partial?.checks.find((c) => c.id === "matches-dashboard");
     check("ACC-1 reconciliation says why it compared nothing or not everything: a dashboard with accounts off (its own marker), and the programs where the dashboard did not keep the account named, the rest compared and matching",
       off?.against?.reason === "accounts-off" && !off.checks.some((c) => c.id === "matches-dashboard") && !!partKey &&
@@ -2379,6 +2568,8 @@ try {
     const produced = proc.code === 0 ? JSON.parse(readFileSync(tlOut, "utf8")) : null;
     const tlGolden = produced ? { ...produced, meta: { ...produced.meta, cliVersion: "fixture", pluginVersion: "fixture" } } : null;
     if (WRITE_GOLDEN && tlGolden) writeFileSync(TL_GOLDEN, JSON.stringify(tlGolden, null, 1) + "\n");
+    check("ACC-1 through the real process: the account command's summary names the route its calls ran on (the long-lived process, no fallback), as a pull's does",
+      proc.json?.cliRoute?.ran === "process" && proc.json.cliRoute.fellBack === false && proc.json.cliRoute.calls.process > 0 && proc.json.cliRoute.overlap === CLI_OVERLAP_DEFAULT, proc.json?.cliRoute ?? proc.stderr.slice(-300));
     check("ACC-1 through the real process: the account command exits 0 with a summary of counts and verdicts (never rows), and its timeline equals the committed fixture timeline (versions aside) and the in-process pull's",
       proc.code === 0 && proc.json?.ok === true && proc.json.account?.key === "co-01" && proc.json.sent > 0 && !("facts" in proc.json) && isDeepStrictEqual(tlGolden, JSON.parse(readFileSync(TL_GOLDEN, "utf8"))) && isDeepStrictEqual(tlGolden?.facts, one.timeline.facts),
       proc.json ?? proc.stderr.slice(-400));

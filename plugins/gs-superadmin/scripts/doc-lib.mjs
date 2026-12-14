@@ -2544,18 +2544,26 @@ export function resolveCliArgv({ binOpt, fail }) {
 //     guard sees shell commands only, so on the process route this check is
 //     the whole control.
 //   - No shell, ever; values travel as argv or as JSON arguments (tenet 4).
-//   - One call at a time. Parallel CLI processes lose the stored token
+//   - One CLI START at a time. Parallel CLI processes lose the stored token
 //     (measured 2026-12-09), so the first call's spawn finishes BEFORE the
-//     long-lived process is started, never beside it.
+//     long-lived process is started, never beside it, and a spawn made later
+//     in the run (a command with no tool) waits for every call in flight and
+//     runs alone.
+//   - One call at a time on the long-lived process, unless the caller asks for
+//     more (`concurrency`, at most CLI_OVERLAP_MAX). describe-batch asks for
+//     none. The engagement pull asks for resolveCliOverlap's number: several
+//     report runs in flight on the ONE process (measured 2026-12-12: every
+//     answer equal to the spawn's, and the server queues past a few).
 //
 // The route is decided per COMMAND, from the catalog (tenet 6 — no command
 // list): the process route needs a tool for the command, every flag present
 // mapped to a named argument of a type that travels unchanged (string,
-// integer, a bare boolean), `--json`, and no other global flag (`--base-url`,
-// `--fields`, `--format` have no per-call equivalent). Otherwise that command
-// spawns. Array- and object-typed flags spawn too: the CLI splits and parses
-// them in its own flag layer (oclif-flags.js), and a second copy of those
-// rules here would be a guess.
+// integer, a bare boolean, and an array- or object-typed flag whose value is
+// JSON the CLI's flag layer reads as that one value — jsonFlagValue below),
+// `--json`, and no other global flag (`--base-url`, `--fields`, `--format`
+// have no per-call equivalent). Otherwise that command spawns: the CLI splits
+// and parses every other spelling of a list in its own flag layer
+// (oclif-flags.js), and a second copy of those rules here would be a guess.
 //
 // The route is decided per RUN by the first call that can use the process
 // route: it is made as an ordinary spawn (which also keeps the CLI's
@@ -2572,6 +2580,34 @@ export function resolveCliArgv({ binOpt, fail }) {
 // again. After the decision the route never changes: a timeout kills the
 // process and the next call starts a fresh one; a process that exits fails
 // the call in flight the same way. Both come back as ordinary failed results.
+//
+// With several calls in flight, one process ending takes the others' answers
+// with it. The rule: the call that TIMED OUT fails as a timeout, as ever (its
+// caller has its own rule for that); every other call the process was ended
+// under is sent again, once, on the fresh process, and its caller never sees
+// the restart. A process that EXITS with two or more calls in flight cannot
+// say which of them it died of, so each is sent again once; one that is in
+// flight when a process dies a second time fails with that exit. A lone call
+// in flight is never sent again: that is the one-at-a-time behaviour, unmoved.
+// A call sent again that is caught by ANOTHER call's timeout a second time
+// comes back as a timeout itself (the caller's own rule for a timeout then
+// applies to it), never as a failure of its own with nothing said.
+//
+// Which error text belongs to which call (bus F-615). A result's `stderr` is
+// what every classifier reads (isAuthDeath, the callers' own), so it carries
+// only text that is ABOUT THAT CALL: a spawn's stderr; a tool error's message;
+// and, for a process that has answered NOTHING yet (its handshake failed, or
+// it died before its first tool answer), what it wrote: nothing but its start
+// and the calls that met it can be meant, and a server that exits at once
+// with the re-login sentence is a dead token. A process that dies AFTER it
+// has answered a call wrote its stderr about no call in particular (a warning
+// beside an earlier answer, a crash under several calls at once): the calls
+// it fails carry that text in `processStderr`, for a person, and an empty
+// `stderr`. So a re-login sentence printed beside an answered call can never
+// make a later crash read as a dead token; a token that dies mid-run is
+// reported by the CLI as a tool error on the call that met it, and if a
+// server exited on it instead, the fresh process the next call starts would
+// meet it before answering anything.
 //
 // The child is ended on every exit path: close() ends its stdin (the CLI's
 // server exits on that) and kills it after a grace period; the child and its
@@ -2601,27 +2637,98 @@ export function resolveCliRoute({ env = process.env, fail }) {
   return fail(`${CLI_ROUTE_ENV} must be "process" or "spawn" — unset it for the default (process)`);
 }
 
+// How many calls a caller that overlaps (the engagement pull) holds in flight
+// on the long-lived process. A setting beside the route switch, set the same
+// way (the shell, or the workspace's `.claude/settings.json` `env` block): 1
+// is one call at a time on the long-lived process; the most is
+// CLI_OVERLAP_MAX (owner ruling 2026-12-13: a setting, capped at 4 to start —
+// past a few the server was measured queueing report runs, each then waiting
+// several times its own length). The default is the best of 1 to 4 as
+// measured on the finished code with build/pull-route-judge.mjs (owner ruling
+// 2026-12-13: from a production tenant, after a sandbox pass). Measured
+// 2026-12-13 at CLI 1.0.14, the same pull over twelve closed months with
+// health made five ways (107 calls on a production tenant, 80 on a sandbox):
+// production 479 s by one CLI start per call, then 325 s, 168 s, 119 s and
+// 96 s with 1, 2, 3 and 4 calls in flight; the sandbox 387 s, then 232 s,
+// 125 s, 111 s and 97 s. Every fact was equal on all five except the health
+// samples (pages of a tenant's newest failures), which differed as much
+// between two pulls made the same way. No call failed or was sent again. Read by
+// the pull alone: describe-batch does not overlap and does not read it.
+export const CLI_OVERLAP_ENV = "GS_SUPERADMIN_CLI_OVERLAP";
+export const CLI_OVERLAP_MAX = 4;
+export const CLI_OVERLAP_DEFAULT = 4;
+/**
+ * @param {{env?: NodeJS.ProcessEnv, fail: FailFn}} args
+ * @returns {number} 1 to CLI_OVERLAP_MAX
+ */
+export function resolveCliOverlap({ env = process.env, fail }) {
+  const raw = String(env[CLI_OVERLAP_ENV] ?? "").trim();
+  if (raw === "") return CLI_OVERLAP_DEFAULT;
+  const n = /^\d{1,3}$/.test(raw) ? Number(raw) : NaN;
+  if (n >= 1 && n <= CLI_OVERLAP_MAX) return n;
+  return fail(`${CLI_OVERLAP_ENV} must be a whole number from 1 to ${CLI_OVERLAP_MAX} (1 is one call at a time) — unset it for the default (${CLI_OVERLAP_DEFAULT})`);
+}
+
 /**
  * What a transport call returns (frozen contract C-1): the first four fields
  * are exactly what a spawn has always returned to its caller, so every
  * classifier reads them unchanged. `route` is the route that produced the
  * answer (null: refused, nothing ran).
- * @typedef {{ok: boolean, why: ?string, stdout: string, stderr: string, route: ?CliRoute, ms: number, timedOut: boolean}} CliTransportResult
+ * @typedef {{ok: boolean, why: ?string, stdout: string, stderr: string, route: ?CliRoute, ms: number, timedOut: boolean, processStderr?: string}} CliTransportResult
+ *   stderr: what the CLI said ABOUT THIS CALL (a spawn's stderr; a tool error's
+ *   message; the text of a process that never finished starting) — the field
+ *   every classifier reads. processStderr: only on a call failed by a process
+ *   that died after it had answered a tool call — the last of what that
+ *   process wrote, for a person to read; it belongs to no one call, so no
+ *   classifier reads it (bus F-615)
  * @typedef {{kind: "refused", why: string}
  *   | {kind: "spawn", why: string, path: string}
- *   | {kind: "process", tool: string, args: Record<string, string|number|boolean>, path: string}} CliCallPlan
- * @typedef {{requested: CliRoute, route: ?CliRoute, fellBack: boolean, fallbackWhy: ?string, calls: {spawn: number, process: number}, processStarts: number}} CliTransportReport
+ *   | {kind: "process", tool: string, args: Record<string, unknown>, path: string}} CliCallPlan
+ * @typedef {{requested: CliRoute, route: ?CliRoute, fellBack: boolean, fallbackWhy: ?string, calls: {spawn: number, process: number}, processStarts: number, overlap: number, resent: number}} CliTransportReport
  *   route: what the run decided (null until a first call decides); calls: per
  *   route, the first call counting once on each; processStarts: `--mcp`
- *   children started, restarts included
+ *   children started, restarts included; overlap: how many calls the long-lived
+ *   process may hold in flight; resent: calls sent again because the process
+ *   was ended under them by another call
  * @typedef {object} CliTransport
  * @property {string} name
- * @property {number} concurrency  always 1
+ * @property {number} concurrency  how many calls the long-lived process may hold in flight (1 unless the caller asked for more)
  * @property {(req: {argv: string[], timeoutMs: number}) => Promise<CliTransportResult>} run
  *   argv: the command's tokens after the program word (`--json re r describe --id x`)
  * @property {() => CliTransportReport} report
  * @property {() => Promise<void>} close  idempotent; a closed transport refuses
  */
+
+/**
+ * An array- or object-typed flag's value as the tool argument it stands for,
+ * or undefined when it must travel by spawn. Sent only where the CLI's flag
+ * layer (oclif-flags.js oclifProjectInput, read at 1.0.14) turns the same text
+ * into the same value with NO rule of its own in between:
+ *   object  the text is JSON for one object (the CLI: JSON.parse of the text);
+ *   array   the flag is not comma-split (`csv: false` in the catalog) and the
+ *           text is JSON for one array (the CLI: one value that starts with
+ *           `[` is JSON.parsed and kept when it is an array).
+ * Everything else spawns, because each is a rule of that flag layer and a copy
+ * here would be a guess: a comma-split flag (split BEFORE any parse, so JSON
+ * holding a comma arrives in pieces), a catalog that does not say whether the
+ * flag is comma-split, a repeated flag, a bare word, JSON of another type, and
+ * an array whose every element is a string with one of them starting `{` or
+ * `[` (the CLI parses such elements once more when the schema types the items
+ * as objects or arrays, and the catalog does not carry the item type).
+ * @param {{type?: unknown, csv?: unknown}} f  the catalog's flag entry
+ * @param {string} text
+ * @returns {unknown}
+ */
+function jsonFlagValue(f, text) {
+  const trimmed = text.trim();
+  if (f.type === "array" ? f.csv !== false || !trimmed.startsWith("[") : !trimmed.startsWith("{")) return undefined;
+  let parsed;
+  try { parsed = JSON.parse(trimmed); } catch { return undefined; }
+  if (f.type === "object") return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : undefined;
+  if (!Array.isArray(parsed)) return undefined;
+  if (parsed.length && parsed.every((x) => typeof x === "string") && parsed.some((x) => /^\s*[{[]/.test(x))) return undefined;
+  return parsed;
+}
 
 /**
  * The per-command route decision, as a pure function of the catalog and the
@@ -2687,7 +2794,7 @@ export function makeCliCallPlanner(catalog) {
     if (!strict) return viaSpawn("the command line is not <path> then flags");
     if (typeof cmd.mcpTool !== "string" || !cmd.mcpTool || cmd.mcpHidden) return viaSpawn("the catalog names no tool for this command");
     const flags = Array.isArray(cmd.flags) ? cmd.flags : [];
-    /** @type {Record<string, string|number|boolean>} */
+    /** @type {Record<string, unknown>} */
     const args = Object.create(null);
     while (i < argv.length) {
       if (takeGlobal()) continue;
@@ -2721,6 +2828,10 @@ export function makeCliCallPlanner(catalog) {
       } else if (f.type === "integer") {
         if (!/^\d{1,15}$/.test(value)) return viaSpawn(`the value of ${f.flag} is not a plain integer`);
         args[f.name] = Number(value);
+      } else if (f.type === "array" || f.type === "object") {
+        const sent = jsonFlagValue(f, value);
+        if (sent === undefined) return viaSpawn(`the value of ${f.flag} is not JSON the CLI reads as one ${f.type} (it parses any other spelling in its own flag layer)`);
+        args[f.name] = sent;
       } else {
         return viaSpawn(`${f.flag} is ${String(f.type)}-typed, which the CLI parses in its own flag layer`);
       }
@@ -2754,15 +2865,21 @@ function firstCallDifference(viaSpawn, viaProcess) {
 }
 
 /**
- * @param {{cliArgv: string[] | (() => string[]), catalog: *, route?: CliRoute, env?: NodeJS.ProcessEnv, startTimeoutMs?: number, closeGraceMs?: number}} args
+ * @param {{cliArgv: string[] | (() => string[]), catalog: *, route?: CliRoute, env?: NodeJS.ProcessEnv, startTimeoutMs?: number, closeGraceMs?: number, concurrency?: number, spawnMaxBuffer?: number}} args
  *   cliArgv: resolveCliArgv's prefix, or a thunk for it (resolution stays lazy,
  *   F-192: nothing resolves until the first call); catalog: the SAME loaded
- *   object the caller's gate resolved against; route: resolveCliRoute's answer
+ *   object the caller's gate resolved against; route: resolveCliRoute's answer;
+ *   concurrency: how many calls the long-lived process may hold in flight (1
+ *   unless given; a caller that overlaps passes resolveCliOverlap's answer);
+ *   spawnMaxBuffer: the most bytes a spawned call may print (a caller whose
+ *   answers are large pages passes more)
  * @returns {CliTransport}
  */
-export function makeCliTransport({ cliArgv, catalog, route = "process", env, startTimeoutMs = 30_000, closeGraceMs = 2_000 }) {
+export function makeCliTransport({ cliArgv, catalog, route = "process", env, startTimeoutMs = 30_000, closeGraceMs = 2_000, concurrency = 1, spawnMaxBuffer = 64 * 1024 * 1024 }) {
   const plan = makeCliCallPlanner(catalog);
   const resolveArgv = typeof cliArgv === "function" ? cliArgv : () => cliArgv;
+  const limit = Number.isInteger(concurrency) && concurrency >= 1 ? Math.min(concurrency, CLI_OVERLAP_MAX) : 1;
+  let resent = 0;
   /** @type {?CliRoute} */
   let decided = route === "spawn" ? "spawn" : null;
   let fellBack = false;
@@ -2779,21 +2896,30 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
    * @property {number} nextId
    * @property {string} errTail  the last of the child's stderr
    * @property {?string} dead    why it is gone; null while it runs
+   * @property {boolean} answered  it has answered at least one tool call
    * @property {Promise<void>} ready  the handshake
-   * @property {(why: string) => void} end  kill it and fail whatever is in flight
+   * @property {(why: string, byTimeout?: boolean) => void} end  kill it and fail whatever is in flight
+   *   (every call it fails was ended by ANOTHER call, so each is sent again)
    */
   /** @type {?StdioClient} */
   let client = null;
 
   /**
    * @param {StdioClient} c @param {string} method @param {*} params @param {number} timeoutMs
-   * @returns {Promise<*>} the JSON-RPC answer, or { timedOut: true }, or { dead: why }
+   * @param {() => void} [onTimeout]  runs when this request times out, after it
+   *   has left `pending` and before it settles: what ends the process must not
+   *   count this request among the ones it was ended under
+   * @returns {Promise<*>} the JSON-RPC answer, or { timedOut: true }, or
+   *   { dead: why, collateral: boolean } — collateral: the process was ended
+   *   by another call's timeout, or died with other calls in flight beside
+   *   this one, so this call cannot be said to be what it died of
    */
-  const rpc = (c, method, params, timeoutMs) => new Promise((settle) => {
-    if (c.dead !== null) { settle({ dead: c.dead }); return; }
+  const rpc = (c, method, params, timeoutMs, onTimeout) => new Promise((settle) => {
+    // Already gone: this request was never sent, so sending it again is safe.
+    if (c.dead !== null) { settle({ dead: c.dead, collateral: true }); return; }
     const id = c.nextId++;
     // This timer is the one ref'd handle while a call is in flight.
-    const timer = setTimeout(() => { c.pending.delete(id); settle({ timedOut: true }); }, timeoutMs);
+    const timer = setTimeout(() => { c.pending.delete(id); onTimeout?.(); settle({ timedOut: true }); }, timeoutMs);
     c.pending.set(id, (msg) => { clearTimeout(timer); settle(msg); });
     try { c.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); } catch { /* the close event settles it */ }
   });
@@ -2811,18 +2937,22 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
     // Linux, so nothing fails if it is removed.
     const onParentExit = () => { try { child.kill(); } catch { /* already gone */ } };
     /** @type {StdioClient} */
-    const c = { child, pending: new Map(), nextId: 1, errTail: "", dead: null, ready: Promise.resolve(), end: () => {} };
-    /** @param {string} why */
-    const gone = (why) => {
+    const c = { child, pending: new Map(), nextId: 1, errTail: "", dead: null, answered: false, ready: Promise.resolve(), end: () => {} };
+    /** @param {string} why @param {boolean} [ended]  ended here, for a reason that is none of the waiting calls' @param {boolean} [byTimeout]  ended by a call's timeout */
+    const gone = (why, ended = false, byTimeout = false) => {
       if (c.dead !== null) return;
       c.dead = why;
       process.removeListener("exit", onParentExit);
       if (client === c) client = null;
       const waiting = [...c.pending.values()];
       c.pending.clear();
-      for (const settle of waiting) settle({ dead: why });
+      // Ended under them by another call, or dead with several in flight: none
+      // of the waiting calls can be said to be the cause. A lone call in flight
+      // when the process dies on its own is failed by it, as ever.
+      const collateral = ended || waiting.length > 1;
+      for (const settle of waiting) settle({ dead: why, collateral, byTimeout });
     };
-    c.end = (why) => { try { child.kill(); } catch { /* already gone */ } gone(why); };
+    c.end = (why, byTimeout = false) => { try { child.kill(); } catch { /* already gone */ } gone(why, true, byTimeout); };
     process.once("exit", onParentExit);
     let buf = "";
     child.stdout.setEncoding("utf8");
@@ -2867,19 +2997,37 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
     calls.process++;
     /** @param {string} why @param {string} stderr @param {boolean} [timedOut] @returns {CliTransportResult} */
     const failed = (why, stderr, timedOut = false) => ({ ok: false, why, stdout: "", stderr, route: "process", ms: Date.now() - t0, timedOut });
-    const c = client ?? (client = startClient());
-    try { await c.ready; } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      return failed(`the CLI process did not start: ${msg}`, c.errTail || msg);
+    /** @type {*} */
+    let m;
+    for (let sentAgain = false; ; sentAgain = true) {
+      const c = client ?? (client = startClient());
+      try { await c.ready; } catch (e) {
+        // A process that never finished starting: what it wrote is about its
+        // start, so it is this call's text (the header, bus F-615).
+        const msg = e instanceof Error ? e.message : String(e);
+        return failed(`the CLI process did not start: ${msg}`, c.errTail || msg);
+      }
+      // One stuck request cannot be cancelled on its own: the process goes, and
+      // the next call starts a fresh one. Ended inside the timer, once this
+      // request has left the pending set: the calls still in it are the ones
+      // the process is ended UNDER, and each is sent again below.
+      m = await rpc(c, "tools/call", { name: p.tool, arguments: p.args }, timeoutMs, () => c.end(`timed out after ${timeoutMs}ms`, true));
+      if (m.timedOut) return failed(`timed out after ${timeoutMs}ms`, "", true);
+      if (!m.dead) { c.answered = true; break; }
+      if (m.collateral && !sentAgain) { resent++; continue; }
+      // Sent again once already, and the process was ended under it by another
+      // call's timeout a second time: it comes back as a timeout, which every
+      // caller has a rule for (one more try, then a smaller question), never
+      // as a failure of its own with nothing said.
+      if (m.collateral && m.byTimeout) return failed(m.dead, "", true);
+      // A process that had answered nothing yet is still at its start: what it
+      // wrote is this call's text, as a failed handshake's is (a server that
+      // exits on its first call with the re-login sentence is a dead token).
+      if (!c.answered) return failed(m.dead, c.errTail);
+      // Dead after it had answered: its stderr is about no one call (the
+      // header, bus F-615). `why` keeps the last of it for a person.
+      return { ...failed(m.dead, ""), processStderr: c.errTail };
     }
-    const m = await rpc(c, "tools/call", { name: p.tool, arguments: p.args }, timeoutMs);
-    if (m.timedOut) {
-      // One stuck request cannot be cancelled on its own: the process goes,
-      // and the next call starts a fresh one.
-      c.end(`timed out after ${timeoutMs}ms`);
-      return failed(`timed out after ${timeoutMs}ms`, "", true);
-    }
-    if (m.dead) return failed(m.dead, c.errTail);
     const content = Array.isArray(m.result?.content) ? m.result.content : null;
     const text = (content ?? []).map((/** @type {*} */ x) => (typeof x?.text === "string" ? x.text : "")).join("");
     if (m.error || m.result?.isError) {
@@ -2901,7 +3049,7 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
     const t0 = Date.now();
     calls.spawn++;
     const a = resolveArgv();
-    const res = spawnSync(a[0], [...a.slice(1), ...argv], { encoding: "utf8", timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, env: env ?? process.env });
+    const res = spawnSync(a[0], [...a.slice(1), ...argv], { encoding: "utf8", timeout: timeoutMs, maxBuffer: spawnMaxBuffer, env: env ?? process.env });
     const timedOut = /** @type {NodeJS.ErrnoException | undefined} */ (res.error)?.code === "ETIMEDOUT";
     const stdout = res.stdout ?? "";
     const stderr = res.stderr ?? "";
@@ -2924,43 +3072,80 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
     });
   };
 
+  // ── Admission: who runs beside whom ────────────────────────────────────────
+  // Calls are admitted in the order they were asked for. A call that goes to
+  // the long-lived process once the run is on it SHARES the process with up to
+  // `limit` others. Every other call runs ALONE, after every call in flight
+  // has finished: a spawn (one CLI start at a time, the header), and any call
+  // made before the run's first call has decided its route. Whether a call
+  // shares is read when its turn comes, not when it was asked for: the route
+  // can only be decided by a call that is running alone. With `limit` 1 this
+  // is the one-at-a-time queue it replaced, call for call.
+  // No flag marks "a call is running alone": while one is, nothing can share
+  // with it. A spawn is synchronous, so nothing is admitted during it; and
+  // the first call's comparison awaits with the route still undecided (or
+  // just decided spawn), so every waiting call reads as not sharing and waits
+  // for the count in flight to reach zero.
+  let inFlight = 0;
+  /** @type {Array<{shares: () => boolean, go: () => void}>} */
+  const waiting = [];
+  /** @type {Array<() => void>} */
+  let whenIdle = [];
+  const admitNext = () => {
+    while (waiting.length) {
+      if (waiting[0].shares() ? inFlight >= limit : inFlight > 0) break;
+      const next = /** @type {{shares: () => boolean, go: () => void}} */ (waiting.shift());
+      inFlight++;
+      next.go();
+    }
+    if (!inFlight && !waiting.length) {
+      const told = whenIdle;
+      whenIdle = [];
+      for (const tell of told) tell();
+    }
+  };
+  /** @param {() => boolean} shares @returns {Promise<void>} resolves when the call may run */
+  const admitted = (shares) => new Promise((go) => { waiting.push({ shares, go: () => go(undefined) }); admitNext(); });
+  const done = () => { inFlight--; admitNext(); };
+
   /** @param {{argv: string[], timeoutMs: number}} req @returns {Promise<CliTransportResult>} */
   const runOne = async ({ argv, timeoutMs }) => {
     /** @param {string} why @returns {CliTransportResult} */
     const refusal = (why) => ({ ok: false, why, stdout: "", stderr: why, route: null, ms: 0, timedOut: false });
-    if (closed) return refusal("refused: the CLI transport is closed");
+    // Planned before its turn (pure, and the gate has already run): what the
+    // command CAN use does not change; what the run decided may, while it waits.
     const p = plan(argv);
-    if (p.kind === "refused") return refusal(p.why);
-    if (decided === "spawn" || p.kind === "spawn") return spawnCall(argv, timeoutMs);
-    if (decided === "process") return processCall(p, timeoutMs);
-    // The run's first call that can use the process route decides it.
-    const viaSpawn = spawnCall(argv, timeoutMs);
-    if (!viaSpawn.ok) return viaSpawn;
-    const difference = firstCallDifference(viaSpawn, await processCall(p, timeoutMs));
-    if (difference === null) decided = "process";
-    else {
-      decided = "spawn";
-      fellBack = true;
-      fallbackWhy = difference;
-      await stop();
+    await admitted(() => decided === "process" && p.kind === "process");
+    try {
+      if (closed) return refusal("refused: the CLI transport is closed");
+      if (p.kind === "refused") return refusal(p.why);
+      if (decided === "spawn" || p.kind === "spawn") return spawnCall(argv, timeoutMs);
+      if (decided === "process") return await processCall(p, timeoutMs);
+      // The run's first call that can use the process route decides it.
+      const viaSpawn = spawnCall(argv, timeoutMs);
+      if (!viaSpawn.ok) return viaSpawn;
+      const difference = firstCallDifference(viaSpawn, await processCall(p, timeoutMs));
+      if (difference === null) decided = "process";
+      else {
+        decided = "spawn";
+        fellBack = true;
+        fallbackWhy = difference;
+        await stop();
+      }
+      return viaSpawn;
+    } finally {
+      done();
     }
-    return viaSpawn;
   };
 
-  /** @type {Promise<unknown>} */
-  let queue = Promise.resolve();
   return {
     name: "cli",
-    concurrency: 1,
-    run(req) {
-      const next = queue.then(() => runOne(req), () => runOne(req));
-      queue = next;
-      return next;
-    },
-    report: () => ({ requested: route, route: decided, fellBack, fallbackWhy, calls: { ...calls }, processStarts }),
+    concurrency: limit,
+    run: runOne,
+    report: () => ({ requested: route, route: decided, fellBack, fallbackWhy, calls: { ...calls }, processStarts, overlap: limit, resent }),
     async close() {
       closed = true;
-      await queue.catch(() => {});
+      if (inFlight || waiting.length) await new Promise((idle) => { whenIdle.push(() => idle(undefined)); });
       await stop();
     },
   };
