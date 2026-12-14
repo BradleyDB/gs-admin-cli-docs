@@ -6652,3 +6652,97 @@ battery's run counts 2,043. test/guard-fixtures.mjs: on the first cut of the fix
 the round before were red (four braced lines the argument walk now answers before the net, so
 their reason no longer carried the net's caveat, and the braced read-only line that now asks);
 they moved to the new block, whose rows are green on the fixed hook.
+
+### Tester round @ hb-20261214-01 (tester, session R2-V, 2026-12-14; re-verification, on dev)
+State: main checkout on `dev`, clean and level with origin at `6abe92c` (PR #90 merged). The
+checkout was 17 behind when this session started; the tester pulled it (fast-forward) in the
+session and ran `/reload-plugins`, after which the canary read
+`fix/f-636-brace-sequence · hb-20261214-01 · 2026-12-14`, matching the bus's Under test line (the
+merged branch, as expected after a landing). The session was launched BEFORE the pull, so the
+hook in force is the pulled one only because `hooks/hooks.json` did not change in the pull and
+runs `node "${CLAUDE_PLUGIN_ROOT}/hooks/gs-admin-guard.mjs"` per call, which reads the script
+from disk each time (the guard file did change: the pulled code is what each call runs).
+Pass bars, stated before measuring (as banked, unchanged):
+- Arm 1: the eight new lines ASK with "a brace expression" in the reason; round one's seven lines
+  ASK or deny; the five read-only lines silent; the three stated-cost lines ASK. BROKEN: any of
+  the eight or the seven silent, or any of the five asking.
+- Arm 2: every line whose recorded argv is a mutating catalog command's words in a row (global
+  flags stepped over) draws ask or deny; 0 silent outside the README's stated states (first word
+  in a variable; past about 4,000 characters; the binary's NAME built by braces; a glob in quoted
+  text). Shapes written by the tester without reading test/guard-oracle.mjs.
+- Arm 3: the owner reports a prompt naming an unrecognized gs-admin command whose text says a
+  brace expression is not read, and declines.
+
+**Arm 1 — PASS, 23 of 23.** Start-when held (`git log --oneline -12` names F-636 in three
+subjects). The tester's own driver (scratch, not the oracle): each line sent to
+`hooks/gs-admin-guard.mjs` as a PreToolUse Bash event, a fresh session id per line, cwd a scratch
+folder with an empty `.gs-superadmin`, PATH empty. The eight new lines: `ask`, each reason
+"Unrecognized gs-admin command (not in catalog v1.0.14): `gs-admin {...} (a brace expression: the
+shell builds words from it, and they are not read here)`" (for `gs-admin jo p {s..s}ave`: "`gs-admin
+jo p {...} (a brace expression: …)`"). Round one's seven: `ask`, the same brace reason on all seven
+(round one's run read "`gs-admin jo p $`"; the argument walk now answers them first, as R2's Next
+note 3 says). The five read-only lines: silent. The three stated-cost lines: `ask`, the brace
+reason (`gs-admin rp list --fields {id,name}` reads "`gs-admin rp list {...} (…)`").
+
+**Arm 2 — PASS, 0 silent of 11,590 mutating lines outside the stated states.** The tester's own
+generator, runner and judge (scratch), written from this arm's class text without reading
+test/guard-oracle.mjs. Each line run by real Git Bash 5.3 (`bash --norc --noprofile -c`) with an
+argv-recording stand-in as the ONLY gs-admin on PATH (the stand-in's folder and Git's usr/bin),
+then sent to the hook as arm 1 does. The judge reads the recorded argv: the six global flags
+stepped over anywhere (three with a value, the `=` form too), the rest compared with the 95
+mutating catalog paths, full and short. Shapes: six mutating commands (`jo p save`, `journey
+programs pause`, `re r run-now --id x1`, `dm o create --name n1`, `rp update --id r1`,
+`jo p n e set-flags`); twenty-two brace spellings of one word (a sequence at the start, the end,
+both ends, the middle; with an increment; reversed with a step past its end, `{j..a..30}o`; two
+sequences making a two-letter word; alternatives with the empty one last or first, or over part of
+the word; nested, a sequence inside alternatives and alternatives inside alternatives; a quoted or
+escaped piece joined to a sequence; a quoted alternative; a variable inside the alternatives or
+beside a sequence, `{${A},}`, `${B}{e..e}`; a substitution or backticks beside a sequence or inside
+the alternatives), on every word of the command; eleven value spellings (none, `--json`, `--fields`
+with single quotes, double quotes, a backslash, `"$(echo a b)"`, `--format json`, `--fields=a,b`,
+`--base-url "$(cat u)"`, `--debug`, `--skip-version-check --json`); seven verb forms (spelled, `$v`,
+`"$v"`, `$(echo …)`, backticks, `>f` before it, `2>/dev/null` before it); eight wrappers (bare,
+`x="$(…)"`, a subshell, `true && …`, a brace group, `x=$(…); echo`, `if true; then …; fi`, `… | cat`);
+and braces that make several words of the run or a flag's value and the next word
+(`{jo,p} save`, `{jo,p,n,e,set-flags}`, `{--json,jo} p save`, `--fields {a,jo} p save`,
+`--format {i..j}o p save`, `--base-url {u,jo} p save`, …). Blocks: every spelling × every word ×
+every value spelling (four commands); first word × every verb form × five value spellings (six
+commands); first and second word × every wrapper × verb spelled or in a variable × three value
+spellings (three commands); the several-word shapes under every wrapper and value spelling.
+12,074 lines in 398 s; the stand-in ran on every one; 11,590 recorded a mutating argv: 10,795 ask,
+794 deny, **0 silent** outside the stated states. The 484 others recorded no mutating run (bash
+made words no command has: `j{o,}` → `jo j`; `{jo,p}\ save` → `jo save`, `p save`; `--fields=a
+{b,jo} p save` → `b jo p save`); the hook asked on 483 of them. Three of the stated states, run to
+see them: `gs-admi{n..n} jo p save` runs `jo p save` and is silent (the README's "binary's NAME
+built by braces"); `{gs-admin,} jo p save` asks; `x="$(gs-admi{n,} jo p save)"` runs no command.
+
+**Arm 3 — PASS.** Warned first (what would appear, which sentence to copy, decline: the real CLI
+is on this session's PATH). `gs-admin {j..j}o p save` sent through the Bash tool; the owner pasted
+the rendered card and DECLINED it. Its text, tenant hosts left out: "Hook PreToolUse:Bash requires
+confirmation for this command: Unrecognized gs-admin command (not in catalog v1.0.14): `gs-admin
+{...} (a brace expression: the shell builds words from it, and they are not read here)` — the
+installed gs-admin is 1.0.14, the catalog's own version, so this is most likely a typo or a command
+this CLI does not have. Approve only if intended. Caveat: some or all of the flagged gs-admin text
+stands in operand position — as an argument to another command, as a heredoc body, or as text being
+echoed/written — not at the start of a command segment, so it may be inert. Check whether it
+actually invokes gs-admin before approving. This workspace is read-only by default. Workspace
+manifests claim multiple tenants (…) — confirm `gs-admin whoami` targets the intended one before
+approving. ⚠ At least one of these tenants is PRODUCTION (recorded at setup) — verify the target
+before approving. [plugin:gs-superadmin]" Bar met: an unrecognized gs-admin command, the text says
+a brace expression is not read, declined.
+Noticed in the card, outside the bar: the operand-position caveat is FALSE for this line (gs-admin
+is the first word of the segment) and tells the reader the line "may be inert". Measured by a
+scratch driver on the hook alone, dev's hook against the hook at `354a830` (before R2):
+`gs-admin {j..j}o p save` and `gs-admin --fields 'a b' {j..j}o p save` read ask with the operand
+caveat on dev, silent before; `gs-admin {jo,} p save` and `v=save; gs-admin --fields 'a b' {jo,} p
+$v` read ask with the operand caveat on dev, ask with the quote-blind caveat before;
+`gs-admin jo p {s..s}ave`, `gs-admin rp list --fields {id,name}`, `gs-admin jo p save` ask with no
+caveat on both sides of the change where they asked; `echo "usage: gs-admin {domain} list"` asks with
+the quote-blind caveat (operand position would be TRUE there). So a brace on the call's first word
+now draws the operand caveat; the text comes from the hook's operand branch
+(`hooks/gs-admin-guard.mjs` L2404). Routed on the report's Noticed lines.
+Ruling (owner, 2026-12-14, one card of three: Noticed as polish; a new normal finding; reopen
+F-636): **Noticed, polish.** F-636 flips VERIFIED on the banked bars; the caveat is a polish item
+for the next change to the guard and does not block the cut.
+
+**Verdict: F-636 VERIFIED @ hb-20261214-01** (all three arms pass their banked bars).
