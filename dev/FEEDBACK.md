@@ -4081,7 +4081,7 @@ What: Three behaviours of the engagement pull with calls in flight have no arm t
 Repro: Run node build/mutate.mjs over plugins/gs-superadmin/test/engagement.mjs with a mutant for each: (1) in fetchEngagement's account-timeline calls, drop the oneFailed test so the comparison reads go on after one failed; (2) in execute, take a call's share of the clock even when the transport holds one call at a time (the case of a run that falls back inside a batch); (3) in execute, drop the stop test at the top of the attempt loop (a call on its second attempt while another call has stopped the run). Each survives
 Expected: An arm for each in the session that next changes the pull's lanes (the one that lets describes and Data Designs overlap, bus F-624), or an owner WONTFIX: (1) fail one comparison read of an account timeline and count the reads made after it; (2) a transport that drops to one call at a time inside a batch, and the progress line's price for a call made after the drop; (3) a timeout retried while a token death stops the run
 
-## F-624 — OPEN
+## F-624 — DEFERRED (past 0.63.5)
 Reported: 2026-12-12 (builder)
 Severity: polish — nothing wrong is written; an ingest, a refresh and above all a Data Designs pass take longer than they need to
 Source: session E of the one-process-describe program, 2026-12-12: the measurements of that plan's open items 5, 6 and 7 and the owner's rulings on each (the plan's R16, R17, R18); GitHub issue 12 is the public home of the first part
@@ -4094,6 +4094,7 @@ Defer: 2026-12-13 (builder) - past 0.63.3. Why not now: re-stamped at the bump o
 Reopened: 2026-12-13 (builder) — Re-stamp only: the fix round for F-630 and F-636 moved the plugin to 0.63.4, so the deferral is written again past that version; nothing about the finding changed
 Defer: 2026-12-13 (builder) - past 0.63.4. Why not now: Deferred past 0.63.4, as it was past 0.63.3: overlap for describes and Data Designs, the merge-task shortcut and the version-check flag are one later round (owner rulings R16 to R18, 2026-12-12). Reopen: session L, after the release.
 Reopened: 2026-12-14 (builder) — Re-stamp only: the second round on F-636 moved the plugin to 0.63.5, so the deferral is written again past that version; nothing about the finding changed
+Defer: 2026-12-14 (builder) - past 0.63.5. Why not now: Deferred past 0.63.5, as it was past 0.63.4: the run-date snapshot and the schedule capture are one later round (owner ruling R14, 2026-12-12). Reopen: session S, after the release.
 
 ## F-623 — DEFERRED (past 0.63.5)
 Reported: 2026-12-12 (builder)
