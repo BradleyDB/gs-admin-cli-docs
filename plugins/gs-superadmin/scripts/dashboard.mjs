@@ -840,9 +840,14 @@ function openContext(argv, opt) {
   let pluginVersion = null;
   try { pluginVersion = readJsonFile(join(here, "..", ".claude-plugin", "plugin.json")).version ?? null; } catch { /* a copy without its manifest */ }
   const binOpt = opt("--bin") ?? null;
+  // Where the CLI is, found once for the whole command (F-630): every plan and every pull below has a transport of
+  // its own, and without --bin each look is an `npm root -g` process.
+  /** @type {string[] | null} */
+  let cliArgvFound = null;
+  const cliArgv = () => (cliArgvFound ??= resolveCliArgv({ binOpt, fail: (m) => refuse(m) }));
   let transport = null;
   const live = () => {
-    if (!transport) transport = cliTransport({ cliArgv: resolveCliArgv({ binOpt, fail: (m) => refuse(m) }) });
+    if (!transport) transport = cliTransport({ cliArgv: cliArgv() });
     return transport;
   };
   const gate = makeGate({ catalog, hooksDir: join(here, "..", "hooks") });
@@ -852,7 +857,7 @@ function openContext(argv, opt) {
   // process or while `live()` above makes a single read, so no two CLI processes of this script ever work at once.
   /** @template R @param {(transport: ReturnType<typeof pullTransportFromEnv>) => Promise<R>} work @returns {Promise<R>} */
   const pulling = async (work) => {
-    const t = pullTransportFromEnv({ cliArgv: () => resolveCliArgv({ binOpt, fail: (m) => refuse(m) }), catalog, fail: (m) => refuse(m) });
+    const t = pullTransportFromEnv({ cliArgv, catalog, fail: (m) => refuse(m) });
     try { return await work(t); } finally { await t.close(); }
   };
   // The native-report verbs' reads (NAT-2): their own command set, every create and update refused (A-5).

@@ -2877,7 +2877,11 @@ function firstCallDifference(viaSpawn, viaProcess) {
  */
 export function makeCliTransport({ cliArgv, catalog, route = "process", env, startTimeoutMs = 30_000, closeGraceMs = 2_000, concurrency = 1, spawnMaxBuffer = 64 * 1024 * 1024 }) {
   const plan = makeCliCallPlanner(catalog);
-  const resolveArgv = typeof cliArgv === "function" ? cliArgv : () => cliArgv;
+  // Resolved once, by the first call that runs (F-630): a thunk can cost a process of its own (`npm root -g`), and a
+  // caller may hand over a bare one. Lazy as before (F-192); a thunk that throws has resolved nothing and is asked again.
+  /** @type {string[] | null} */
+  let resolvedArgv = null;
+  const resolveArgv = () => (resolvedArgv ??= typeof cliArgv === "function" ? cliArgv() : cliArgv);
   const limit = Number.isInteger(concurrency) && concurrency >= 1 ? Math.min(concurrency, CLI_OVERLAP_MAX) : 1;
   let resent = 0;
   /** @type {?CliRoute} */
@@ -3046,9 +3050,9 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
 
   /** @param {string[]} argv @param {number} timeoutMs @returns {CliTransportResult} */
   const spawnCall = (argv, timeoutMs) => {
+    const a = resolveArgv(); // before the clock: finding the CLI is no part of this call's length (F-630)
     const t0 = Date.now();
     calls.spawn++;
-    const a = resolveArgv();
     const res = spawnSync(a[0], [...a.slice(1), ...argv], { encoding: "utf8", timeout: timeoutMs, maxBuffer: spawnMaxBuffer, env: env ?? process.env });
     const timedOut = /** @type {NodeJS.ErrnoException | undefined} */ (res.error)?.code === "ETIMEDOUT";
     const stdout = res.stdout ?? "";
