@@ -3951,6 +3951,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-637 — OPEN
+Reported: 2026-12-13 (tester)
+Severity: polish — nothing wrong is written; a session on a knowledge base gone weeks without a refresh is pointed at the wrong cause and stops documenting early
+Source: B-V's Noticed 6 (VALIDATION, tester round at hb-20261210-01, second sitting); ruled a polish finding by the owner on 2026-12-13 in session C
+What: setup reads describe-batch's five-in-a-row abort as a dead describe command when the failures are assets deleted from the tenant
+Repro: On a knowledge base that still lists assets the tenant has deleted (production's, before a refresh, answered HTTP 500 on both routes for about one rule in six; a nonexistent rule id answers HTTP 500 on the sandbox too), run describe-batch over a domain where five deleted entries come in a row: the summary carries aborted.reason consecutive-failures. Then read setup SKILL.md Phase 5, the paragraph on aborted.reason consecutive-failures: re-invoke once, and a second abort on the same keys is the stop rule firing, with the advice to check the recorded describeCommand and id field before anything else
+Expected: The paragraph names deleted assets as a cause of the abort (every failed key answers HTTP 500 or not found while other keys of the same command document), and says to run /gs-superadmin:refresh first so the vanished assets are marked, then re-invoke; the describeCommand check stays for the case where every key fails. Owner: session S (in refresh and setup prose next), or the release ceremony's one auto-deferral
+
 ## F-636 — OPEN
 Reported: 2026-12-13 (builder)
 Severity: normal — a command that changes Gainsight can run with no prompt; nobody types the line by accident, and the released 0.62.0 is silent on it too (by reading)
