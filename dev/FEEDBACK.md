@@ -3939,6 +3939,15 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-636 — OPEN
+Reported: 2026-12-13 (builder)
+Severity: normal — a command that changes Gainsight can run with no prompt; nobody types the line by accident, and the released 0.62.0 is silent on it too (by reading)
+Source: the security review before the cut (session R, 2026-12-13); held off this bus until fixed on the owner's ruling of that day, as F-609 and F-610 were; the same class as F-610, which reads VERIFIED and is terminal here, so it takes its own number
+Class: guard-plain-text-net-word-start
+What: The guard is silent on a command whose first word bash makes by brace expansion, after a global flag's value of several words
+Repro: Send the hook, in a workspace: v=save; gs-admin --fields 'a b' {jo,} p $v. Silent before the fix, and bash runs gs-admin --fields a b jo p save. Take away any one of the three (the value of several words, the braces on the first word, the word in a variable or behind a redirection) and it asks. Also silent before the fix: {,jo}, a nested {{jo,},}, {--json,jo}, {jo,p} and {jo,} {p,}
+Expected: The guard asks: past a value it cannot step over, a word that bash makes by brace expansion begins a command like any other
+
 ## F-635 — OPEN
 Reported: 2026-12-13 (builder)
 Severity: polish — resumable and nothing wrong is written: a cut-off invocation loses no doc; these fences predate the release
