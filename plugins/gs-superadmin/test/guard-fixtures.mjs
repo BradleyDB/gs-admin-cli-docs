@@ -442,6 +442,9 @@ check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.r
     ["x=\"$(gs-admin --fields a,b' c' jo p $v)\""], ["x=\"$(gs-admin --fields a'b c' jo p $v)\""], ["x=\"$(gs-admin --fields $F'x y' jo p $v)\""], ["x=\"$(gs-admin --fields 'a''b c' jo p $v)\""], ["x=\"$(gs-admin --fields a,b`echo x` jo p $v)\""],
     ["x=\"$(gs-admin --fields " + "a,".repeat(225) + "b jo p $v)\""], ["x=\"$(gs-admin --fields " + "a,".repeat(195) + "b --base-url \"$(cat u)\" jo p $v)\""],
     ["x=\"$(gs-admin --fields x,jo p $v)\""], // the first reading, kept to the letter, asked on this one: it still does
+    // F-636: a first word made by brace expansion begins a command too, after a brace or a comma
+    ["v=save; gs-admin --fields 'a b' {jo,} p $v"], ["v=save; gs-admin --fields 'a b' {,jo} p $v"], ["x=\"$(gs-admin --base-url \"$(cat u)\" {--json,jo} p $v)\""], ["v=save; gs-admin --fields 'a b' {jo,p} $v"], ["v=save; gs-admin --fields 'a b' {jo,} {p,} $v"],
+    ["gs-admin --fields \"id name,rp\" rp list"], // F-636's stated cost: a command word right after a comma inside a value of several words
     ["x=\"$(gs-admin --fields 'id name' rp list | grep report)\""], ["gs-admin --fields 'id name' rp list | grep report"], // the stated cost: a command word later on the line, after a value of several words
   ]) {
     x = run(line, tool);
@@ -452,6 +455,7 @@ check("recorded-sandbox + legacy neutral: NOT 'recorded at setup' wording", !t.r
     ["x=\"$(gs-admin --base-url \"$(cat u)\" jo p list --id 1)\""], ["x=\"$(gs-admin --fields 'id name' rp list)\""], ["x=\"$(gs-admin --base-url \"$(cat conf/re/url)\" jo p list)\""], // …the last: a command word inside a path begins no command ["$x = \"$(gs-admin --base-url (Get-Content u) jo p list)\"", "PowerShell"],
     ["echo \"gs-admin --base-url <url> switches tenants; see the journey module\""], ["git commit -m \"fix: gs-admin --base-url value handling in the journey reader\""],
     ["v=save; GS=gs-admin; x=\"$($GS jo p $v)\""], // the name itself in a variable: the plugin README's "A command in pieces"
+    ["gs-admin --fields 'id name' {rp,} list"], ["gs-admin --fields \"a b,x\" rp list"], // F-636 leaves a read-only command alone, braced or after a comma inside the value
   ]) {
     x = run(line, tool);
     check(`F-610 stays silent: ${JSON.stringify(line)}`, x.silent, x.raw);

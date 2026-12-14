@@ -1941,9 +1941,11 @@ if (mentions.length) {
       // A value that is not a plain one. Where it ends is the shell's to say, and a reader that guesses takes part
       // of the value for the command, or the command for part of the value. So this one does not look for the end:
       // every word past the flag that begins a command is read as a command standing there, and one that is no
-      // read-only command spelled out asks. Bounded: 4,000 characters past the name.
+      // read-only command spelled out asks. Bounded: 4,000 characters past the name. A word begins after whitespace,
+      // a quote or an operator, and after a brace or a comma too (F-636): bash makes `{jo,}` and `{--json,jo}` the
+      // word jo, and the scans above stop at a brace that opens a word.
       if (second.past >= 0) {
-        for (const c of far.slice(second.past).matchAll(/(?<=^|[\s"'`(;|&])[A-Za-z][\w-]*/g)) {
+        for (const c of far.slice(second.past).matchAll(/(?<=^|[\s"'`(;|&{,])[A-Za-z][\w-]*/g)) {
           if (!domains.has(c[0])) continue;
           const call = readCall(far.slice(second.past + c.index));
           if (notARead(call.words)) { doubt(call.words.join(" ") + (call.end === "$" ? " $…" : "")); break; }
