@@ -6910,3 +6910,11 @@ measured, as banked: a dashboard command with no `--bin` against a counting stan
 - Noticed 7 (the settle rule of arms 2 and 3): nothing to reword. Both arms PASSED at
   hb-20261210-01 and leave this file in the prune (CLEANUP-PLAN rule 3), so the rule leaves with
   them.
+- Noticed 6 (the abort's reading of deleted assets): the owner ruled a POLISH FINDING
+  (2026-12-13), logged as bus F-637.
+
+**The production sitting (CLEANUP-PLAN's carried live work, order (c), (a), (b)).** Priced before
+the login at about 35–40 minutes (refresh 10–15, setup walk about 15, arm 6 about 8; estimates
+from the sandbox walks, no production refresh timed in this program). A production token was
+already live (about 35 minutes left); the owner ruled a FRESH LOGIN over using it (one token for
+all three). `whoami` after the login: production, 3576 s.
