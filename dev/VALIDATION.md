@@ -6918,3 +6918,31 @@ the login at about 35–40 minutes (refresh 10–15, setup walk about 15, arm 6 
 from the sandbox walks, no production refresh timed in this program). A production token was
 already live (about 35 minutes left); the owner ruled a FRESH LOGIN over using it (one token for
 all three). `whoami` after the login: production, 3576 s.
+
+**(c) Production `/gs-superadmin:refresh` — PASS as a refresh; the plan's premise for it does
+NOT hold.** The owner typed it; no `--document`. Step 1: environment already recorded; every
+domain's own list stamp 69 days old (one crawl in October), so 69-day lookbacks. Step 3: a
+scratch driver of the session's, one domain at a time: each recorded list command through
+`capture.mjs --paginate` (page flag from the catalog), then `upsert-batch` per page with the
+recorded id and date fields, `--list-command`, and a `--name-field`. No stamp recorded a
+`nameField` (F-613's state on a knowledge base last listed before it); each was derived once,
+first guess the sandbox's recording, and one guess was refused as the skill says (the dropdowns'
+rows carry `name`, nothing written, re-run) and the surveys' field taken from a row. All 18
+sweeps exit 0, `reconciled` or `unverified` where the payload carries no total; 49 s for the
+lot. The count guard's warnings were each an expected case (single pages of reconciled
+multi-page sweeps, the rules list's recency filter, the surveys list's recorded scope). New
+pending entries were mostly email templates (the knowledge base was indexed before CLI 1.0.11
+listed nested folders); a small share of each date-carrying domain went stale, no mass-stale
+cluster. Candidate diff: one undecided (Data Designs, `dd d list`) and two blocked commands with
+`recheckDue` (email connectors, rule topics), named in the report as setup's work. Step 3b:
+priced first (`unreadable` a short list, all `missing`), registered with `--partial`, then one
+`describe-batch --keys-file --limit 100`: every one documented, 0 failed, 7.3 s, `ran: process`,
+`fellBack: false`, one process start; the 3b-1 re-run read `unreadable` 0. Step 4: the fresh
+report compared with step 1's, the Not-checked block (five recorded-none domains, two with
+dateless entries). What the plan expected of this step and did not get: CLEANUP-PLAN (c) and
+B-V's Noticed 6 say a production refresh "marks the rules the tenant no longer describes". It
+cannot: the rules list is recency-filtered, so it never proves a deletion, and the skill never
+removes or marks one (deletions only from provably complete pagination, with the operator's
+confirmation). The deleted rules stay in the knowledge base as documented entries, so B-V's
+Check line for Noticed 6 (a production ingest of rules leaves none failed after the refresh)
+cannot be met this way. Not a product defect (the skill did what it says); on the Noticed line.
