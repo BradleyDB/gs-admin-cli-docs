@@ -6591,3 +6591,28 @@ The refresh printed no "needs about N minutes … continue after the next login"
 ### Mutation proof (builder, 2026-12-13; predictions written before any mutant ran)
 
 Recorded under the bus's F-615 Fix note.
+
+### Tester round @ hb-20261213-01 (tester, session P-V, 2026-12-13)
+
+Start: canary `feat/pull-on-process · hb-20261213-01 · 2026-12-13` matched the Under test line; `C:\wt-p` on
+feat/pull-on-process, clean, level with origin; PR #88 open, CLEAN, every check passing (drift (full), validate
+(ubuntu-latest), changes, manifests, GitGuardian). Round type: ACCEPTANCE for the pull on the long-lived process
+(calls in flight, the overlap setting, wall-clock pricing), probing past the builder's list; RE-VERIFICATION of
+F-615 against its own repro plus one tester-built sibling, no wider. Arm 3 ran first (no tenant, so no token burned).
+
+Arm 3 — F-615, no tenant. Bar (stated before measuring): `test/cli-transport.mjs` passes; on the bus repro and on a
+sibling the builder did not list, the crashed call's `stderr` is empty, `isAuthDeath` is false, `processStderr`
+holds the sentence, with no product code added; the fresh process that exits on its first call with the re-login
+sentence still reads as an auth death. Result: PASS.
+- `node plugins/gs-superadmin/test/cli-transport.mjs`: exit 0, 107 PASS, 0 FAIL ("All cli-transport checks
+  passed"). The F-615 arms read (lines 419–490): the bus repro (`FAKE_MCP_WARN_ON=2`, `FAKE_MCP_EXIT_ON=3`); the
+  fresh process that exits on its first call with the sentence (`EXIT_ON=2,3`, `WARN_ON=3`: `isAuthDeath` true,
+  `stderr` holds the sentence, no `processStderr`); the same crash through the pull's adapter (`classifyFailure`
+  reads `other`) and a tool error that is the sentence (`auth-expired`); a process that dies before its handshake.
+- Sibling (tester-built scratch script, written with the Write tool, outside the tree): the sentence written beside
+  TWO answered calls (`FAKE_MCP_WARN_ON=2,3`), two more clean answers, then the exit on tool call 6
+  (`FAKE_MCP_EXIT_ON=6`), seven calls, concurrency 1. Calls 1–5 answered, the answered calls' `stderr` empty; call 6
+  `ok` false, route process, `why` starts `the CLI process exited (3)`, `stderr` "", `isAuthDeath` false,
+  `processStderr` holds the sentence twice and the crash line; call 7 restarted the process and answered with no
+  `processStderr`; report: route process, fellBack false, processStarts 2, resent 0; the fake's log: 7 mcp-call, 2
+  mcp-start, 1 spawn (the compared first call). `git status` clean after: no line of product code.
