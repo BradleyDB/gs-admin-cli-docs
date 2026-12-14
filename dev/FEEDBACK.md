@@ -3910,6 +3910,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-632 — OPEN
+Reported: 2026-12-13 (builder)
+Severity: polish — the process route gives the answer the flag asks for; the spawn route's reading is a CLI 1.0.14 fault that predates this release, and it needs a program with a local cache left behind
+Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict CONFIRMED
+What: jo p describe --no-cache documents the backend on the process route and the local working copy on a spawn
+Repro: Read the installed CLI 1.0.14: journey.json declares property cache with the flag --no-cache; oclif-flags.js names the flag no-cache, and oclifProjectInput then looks the value up under cache, finds nothing and passes no cache, so describeProgram's default (cache true) applies: on a command line the flag does nothing. doc-lib.mjs makeCliCallPlanner (the boolean branch) sends cache false on the process route, so the handler reads the backend. email-report's describe-batch line passes --no-cache. The answers differ only for a program with a local cache (an unsaved jo edit, a failed save). If that program is a run's first call the comparison differs and the run falls back with a reason that hides the cause; the planner's comment assumes the spawn honours the flag. jo p validate has the same flag; no skill passes it
+Expected: The difference is stated where the planner decides and in MAINTAINERS, an arm pins what the real flag layer does with a --no- flag, and the CLI fault is reported upstream (the owner's call); or route such a flag to spawn so both routes agree. Owner: session L
+
 ## F-631 — OPEN
 Reported: 2026-12-13 (builder)
 Severity: polish — speed only: every figure is right on the route it falls back to; the trigger was not seen in three production refreshes
