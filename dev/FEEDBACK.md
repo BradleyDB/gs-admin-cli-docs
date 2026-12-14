@@ -56,8 +56,9 @@ stranger could act on without a design conversation first is filed as a GitHub I
 instead of a bus section; issues consume no F-number, so the NEXT FREE NUMBER rule above
 is unaffected by them. Read `gh issue list` alongside this file. Open from the 2026-09-10
 multi-tenant round: #11 recover list-invisible email templates from program payloads (help
-wanted); #12 deep-ingest performance — concurrent describes and batched marks, to bring a
-full run inside one token lifetime (help wanted). Closed since (hint updated 2026-09-28):
+wanted). Closed since (hint updated 2026-12-14):
+#12 deep-ingest performance, by the one-process describe route (#85, plugin 0.63.0, released
+in 0.63.5; closed by the owner's word at that release, its design as filed superseded);
 #10 and #13 by #19 (d23f890, plugin 0.39.0); #28, the 2026-09-26 round's deps-report
 corroborate-live caveat (re-homed from F-465, which closed on the bus as WONTFIX with a
 Re-homed: line — the bus has no status for a move), by #31 (7a75662, plugin 0.43.1), its
