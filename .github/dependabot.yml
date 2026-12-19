@@ -48,7 +48,7 @@ updates:
         update-types: ["minor", "patch"]
     ignore:
       # The ONE principled ignore: the Node typings major tracks the Node
-      # major the gate runs on (setup-node `node-version: 20` in both
+      # major the gate runs on (setup-node `node-version: 24` in both
       # workflows). This is a pin to the runtime, not a skipped update — lift
       # it in the same change that moves CI's Node major; build/check-imports.mjs
       # holds the two majors equal (W8.5 review), so moving one alone goes red.
