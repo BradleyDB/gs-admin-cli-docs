@@ -28,10 +28,9 @@
 // Run:  node build/flag-layer-judge.mjs          (GS_ADMIN_PKG overrides where the package is)
 // Exit: 0 the dropped list is the known one · 1 it moved · 2 setup
 // ─────────────────────────────────────────────────────────────────────────────
-import { execSync } from "node:child_process";
+import { execSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { ROOT, readJsonFile } from "./lib.mjs";
 
 // Read at CLI 1.0.14 (2026-12-19, the first run of this judge): EVERY default-true boolean spelled `--no-<name>` is
@@ -56,35 +55,54 @@ if (!existsSync(layerPath) || !existsSync(artifacts)) {
   console.error(`flag-layer-judge: the CLI's flag layer is not at ${layerPath} (set GS_ADMIN_PKG, or install the pinned CLI)`);
   process.exit(2);
 }
-const { schemaToOclifFlags, oclifProjectInput } = await import(pathToFileURL(layerPath).href);
 const version = readJsonFile(join(pkg, "package.json")).version;
+// The CLI's own flag layer runs in a child node (its code is the installed package's, loaded there): this file's
+// import graph stays the repo's own, which build/check-imports.mjs reads (a dynamic import of an outside path has no
+// literal target to check). The child reads the action inputs on stdin and answers, per default-true boolean,
+// what `--<its flag>` on a command line hands the handler: oclif's parser sets the flag it defined under that key
+// true (its negation `--no-<key>` would set it false), and oclifProjectInput names what reaches the handler.
+const LAYER_CHILD = [
+  "const { pathToFileURL } = await import('node:url');",
+  "const { readFileSync } = await import('node:fs');",
+  "const L = await import(pathToFileURL(process.argv[1]).href);",
+  "const inputs = JSON.parse(readFileSync(0, 'utf8'));",
+  "const out = [];",
+  "for (const [i, schema] of inputs.entries()) {",
+  "  const { flags, meta } = L.schemaToOclifFlags(schema);",
+  "  for (const opt of meta) {",
+  "    if (opt.prop?.type !== 'boolean' || opt.prop.default !== true) continue;",
+  "    const key = opt.flag.replace(/^--?/, '');",
+  "    const input = L.oclifProjectInput(meta, key in flags ? { [key]: true } : {});",
+  "    out.push({ i, flag: opt.flag, carried: Object.hasOwn(input, opt.name) });",
+  "  }",
+  "}",
+  "process.stdout.write(JSON.stringify(out));",
+].join("\n");
 
 // Each action named as the plugin's catalog of the pinned CLI names it (its full path, nested groups included), and
 // whether it writes (a write only ever runs as a shell command).
 const catalog = readJsonFile(join(ROOT, "data", "catalog.json"));
 /** @type {Map<string, {path: string, mutating: boolean}>} */
 const byAction = new Map((catalog.commands ?? []).map((c) => [`${c.domain}:${c.actionKey}`, { path: c.path, mutating: !!c.mutating }]));
-/** @type {Array<{cmd: string, flag: string, carried: boolean, mutating: boolean}>} */
-const rows = [];
+/** @type {Array<{label: string, mutating: boolean, schema: *}>} */
+const actions = [];
 for (const file of readdirSync(artifacts).filter((f) => f.endsWith(".json")).sort()) {
   const m = readJsonFile(join(artifacts, file));
   for (const [actionKey, action] of Object.entries(m.actions ?? {})) {
-    const known = byAction.get(`${m.namespace}:${actionKey}`);
     const schema = /** @type {*} */ (action)?.input;
     if (!schema || typeof schema !== "object") continue;
-    const { flags, meta } = schemaToOclifFlags(schema);
-    for (const opt of meta) {
-      if (opt.prop?.type !== "boolean" || opt.prop.default !== true) continue;
-      const key = opt.flag.replace(/^--?/, "");
-      // What oclif's parser hands the projection for `--<key>` on a command line: the flag it defined under that key
-      // set true (its negation, `--no-<key>`, would set it false). The projection then names what reaches the handler.
-      const parsed = key in flags ? { [key]: true } : {};
-      const input = oclifProjectInput(meta, parsed);
-      const reached = Object.hasOwn(input, opt.name);
-      rows.push({ cmd: `${known?.path ?? `${m.namespace} ${actionKey} (not in the plugin's catalog)`} ${opt.flag}`, flag: opt.flag, carried: reached, mutating: known?.mutating ?? false });
-    }
+    const known = byAction.get(`${m.namespace}:${actionKey}`);
+    actions.push({ label: known?.path ?? `${m.namespace} ${actionKey} (not in the plugin's catalog)`, mutating: known?.mutating ?? false, schema });
   }
 }
+const child = spawnSync(process.execPath, ["--input-type=module", "-e", LAYER_CHILD, layerPath], { input: JSON.stringify(actions.map((a) => a.schema)), encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+if (child.status !== 0) {
+  console.error(`flag-layer-judge: the CLI's flag layer could not be run (${(child.stderr ?? "").trim().split("\n").slice(-2).join(" ")})`);
+  process.exit(2);
+}
+/** @type {Array<{i: number, flag: string, carried: boolean}>} */
+const answered = JSON.parse(child.stdout);
+const rows = answered.map((r) => ({ cmd: `${actions[r.i].label} ${r.flag}`, flag: r.flag, carried: r.carried, mutating: actions[r.i].mutating }));
 const unique = [...new Map(rows.map((r) => [r.cmd, r])).values()].sort((a, b) => (a.cmd < b.cmd ? -1 : 1));
 for (const r of unique) {
   console.log(`flag-layer-judge: ${r.carried ? "CARRIED" : "DROPPED"}  ${r.cmd}${r.carried ? "" : r.mutating ? "  (a write: run by a shell command only; the CLI's own command line cannot set it false)" : "  (not a catalog write: the plugin's process route sends it, a spawn drops it — the routes differ)"}`);
