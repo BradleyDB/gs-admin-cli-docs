@@ -143,10 +143,10 @@
  *             fieldListUnparsed?: string}>} tasks   keyed taskId ("pending" =
  *                                          the invocation's spawn budget ran out
  *                                          before this item — resumes next run)
- * @property {Object<string, Object<string, {status: "pending"|"ok"|"failed",
+ * @property {Object<string, Object<string, {status: "pending"|"ok"|"failed"|"derived",
  *             error?: string, suffix?: string, duplicates?: number,
  *             permanent?: true, spelling?: string,
- *             source: "show"|"join"|"union"}>>} fields   keyed taskId, then the
+ *             source: "show"|"join"|"union", from?: string}>>} fields   keyed taskId, then the
  *                                          SUFFIX-STRIPPED label; `duplicates`
  *                                          counts FURTHER rows with the same
  *                                          label (case-insensitive) on the task —
@@ -157,7 +157,15 @@
  *                                          = the CLI refused EVERY spelling with
  *                                          its not-found sentence — a recorded gap
  *                                          that never blocks the entry and is not
- *                                          retried until the template changes
+ *                                          retried until the template changes;
+ *                                          `derived` (a MERGE task's field, not
+ *                                          asked: owner rulings R17 and R24 of the
+ *                                          one-process-describe program) = a merge
+ *                                          only keeps fields of its source tasks, so
+ *                                          the reader takes the field from the
+ *                                          source task `from` names (a join's
+ *                                          `Fields (<from>)` row); a done item, the
+ *                                          merge's own new output name not captured
  * @property {Object<string, DesignerTaskDetail>} taskDetails   keyed taskId — the
  *                                          drilldown's `_task*` tables verbatim
  * @property {Object<string, Object<string, Array<{_key: string, _value: string}>>>} fieldDetails
@@ -993,13 +1001,14 @@ export const DESIGNER_TASK_TABLES = Object.freeze([
 // Name, ARR (2)" while the count check still passed).
 /**
  * @param {?DesignerTaskDetail} detail  the drilldown's `_task*` tables
- * @returns {{labels: Array<{label: string, suffix: ?string, source: "show"|"join"|"union"}>,
+ * @returns {{labels: Array<{label: string, suffix: ?string, source: "show"|"join"|"union", from?: string}>,
  *            unparsed: Array<{key: string, reason: string}>}}
+ *   `from`, on a join's labels only: the source task id its `Fields (<id>)` row names
  */
 export function designerTaskFieldLabels(detail) {
   const d = /** @type {Record<string, *>} */ (detail && typeof detail === "object" ? detail : {});
   const arr = (k) => (Array.isArray(d[k]) ? d[k] : []);
-  /** @type {Array<{label: string, suffix: ?string, source: "show"|"join"|"union"}>} */
+  /** @type {Array<{label: string, suffix: ?string, source: "show"|"join"|"union", from?: string}>} */
   const labels = [];
   /** @type {Array<{key: string, reason: string}>} */
   const unparsed = [];
@@ -1028,7 +1037,8 @@ export function designerTaskFieldLabels(detail) {
       });
       continue;
     }
-    for (const f of candidates[0]) labels.push({ ...splitDesignerFieldLabel(f), source: "join" });
+    const from = /^Fields \((.+)\)$/.exec(r._key)?.[1] ?? "";
+    for (const f of candidates[0]) labels.push({ ...splitDesignerFieldLabel(f), source: "join", from });
   }
   for (const k of ["_taskUnionMerged", "_taskUnionOther"])
     for (const r of arr(k)) {
@@ -1052,7 +1062,7 @@ export function designerDrilldownStats(kb) {
   const fields = Object.values(kb.fields ?? {}).flatMap((m) => Object.values(m ?? {}));
   const s = {
     tasksTotal: tasks.length, tasksOk: 0, tasksFailed: 0, tasksPending: 0,
-    fieldsTotal: fields.length, fieldsOk: 0, fieldsFailed: 0, fieldsPermanentlyFailed: 0, fieldsPending: 0,
+    fieldsTotal: fields.length, fieldsOk: 0, fieldsFailed: 0, fieldsPermanentlyFailed: 0, fieldsPending: 0, fieldsDerived: 0,
     duplicateLabels: 0, unparsedFieldLists: 0, complete: false,
     // The design's dependency check (Data Designs only): "none" when the
     // composite carries no `inbound` record — a template's never does.
@@ -1069,6 +1079,7 @@ export function designerDrilldownStats(kb) {
     if (f.status === "ok") s.fieldsOk++;
     else if (f.status === "failed") { if (f.permanent === true) s.fieldsPermanentlyFailed++; else s.fieldsFailed++; }
     else if (f.status === "pending") s.fieldsPending++;
+    else if (f.status === "derived") s.fieldsDerived++; // done: taken from its source task by the reader (R17, R24)
     if (typeof f.duplicates === "number") s.duplicateLabels += f.duplicates;
   }
   s.complete = s.tasksPending === 0 && s.tasksFailed === 0 && s.fieldsPending === 0 && s.fieldsFailed === 0 && s.inbound !== "pending" && s.inbound !== "failed";
@@ -1094,6 +1105,7 @@ export function renderDesignerDoc({ name, key, id, payload, envelope, kb, captur
   const s = designerDrilldownStats(kb);
   const outcome =
     `${s.tasksOk}/${s.tasksTotal} task(s), ${s.fieldsOk}/${s.fieldsTotal} field(s) drilled` +
+    (s.fieldsDerived ? `, ${s.fieldsDerived} merge-task field(s) taken from their source tasks (not asked one by one; a merge's own new output names are not captured — re-document with --merge-fields full for them)` : "") +
     (s.tasksFailed + s.fieldsFailed ? `, ${s.tasksFailed + s.fieldsFailed} failed (retried next run)` : "") +
     (s.fieldsPermanentlyFailed ? `, ${s.fieldsPermanentlyFailed} field(s) unresolvable by the CLI (recorded gap)` : "") +
     (s.duplicateLabels ? `, ${s.duplicateLabels} duplicate label(s)` : "") +
@@ -1124,6 +1136,8 @@ export function renderDesignerDoc({ name, key, id, payload, envelope, kb, captur
 // start over, never reach the writer's loops and throw; W9 review round).
 // Null-never-throw, like parseDocJson.
 const STATUSES = new Set(["pending", "ok", "failed"]);
+// A field may also read `derived` (a merge task's field, not asked: R17, R24); a task or the inbound record never does.
+const FIELD_STATUSES = new Set([...STATUSES, "derived"]);
 const isRec = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /** @param {*} core  @returns {?({kb: KbDesignerComposite} & ReturnType<typeof designerDrilldownStats>)} */
 export function designerDocProgress(core) {
@@ -1133,7 +1147,7 @@ export function designerDocProgress(core) {
   for (const t of Object.values(kb.tasks)) if (!isRec(t) || !STATUSES.has(t.status)) return null;
   for (const m of Object.values(kb.fields)) {
     if (!isRec(m)) return null;
-    for (const f of Object.values(m)) if (!isRec(f) || !STATUSES.has(f.status)) return null;
+    for (const f of Object.values(m)) if (!isRec(f) || !FIELD_STATUSES.has(f.status) || (f.status === "derived" && (typeof f.from !== "string" || !f.from))) return null;
   }
   for (const d of Object.values(kb.taskDetails)) if (!isRec(d)) return null;
   for (const m of Object.values(kb.fieldDetails)) {

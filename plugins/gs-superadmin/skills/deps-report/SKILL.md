@@ -173,6 +173,13 @@ node .gs-superadmin/plugin/scripts/tenant-deps.mjs --kb <slug> --terms-file .gs-
   a failed or not-yet-run drilldown (re-invoke the batch), a duplicate label, an unparsed
   join field list, a label-only column — and a label spelling still matches those rows;
   relay the reason, never a bare count.
+- A merge task's fields are, by default, not asked one by one: each row is taken from the
+  task the merge keeps the field from, and says so (`taken from task <id>`). The caveat
+  counts those rows and says what they can lack — a new output name the merge gives a
+  field, a display name it changed. Relay it whenever the user's question turns on a
+  design's own output names; if they need them, offer to re-document those designs in
+  full (setup's `references/document-domain-notes.md`, "Merge tasks": re-queue, then the
+  loop with `--merge-fields full`, one more call per merge field, the count in the caveat).
 
 ### 4 — Workbook (only with `--xlsx`)
 

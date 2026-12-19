@@ -17,7 +17,8 @@
 //     --out-dir <slug>/<domain> [--limit N] [--statuses a,b] [--upgrade] \
 //     [--keys-file <json-array-of-manifest-keys>] \
 //     [--doc-mode raw|template|program|designer] [--if-changed] \
-//     [--spawn-budget 30] [--timeout-ms 120000] [--bin <path-to-gs-admin-js>]
+//     [--spawn-budget 30] [--merge-fields derived|full] [--timeout-ms 120000]
+//     [--bin <path-to-gs-admin-js>]
 //
 // --keys-file (F-487) restricts the batch to the named manifest keys
 // ("<domain>/<id>") — the selectable ones among them (same `next` predicate:
@@ -75,6 +76,18 @@
 // line and per row in the deps report. A retryable failure (timeout,
 // transport, unexpected output) marks the entry failed (doc kept on disk,
 // doc_path recorded) so `next` retries it under the skill's stop rule.
+// Merge tasks (owner rulings R17 and R24 of the one-process-describe program;
+// bus F-624 part 2): a merge (join) task only keeps fields of the tasks it
+// joins, so with `--merge-fields derived`, the default, its fields are NOT
+// asked one by one: each is recorded `derived`, naming the source task its
+// `Fields (<task>)` row names, at no call, and tenant-deps rebuilds the row from
+// that source task's own detail (what is lost: a new output name or display
+// name the merge itself gives a field; the report's caveat says so).
+// `--merge-fields full` asks every one, as earlier versions did: on a composite
+// that took some from their source tasks it asks only those (resume), and
+// --if-changed does not skip such a composite in that mode. A field asked once
+// is never turned back into a derived one. Fetch, union, transform and pivot
+// tasks are asked field by field in both modes.
 // --if-changed in this mode skips only when the on-disk doc is a COMPLETE
 // composite — summary-only docs from earlier plugin versions upgrade on any
 // re-run. The summary's `drilldowns` block counts THIS RUN's spawns and item
@@ -511,6 +524,14 @@ const spawnBudgetOpt = opt("--spawn-budget");
 if (spawnBudgetOpt !== undefined && docMode !== "designer") fail("--spawn-budget applies only to the designer doc-mode");
 const spawnBudget = Number.parseInt(spawnBudgetOpt ?? "30", 10);
 if (!Number.isFinite(spawnBudget) || spawnBudget < 2) fail("--spawn-budget must be an integer of at least 2 (one template describe plus one drilldown)");
+// How a MERGE (join) task's fields are documented (owner rulings R17 and R24 of
+// the one-process-describe program; header "Merge tasks"): `derived`, the
+// default, asks no per-field call for them; `full` asks each one, as every
+// earlier version did. Designer mode only, like the budget.
+const mergeFieldsOpt = opt("--merge-fields");
+if (mergeFieldsOpt !== undefined && docMode !== "designer") fail("--merge-fields applies only to the designer doc-mode");
+const mergeFields = mergeFieldsOpt ?? "derived";
+if (mergeFields !== "derived" && mergeFields !== "full") fail('--merge-fields must be "derived" (the default: a merge task\'s fields are taken from its source tasks) or "full" (each field asked, as before)');
 // Designer mode appends the drilldown flags to THIS command's argv, so the
 // resolved catalog command must declare both spellings (tenet 6: the catalog
 // decides whether the drilldown is runnable at this pin). The appended pair
@@ -694,7 +715,8 @@ const drill = {
   // the call for what it is on both rows (bus F-603; it read `template` for a design too). inbound: a Data Design's
   // dependency check, one per design.
   spawns: { describe: 0, task: 0, field: 0, inbound: 0 },
-  thisRun: { tasksOk: 0, tasksFailed: 0, fieldsOk: 0, fieldsFailed: 0, fieldsUnresolvable: 0, fieldsSkippedUnresolvable: 0, inboundOk: 0, inboundFailed: 0, inboundRecheckFailed: 0 },
+  // fieldsDerived (R17, R24): merge-task fields this run recorded as taken from their source tasks, with no call.
+  thisRun: { tasksOk: 0, tasksFailed: 0, fieldsOk: 0, fieldsFailed: 0, fieldsUnresolvable: 0, fieldsSkippedUnresolvable: 0, fieldsDerived: 0, inboundOk: 0, inboundFailed: 0, inboundRecheckFailed: 0 },
   resumedEntries: 0,
   entries: { documented: 0, failed: 0, cutOff: 0 },
 };
@@ -894,6 +916,8 @@ async function runDesignerEntry({ entry, payload, core, fp, base, args, prior })
     for (const [label, f] of Object.entries(kb.fields[tid] ?? {})) {
       fi++;
       if (f.status === "ok") continue;
+      // A merge task's field taken from its source task costs no call; `--merge-fields full` asks it after all.
+      if (f.status === "derived" && mergeFields !== "full") continue;
       // A permanent gap costs no call; it is counted when the run reaches it, as a one-at-a-time run always did.
       enqueue({ key: [ti, fi], kind: f.status === "failed" && f.permanent === true ? "skip" : "field", tid, label });
     }
@@ -903,6 +927,10 @@ async function runDesignerEntry({ entry, payload, core, fp, base, args, prior })
     else enqueueFields(tid, ti);
   }
   const taskIndex = new Map(taskIds.map((t, i) => [t, i]));
+  // Each task's type as the design's own task rows give it (the same row the reader reads: `type` first, then `taskType`).
+  /** @type {Map<string, string>} */
+  const taskTypes = new Map();
+  for (const t of taskRows) if (isRecord(t)) { const id = t.taskId ?? t.id; if (id != null) taskTypes.set(String(id), String(t.type || t.taskType || "")); }
   // One task drilldown landed: record it and queue its fields.
   const landTask = (/** @type {string} */ tid, /** @type {*} */ r) => {
     if (!r.value) {
@@ -928,10 +956,16 @@ async function runDesignerEntry({ entry, payload, core, fp, base, args, prior })
     // system name to a possibly different field).
     const map = kb.fields[tid] ?? (kb.fields[tid] = {});
     const byLower = new Map(Object.keys(map).map((k) => [k.toLowerCase(), k]));
+    // A merge (join) task keeps fields of its source tasks and adds none (header "Merge tasks"): by default its
+    // fields are recorded as taken from the source task its `Fields (<id>)` row names, with no call.
+    const merge = taskTypes.get(tid) === "join" && mergeFields === "derived";
     for (const l of labels) {
       const existing = byLower.get(l.label.toLowerCase());
       if (existing) { map[existing].duplicates = (map[existing].duplicates ?? 0) + 1; continue; }
-      map[l.label] = { status: "pending", source: l.source, ...(l.suffix ? { suffix: l.suffix } : {}) };
+      map[l.label] = merge && l.source === "join" && l.from
+        ? { status: "derived", source: l.source, from: l.from, ...(l.suffix ? { suffix: l.suffix } : {}) }
+        : { status: "pending", source: l.source, ...(l.suffix ? { suffix: l.suffix } : {}) };
+      if (map[l.label].status === "derived") drill.thisRun.fieldsDerived++;
       byLower.set(l.label.toLowerCase(), l.label);
     }
     write();
@@ -959,7 +993,8 @@ async function runDesignerEntry({ entry, payload, core, fp, base, args, prior })
     }
     if (outcome && outcome.rows) {
       (kb.fieldDetails[tid] ?? (kb.fieldDetails[tid] = {}))[label] = outcome.rows;
-      f.status = "ok"; delete f.error; delete f.permanent;
+      // A merge field asked after all (`--merge-fields full`) is an ordinary asked field: its `from` note goes.
+      f.status = "ok"; delete f.error; delete f.permanent; delete f.from;
       if (outcome.spelling !== label) f.spelling = outcome.spelling;
       drill.thisRun.fieldsOk++;
     } else if (outcome) {
@@ -1136,7 +1171,9 @@ for (const [index, entry] of batch.entries.entries()) {
   if (
     ifChanged && fp && typeof entry.fingerprint === "string" && entry.fingerprint.toLowerCase() === fp &&
     typeof entry.doc_path === "string" && existsSync(resolve(entry.doc_path)) &&
-    (docMode !== "designer" || (prior !== null && prior.complete && prior.kb.templateFingerprint === fp && (!inboundArgv || prior.inbound === "ok")))
+    (docMode !== "designer" || (prior !== null && prior.complete && prior.kb.templateFingerprint === fp && (!inboundArgv || prior.inbound === "ok") &&
+      // `--merge-fields full` asks for every merge-task field: a composite that took some from their source tasks is not that
+      (mergeFields !== "full" || prior.fieldsDerived === 0)))
   ) {
     // Unchanged content (only volatile or per-call fields moved): skip
     // the doc write; mark documented with NO --depth and NO --doc-path (mark
@@ -1302,7 +1339,7 @@ console.log(
       failed: failures.length,
       failures,
       docs,
-      ...(docMode === "designer" ? { drilldowns: { budget: spawnBudget, spawnsUsed: spawnBudget - budgetLeft, budgetExhausted, ...drill } } : {}),
+      ...(docMode === "designer" ? { drilldowns: { budget: spawnBudget, spawnsUsed: spawnBudget - budgetLeft, budgetExhausted, mergeFields, ...drill } } : {}),
       domainProgress: lastProgress ?? domainProgress(),
       moreRemaining: more.count > 0 || budgetExhausted || aborted !== null,
     },

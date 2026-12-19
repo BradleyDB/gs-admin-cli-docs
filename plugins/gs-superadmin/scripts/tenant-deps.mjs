@@ -227,6 +227,11 @@ export const AREA_DOMAIN = Object.freeze({
  *                                   per-field detail is missing — W9)
  * @property {string}   [fieldNamesReason]  WHY, one of DESIGNER_BLIND_REASONS'
  *                                   keys — the caveat breaks the count down by it
+ * @property {string}   [takenFrom]  designer rows only: a MERGE task's field that was
+ *                                   not asked one by one (R17, R24) — the source
+ *                                   task id its facts were taken from; the merge's own
+ *                                   new output name is not on the row (the caveat
+ *                                   counts these rows and says how to get it)
  */
 /**
  * @param {string} usage
@@ -774,6 +779,10 @@ export const DESIGNER_BLIND_REASONS = Object.freeze({
     caveat: "the drilldown table carries a display label with no per-field detail (criteria / join / union columns)",
     note: () => "label-only column",
   },
+  "merge-source-missing": {
+    caveat: "a merge task's field was not asked one by one, and no field of its source task with a detail on file carries that display name (a duplicate label on the source, a name the merge changed, or a source detail that failed or is not yet run) — re-document the design with --merge-fields full to ask it",
+    note: (t, f) => `taken from task ${f?.from ?? "?"}, where no field with a detail on file carries this display name`,
+  },
 });
 /** @param {string} reason */
 const blindRow = (reason) => {
@@ -827,6 +836,36 @@ export function extractDesignerUsages(payload) {
   // as written, or null when the doc carries none — the report decides what
   // each state says (designInboundState below); nothing is inferred here.
   const asset = { id: idKey ? p[idKey] : null, name: p.name ?? null, status: null, inbound: kb?.inbound ?? null };
+  // ── A merge task's field not asked one by one (R17, R24): taken from its source task ──
+  // What the CLI's own per-field answer for a merge field says, measured on recorded sandbox designs
+  // (2026-12-12 and 2026-12-19, CLI 1.0.14): its Field Name is the SOURCE task's output name (Field Alias) for the
+  // field, its Source Object the source task's display name, its Display Name the label the merge lists. So the row is
+  // rebuilt from the source task's own detail for that label — matched by the detail's Display Name, which is what a
+  // merge lists (a source's show label can differ) — and, when the source is itself a merge whose field was taken
+  // too, from ITS source, down the chain. The one thing no source holds is a new output name the merge itself gives.
+  /** @type {Map<string, ?string>} */
+  const taskNameOf = new Map();
+  for (const t of Array.isArray(p._tasks) ? p._tasks : []) if (t && typeof t === "object") { const id = t.taskId ?? t.id; if (id != null) taskNameOf.set(String(id), nonEmpty(t.taskName ?? t.name) ?? null); }
+  // A label no source field carries (the source's own label is a duplicate, which the CLI's per-field answer reaches
+  // only once; the merge renamed the field; the source's detail failed or is not yet run) is a label-only row that
+  // says why — never a guess at which field it was. Measured on three recorded sandbox designs (2026-12-19, CLI
+  // 1.0.14, every merge field also asked one by one): of 107 merge-task fields, 101 rows equal the per-field
+  // answer's, 1 lacks the new output name its merge gave, 1 carries the name a previous merge renamed, 4 are label-only.
+  /** @param {string} from @param {string} label @param {number} [depth] @returns {?{name: ?string, connection: ?string}} */
+  const sourceField = (from, label, depth = 0) => {
+    if (!kb || depth > 32) return null;
+    const want = label.trim().toLowerCase();
+    for (const [k, rowsOf] of Object.entries(kb.fieldDetails[from] ?? {})) {
+      /** @type {Record<string, *>} */
+      const by = {};
+      for (const r of Array.isArray(rowsOf) ? rowsOf : []) if (r && typeof r === "object" && typeof r._key === "string" && !(r._key in by)) by[r._key] = r._value;
+      if (String(nonEmpty(by[DESIGNER_FIELD_DETAIL_KEYS.label]) ?? k).trim().toLowerCase() !== want) continue;
+      // The merge's Field Name is the source's OUTPUT name (its alias), the source's own name when it has none.
+      return { name: nonEmpty(by[DESIGNER_FIELD_DETAIL_KEYS.alias]) ?? nonEmpty(by[DESIGNER_FIELD_DETAIL_KEYS.name]) ?? null, connection: nonEmpty(by[DESIGNER_FIELD_DETAIL_KEYS.connection]) ?? null };
+    }
+    const up = Object.entries(kb.fields[from] ?? {}).find(([k]) => k.trim().toLowerCase() === want)?.[1];
+    return up?.status === "derived" && typeof up.from === "string" ? sourceField(up.from, label, depth + 1) : null;
+  };
   for (const raw of Array.isArray(p._tasks) ? p._tasks : []) {
     if (!raw || typeof raw !== "object") continue;
     const t = /** @type {DesignerTask} */ (raw);
@@ -907,6 +946,24 @@ export function extractDesignerUsages(payload) {
         const st = statusByLabel.get(key);
         const det = nth === 1 ? detailByLabel.get(key) : undefined;
         const labelWithSuffix = l.suffix ? `${l.label} (${l.suffix})` : l.label;
+        if (nth === 1 && !det && st?.status === "derived" && typeof st.from === "string") {
+          // Taken from the source task (R17, R24); the row says so, and the caveat counts it.
+          const src = sourceField(st.from, l.label);
+          if (src?.name) namedFieldRows++;
+          drillRows.push({
+            ...fieldRow("show field", {
+              label: l.label,
+              name: src?.name ?? null,
+              src: { name: null, label: taskNameOf.get(st.from) ?? st.from },
+              connection: src ? fieldConnection(src.connection) : conn,
+              extraAlt: labelWithSuffix !== l.label ? [labelWithSuffix] : [],
+              detail: `${taskLabel} (${l.source} field${l.suffix ? `, ${l.suffix}` : ""}; ${src?.name ? `taken from task ${st.from}, the merge's own output name not captured` : DESIGNER_BLIND_REASONS["merge-source-missing"].note(tstat, st)})`,
+              blind: src?.name ? null : "merge-source-missing",
+            }),
+            takenFrom: st.from,
+          });
+          continue;
+        }
         const f = det ? detailFacts(det) : null;
         const why =
           nth > 1 ? "duplicate-label"
@@ -1549,7 +1606,8 @@ export async function run(argv) {
     // powerListDocs (F-487): rules-lane docs that are Power List rules — read
     // through the journeys that reference them, never as Rules Engine assets
     // (the list is not a rule a user sees), and not a parse miss.
-    const stats = { docs: 0, parsed: 0, stubs: 0, powerListDocs: 0, yielding: 0, blindFieldRows: 0, /** @type {Record<string, number>} */ blindByReason: {}, matchedAssets: 0, rows: 0 };
+    // takenFromRows (R17, R24): merge-task field rows taken from their source task, and the designs that carry them.
+    const stats = { docs: 0, parsed: 0, stubs: 0, powerListDocs: 0, yielding: 0, blindFieldRows: 0, /** @type {Record<string, number>} */ blindByReason: {}, matchedAssets: 0, rows: 0, takenFromRows: 0, /** @type {Set<string>} */ takenFromDesigns: new Set() };
     const assets = [];
     for (const path of listDocs(spec.dir)) {
       stats.docs++;
@@ -1633,6 +1691,7 @@ export async function run(argv) {
       }
       if (out.rows.length) stats.yielding++;
       for (const r of out.rows) {
+        if (typeof r.takenFrom === "string") { stats.takenFromRows++; if (out.asset?.id != null) stats.takenFromDesigns.add(String(out.asset.id)); }
         if (r.fieldNamesUnavailable !== true) continue;
         stats.blindFieldRows++;
         const why = r.fieldNamesReason ?? "(unstated)"; // never guessed — an unstated reason lands in the "other" bucket
@@ -2029,6 +2088,19 @@ export async function run(argv) {
       `${DOMAIN_TABLE[dk].title}: ${results[dk].stats.blindFieldRows} row(s) carry no system field name — ${breakdown} — ` +
         `a --field term spelled as a system name cannot match those rows (a label spelling still matches where the row carries one); ` +
         `source-object and connection-type rows still match --object / --connection terms.`
+    );
+  }
+  // What the merge-task shortcut gives (owner rulings R17 and R24): stated
+  // whenever a designer domain carries such rows, with how to get the rest.
+  for (const dk of domainKeys.filter((k) => DOMAIN_TABLE[k].designerShaped)) {
+    const n = results[dk].stats.takenFromRows;
+    if (!(n > 0)) continue;
+    const designs = results[dk].stats.takenFromDesigns.size;
+    caveats.push(
+      `${DOMAIN_TABLE[dk].title}: ${n} merge-task field row(s)${designs ? ` in ${designs} design(s)` : ""} were not asked one by one — a merge only keeps fields of the tasks it joins, so each row is taken from the task the field comes from and says so. ` +
+        `What such a row can lack: a NEW output name a merge gives the field, and a display name it changes (those rows carry the label only and say so). ` +
+        `Measured on three recorded sandbox designs: of 107 merge-task fields, 101 rows were what asking each field gives, 2 lacked a merge's new output name, 4 carried the label only. ` +
+        `To capture it, re-document those designs in full (the setup skill's Data Designs step, or describe-batch.mjs --merge-fields full): one more CLI call per merge-task field — ${n} here.`
     );
   }
   // The "Read by" section's honesty line: how many matching designs the
