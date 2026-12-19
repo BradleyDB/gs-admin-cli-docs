@@ -28,7 +28,7 @@ left off. In short:
 
 ## Quick start
 
-**1. Prerequisites** — Node.js 20 or newer on your PATH, the `gs-admin` CLI installed
+**1. Prerequisites** — Node.js 24 or newer on your PATH, the `gs-admin` CLI installed
 globally, and a login to your tenant (use the address you open Gainsight with):
 
 ```bash

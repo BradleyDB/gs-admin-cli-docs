@@ -75,7 +75,7 @@ Start with a **sandbox** tenant until you're comfortable.
 Then install these, in order. New to the terminal? On Windows, open **Terminal** from the Start
 menu; on a Mac, press ⌘ + Space and open **Terminal**. Paste each command and press Enter.
 
-1. **Node.js 20 or newer**: the LTS installer from [nodejs.org](https://nodejs.org), or
+1. **Node.js 24 or newer**: the LTS installer from [nodejs.org](https://nodejs.org), or
    `winget install OpenJS.NodeJS.LTS` (Windows) or `brew install node` (Mac). Open a new
    terminal window afterwards.
 2. **Claude Code**: one command, from Anthropic's
@@ -257,7 +257,7 @@ taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Requirements
 
-- **Node.js ≥ 20** (developed against v24).
+- **Node.js ≥ 24** (what CI runs).
 - **`@gainsight/gs-admin-cli` installed globally** (`npm i -g @gainsight/gs-admin-cli`) —
   this project reads its bundled manifests to generate the docs. It does **not** call the
   Gainsight API, so no login/tenant is needed just to build the wiki.
