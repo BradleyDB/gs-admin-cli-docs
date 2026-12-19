@@ -2423,7 +2423,7 @@ const GATE_ADMITTED = new WeakSet();
 export const HOST_GLOBAL_FLAGS = Object.freeze(["--base-url"]);
 /**
  * @param {{matched: *, rest: string[], argv: string[], hooksDir: string, fail: (msg: string) => *, printable: (s: string, n: number) => string,
- *   isRead: (verb: ?string, cmd: *) => boolean, shapeNoun: string, runsNoun: string}} args
+ *   isRead: (verb: string | undefined, cmd: *) => boolean, shapeNoun: string, runsNoun: string}} args
  *   argv: the WHOLE command after the program word, global flags included (rest starts at the command path)
  */
 export function assertReadOnlyCommand({ matched, rest, argv, hooksDir, fail: failRaw, printable, isRead, shapeNoun, runsNoun }) {
@@ -2436,7 +2436,7 @@ export function assertReadOnlyCommand({ matched, rest, argv, hooksDir, fail: fai
     fail(
       !Array.isArray(argv)
         ? "the read-only gate was not handed the whole command (a caller bug) — refusing (fail-closed)"
-        : `command "${printable(rest.join(" "), 60)}" carries ${printable(host.split("=")[0], 20)}, which changes the tenant the CLI talks to — ` +
+        : `command "${printable(rest.join(" "), 60)}" carries ${printable((host ?? "").split("=")[0], 20)}, which changes the tenant the CLI talks to — ` +
             `refusing: these scripts describe the tenant the CLI is logged in to. Log in to the other tenant (gs-admin login), or run the command directly, where the mutation guard can arbitrate.`
     );
   }
