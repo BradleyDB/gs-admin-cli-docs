@@ -2990,16 +2990,21 @@ export async function fetchEngagement(ctx) {
   let progress = null;
   const progressTick = () => {
     if (!progress || !liveRemaining) return;
-    const made = counts.made - progress.made;
+    // The cadence counts the facts' calls (a line at the first, then each tenth); the line's figures are the WHOLE
+    // run's (bus F-627): every call this run made — the token read, the program list, the schemas and the first
+    // tenant-wide reads before the facts included — of about that many plus what is left. Counting from the facts
+    // alone read "of about 64" where 80 were made, so a late line said seconds left with half a minute to go.
+    const sinceFacts = counts.made - progress.made;
     // A line at the first made call, then at each tenth or after a minute of silence, whichever comes first; a
     // threshold, not a modulus, so a retried call (two made at once) never skips a line and a stop never repeats one.
-    if (made < 1 || (made < progress.nextTickAt && now() - progress.lastTickAt < PROGRESS_EVERY_MS)) return;
-    progress.nextTickAt = (Math.floor(made / PROGRESS_EVERY) + 1) * PROGRESS_EVERY;
+    if (sinceFacts < 1 || (sinceFacts < progress.nextTickAt && now() - progress.lastTickAt < PROGRESS_EVERY_MS)) return;
+    progress.nextTickAt = (Math.floor(sinceFacts / PROGRESS_EVERY) + 1) * PROGRESS_EVERY;
     progress.lastTickAt = now();
     // The remainder priced live (each family at this run's measured pace, the plan's for one not yet seen): no ratio
     // is applied here; the line says how many families still read the plan's price.
     const left = liveRemaining();
     const elapsed = (now() - progress.at) / 1000;
+    const made = counts.made;
     /** @type {EngagementProgress} */
     const p = { made, planned: made + left.calls, elapsedSeconds: Math.round(elapsed), leftSeconds: Math.round(left.seconds), planSeconds: Math.round(left.planSeconds), unseenFamilies: left.unseen, at: new Date(now()).toISOString(), ...(atATime() > 1 ? { atATime: atATime() } : {}) };
     // Bookkeeping (F-563, the 0.57.0 review's item (1)): a progress record that cannot be written — a handle held on

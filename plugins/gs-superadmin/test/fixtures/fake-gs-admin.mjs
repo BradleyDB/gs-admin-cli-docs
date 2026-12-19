@@ -324,6 +324,9 @@ if (!process.argv.includes("--mcp")) {
         };
         const n = callsSoFar() + 1;
         routeLog("mcp-call\t" + m.params?.name + "\t" + JSON.stringify(m.params?.arguments ?? {}));
+        // FAKE_MCP_NOISE=1 (bus F-634 item 2; not a captured CLI behaviour — CLI 1.0.14 sends no request of its own):
+        // a server REQUEST that carries the pending call's own id, before the answer. Only a response may settle a call.
+        if (E.FAKE_MCP_NOISE === "1") send({ jsonrpc: "2.0", id: m.id, method: "ping", params: {} });
         // Both on one call: the sentence, then the exit, with no answer (a server that dies of its token).
         if (warnOn.has(n)) process.stderr.write("Error: " + AUTH_LITERALS[0] + "\n");
         if (exitOn.has(n)) { process.stderr.write("boom: simulated CLI crash\n", () => process.exit(3)); return "stop"; }

@@ -585,6 +585,17 @@ try {
     check("overlap: three calls are in flight at once, never a fourth, and one at a time stays one", three.flight.most === 3 && one.flight.most === 1, [one.flight.most, three.flight.most]);
     check("overlap: the pull with calls in flight side by side reduces to the snapshot the one-at-a-time pull reduces to",
       three.summary.status === "ok" && isDeepStrictEqual(three.snapshot, one.snapshot) && isDeepStrictEqual(three.snapshot, base.snapshot), firstDiff(three.snapshot, one.snapshot));
+    // Bus F-627 (the count): the progress line's figures are the WHOLE run's — every call made, the reads before the
+    // facts included — so "of about N" is the calls the run makes, on every line, give or take the calls no plan can
+    // foresee (a retry, a cut), and the first line already counts the reads that came before it. (Before the fix the
+    // lines read the facts' calls alone: on this pull about 16 short of what was made.)
+    for (const [label, run] of /** @type {Array<[string, *]>} */ ([["one at a time", one], ["three at once", three]])) {
+      const made = run.summary.calls.made;
+      const slack = 1 + run.summary.calls.retried + run.summary.calls.split;
+      check(`F-627 progress (${label}): every line's "of about" is within ${slack} of the calls this run makes in all (${made}), and the first line counts the token read, the program list, the schemas and the first reads before it`,
+        run.progressLines.length >= 2 && run.progressLines.every((x) => Math.abs(x.p.planned - made) <= slack && x.line.startsWith(`progress: ${x.p.made} of about ${x.p.planned} calls`)) && run.progressLines[0].p.made > 5,
+        [run.summary.calls, run.progressLines.map((x) => [x.p.made, x.p.planned])]);
+    }
     const sorted = (argv) => argv.map((a) => a.join(" ")).sort();
     check("overlap: the same calls are made, each once, whatever was in flight beside them",
       isDeepStrictEqual(sorted(three.argv), sorted(one.argv)) && isDeepStrictEqual(three.summary.calls, one.summary.calls), [three.summary.calls, one.summary.calls]);

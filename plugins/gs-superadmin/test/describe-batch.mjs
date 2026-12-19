@@ -2172,6 +2172,12 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     const sp = routed("spawn", m, describeArgs(m, "ov-spawn", DESCRIBE), { [OV_ENV]: "8" });
     check("D-4 the spawn route asks for nothing ahead whatever the setting says: one CLI start at a time, cliRoute.overlap 1",
       sp.json?.documented === 4 && sp.count("spawn") === 4 && sp.json?.cliRoute?.overlap === 1, { summary: sp.json ?? sp.stderr, lines: sp.lines });
+    // …and a stop there costs exactly the CLI starts a one-at-a-time run makes (nothing was started ahead of the stop).
+    register(m, "ov-spawn-five", "ruleId", rules(8));
+    const spFive = routed("spawn", m, describeArgs(m, "ov-spawn-five", DESCRIBE), { ...spawnLog(), FAKE_FAIL_PATTERN: "SFFFFF", [OV_ENV]: "8" });
+    check("D-4 the spawn route at a setting of 8: five failures in a row stop the run after the sixth entry with exactly six CLI starts — none made ahead of the stop",
+      spFive.json?.aborted?.reason === "consecutive-failures" && spFive.json?.aborted?.after === 6 && spFive.count("spawn") === 6 && isDeepStrictEqual(statusCounts(m, "ov-spawn-five"), { documented: 1, failed: 5, pending: 2 }),
+      { summary: spFive.json ?? spFive.stderr, lines: spFive.lines });
   }
   {
     // A designer budget cut at 4 in flight: the budget is never overspent, the

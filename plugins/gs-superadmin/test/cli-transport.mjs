@@ -883,6 +883,16 @@ for (const route of CLI_ROUTES) {
     check("version check: a GS_SKIP_VERSION_CHECK the user set is theirs — the first start skips too, and the value is never overwritten", isDeepStrictEqual(read(f), ["skipped", "skipped"]), read(f));
   }
   {
+    // Bus F-634 item 2: a line from the server with a pending call's id that is NOT a response (a request: it has a
+    // method, and no result or error) settles nothing; the call takes the real answer that follows it.
+    const { t, call } = make({ FAKE_MCP_NOISE: "1" }, { route: "process" });
+    const a = await call("r-1");
+    const b = await call("r-2");
+    await t.close();
+    check("F-634 (2) a server request carrying a pending call's id is not taken as its answer: both calls get their real answers on the process route",
+      a.ok && b.ok && b.route === "process" && dataOf(b)?.ruleId === "r-2" && t.report().fellBack === false, [a.why, b.why, b.stdout.slice(0, 120)]);
+  }
+  {
     // Bus F-634 item 3: a timeout past what a Node timer holds is clamped, never fired at once.
     const { t, call } = make({}, { route: "process" });
     const a = await call("r-1", 2 ** 31 + 5);
