@@ -5,6 +5,14 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.63.6 — 2026-12-19
+
+- **Node.js 24 or newer.** The README's prerequisite moves from Node 20, which stopped
+  getting security fixes on 30 April 2026, to Node 24, the version the repository's checks
+  now run on. No plugin code changed; the floor moved so the README states only what is
+  tested. To see yours, run `node --version`; if it is older than 24, install the LTS
+  version from nodejs.org, then open a new terminal.
+
 ## 0.63.5 — 2026-12-14
 
 - **The guard asks on every brace among a command's words.** 0.63.4 closed one brace

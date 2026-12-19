@@ -28,7 +28,7 @@ all **generated from the catalog**. That has two consequences:
 
 ## Setup
 
-**Documentation and plugin changes** need nothing but Node ≥ 18 (CI runs 20) and a
+**Documentation and plugin changes** need nothing but Node ≥ 24 (what CI runs) and a
 clone — the build
 reads the committed `data/catalog.json`, and there are **zero npm dependencies** (no
 `npm install`, ever, to build or test; this is a deliberate tenet, not an oversight).

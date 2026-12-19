@@ -88,7 +88,8 @@ Two cases, because the demotion pass runs at EVERY CLI adoption:
    script, tests. Never add a package. One ratified carve-out (Bradley, 2026-09-01,
    GP-B5 DS-42): two CHECKER-ONLY direct devDependencies, `typescript` + `@types/node`
    — what the two pins pull, measured (W8.5/DS-51, TypeScript 7.0.2 + @types/node
-   20.19.43): `@types/node` one transitive typings package (`undici-types`);
+   20.19.43; re-measured at the Node 24 move, @types/node 24.19.5): `@types/node` one
+   transitive typings package (`undici-types`);
    `typescript` its own per-platform compiler binaries as optional dependencies
    (`@typescript/typescript-<platform>`, all in the lock, one installed per host);
    nothing else, and nothing direct — behind the `tsc --noEmit`
