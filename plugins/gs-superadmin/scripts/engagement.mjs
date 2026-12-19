@@ -1459,7 +1459,7 @@ export function makeGate({ catalog, hooksDir, readPaths = ENGAGEMENT_READ_PATHS,
     const { cmd, rest } = resolver.resolveTokens(argv);
     try {
       assertReadOnlyCommand({
-        matched: cmd, rest, hooksDir, printable,
+        matched: cmd, rest, argv, hooksDir, printable,
         fail: (msg) => { throw new EngagementRefusal(msg); },
         isRead: (_verb, matched) => readPaths.has(matched?.path),
         shapeNoun,
@@ -1505,6 +1505,14 @@ export function pullTransport({ cliArgv, catalog, route, overlap, env }) {
 }
 /** The pull's transport as a script's main makes it: the route switch and the overlap setting read from the environment. @param {{cliArgv: string[] | (() => string[]), catalog: *, fail: import("./doc-lib.mjs").FailFn, env?: NodeJS.ProcessEnv}} args */
 export const pullTransportFromEnv = ({ cliArgv, catalog, fail, env = process.env }) => pullTransport({ cliArgv, catalog, env, route: resolveCliRoute({ env, fail }), overlap: resolveCliOverlap({ env, fail }) });
+/**
+ * The two settings a pull reads (the route switch and the overlap), refused by name BEFORE anything is written (bus
+ * F-628: a refused value used to leave a run directory holding only run.json behind, and in a dashboard refresh it
+ * came after the locks and the save). Every path that prepares a run calls this first; pullTransportFromEnv reads the
+ * same values again when the transport is made.
+ * @param {{fail: import("./doc-lib.mjs").FailFn, env?: NodeJS.ProcessEnv}} args
+ */
+export const checkPullSettings = ({ fail, env = process.env }) => { resolveCliRoute({ env, fail }); resolveCliOverlap({ env, fail }); };
 
 /**
  * One synchronous CLI start per call, argv array, no shell: for a caller's single read outside a pull (the
@@ -3069,6 +3077,23 @@ export async function fetchEngagement(ctx) {
     }
   }
   if (stop || failed.length) return conclude({ whoami });
+  // Bus F-631: a RESUMED run (every dashboard pull resumes its plan's run directory) reuses the program list and the
+  // schemas from disk, so on a fresh transport the route is still undecided here, and the call that would decide it
+  // is the first fact unit: a report over a window that may hold the month still being written, read by a CLI start
+  // and again through the long-lived process seconds later, and compared whole. One new row between the two reads, or
+  // a server timeout on the process half, cost the whole pull its route. So such a run settles the route first on a
+  // read that cannot move — the delivery log's schema, asked again (the run already holds the answer; this one is
+  // not used) — and the fact units then run on whatever that decided. A run whose route is decided, or that spawns,
+  // makes no such call.
+  const rep = typeof transport.report === "function" ? transport.report() : null;
+  if (rep && rep.requested === "process" && rep.route === null) {
+    const argv = unitArgv({ family: "schema", object: LOG }, params.pageSize);
+    if (!gate(argv)) {
+      const d = await transport.run({ id: "route-decide", argv, timeoutMs: params.timeoutMs });
+      counts.made++;
+      onCall(`route-decide ${d.ok ? "ok" : "failed"}: the route is settled on the delivery log's schema (${d.ms} ms)`);
+    }
+  }
   if (!types.get(LOG)) throw new EngagementRefusal(`${LOG} has no schema on this tenant — the delivery log cannot be read`);
   if (params.stepDetail && !types.get(JO_LOG)) throw new EngagementRefusal(`${JO_LOG} has no schema on this tenant — step detail cannot be pulled`);
   // The account timeline (ACC-1) shares this first phase (the token, the tenant check, the program list, the schemas)
@@ -5469,8 +5494,10 @@ async function main() {
   const catalog = findWorkspaceCatalog(wsDir, join(here, "..", "reference", "catalog.json"));
   if (!catalog) fail("no catalog found (workspace or bundled) — cannot verify the adapter's commands are read-only; refusing");
   if (mode === "account") {
-    // The account timeline (ACC-1): the account, the lookback and the recipient classes; one call at a time through the
-    // same runner and gate; a pick list (several matches, or none exact) or an unknown GSID pulls nothing (exit 6).
+    // The account timeline (ACC-1): the account, the lookback and the recipient classes; through the same runner,
+    // gate and transport as a pull, its comparison reads side by side as the overlap setting allows (bus F-634 item 4:
+    // this said "one call at a time" before session P); a pick list (several matches, or none exact) or an unknown
+    // GSID pulls nothing (exit 6).
     const rawAccount = (today) => ({
       today, account: { id: opt("--account-id") ?? null, name: opt("--account-name") ?? null }, last: opt("--last"),
       internalDomains: all("--internal-domain"), testAccounts: all("--test-account"), fields: all("--account-field"),
@@ -5487,6 +5514,7 @@ async function main() {
     const againstPath = opt("--against") ? resolve(opt("--against")) : null;
     const against = againstPath ? readSnapshot(againstPath) : null;
     const runId = opt("--run") ?? `account-${stampClock(Date.now()).pulledAt.replace(/[^0-9]/g, "").slice(0, 14)}`;
+    checkPullSettings({ fail }); // before the run directory is made (bus F-628)
     let runDir;
     try {
       ({ runDir, params: aparams } = prepareRun({ wsDir, runId, params: aparams, previousPath: null, cliVersion: catalog.meta?.cliVersion ?? null, todayGiven: opt("--today") !== undefined, reparams: (today) => resolveAccountParams(rawAccount(today)) }));
@@ -5564,6 +5592,7 @@ async function main() {
   const previous = prevPath ? readSnapshot(prevPath) : null;
   const previousStore = prevPath ? readAccountStore(accountStorePath(prevPath)) : null;
   const runId = opt("--run") ?? stampClock(Date.now()).pulledAt.replace(/[^0-9]/g, "").slice(0, 14);
+  checkPullSettings({ fail }); // before the run directory is made (bus F-628)
   let runDir;
   try {
     ({ runDir, params } = prepareRun({ wsDir, runId, params, previousPath: prevPath, cliVersion: catalog.meta?.cliVersion ?? null, todayGiven: opt("--today") !== undefined, reparams: (today) => resolveParams(rawParams(today)) }));

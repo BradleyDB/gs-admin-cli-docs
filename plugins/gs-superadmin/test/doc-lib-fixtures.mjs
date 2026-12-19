@@ -90,7 +90,7 @@ function check(label, cond, detail) {
     const gate = () => {
       try {
         assertReadOnlyCommand({
-          matched, rest: ["re", "r", "list"], hooksDir: dir,
+          matched, rest: ["re", "r", "list"], argv: ["--json", "re", "r", "list"], hooksDir: dir,
           fail: (m) => { throw Object.assign(new Error(m), { sentinel: SENTINEL }); },
           printable: (s) => String(s), isRead: () => true, shapeNoun: "list-shaped", runsNoun: "reads",
         });

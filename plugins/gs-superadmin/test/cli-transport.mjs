@@ -35,6 +35,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import {
   makeCliTransport, makeCliCallPlanner, resolveCliRoute, CLI_ROUTE_ENV, CLI_ROUTES, CLI_STDIO_PROTOCOL,
   resolveCliOverlap, CLI_OVERLAP_ENV, CLI_OVERLAP_MAX, CLI_OVERLAP_DEFAULT,
@@ -115,7 +116,7 @@ const resolver = makeCommandResolver(CATALOG);
 const gate = (tokens, /** @type {(msg: string) => *} */ fail = (msg) => { throw new Refused(msg); }) => {
   const { cmd, rest } = resolver.resolveTokens(tokens);
   assertReadOnlyCommand({
-    matched: cmd, rest, hooksDir: HOOKS, fail, printable: (s) => String(s),
+    matched: cmd, rest, argv: tokens, hooksDir: HOOKS, fail, printable: (s) => String(s),
     isRead: isDescribeRead, shapeNoun: "a describe-shaped read", runsNoun: "read-only describes",
   });
 };
@@ -138,6 +139,12 @@ const plan = makeCliCallPlanner(CATALOG);
   check("gate: a command the catalog does not know is refused", p.kind === "refused" && /does not know/.test(p.why), p);
   p = plan(["--json", "re", "r", "describe-other", "--id", "TENANT-VALUE"]);
   check("gate: a refusal never echoes an argv value", p.kind === "refused" && !/TENANT-VALUE/.test(p.why), p);
+  // Bus F-641 (R26): a read that changes the tenant is refused, and a collecting caller's refusal admits nothing.
+  const hostSeen = [];
+  gate(["--json", "--base-url", "https://acme--other.gainsightcloud.com", "re", "r", "describe-other", "--id", "r-1"], (msg) => { hostSeen.push(msg); });
+  p = plan(["--json", "re", "r", "describe-other", "--id", "r-1"]);
+  check("gate F-641: a read carrying --base-url is refused, the refusal names the flag and never its value, and its catalog entry is NOT admitted",
+    hostSeen.some((m) => /carries --base-url, which changes the tenant/.test(m) && !/acme--other/.test(m)) && p.kind === "refused", { hostSeen, p });
 }
 gate([...DESCRIBE, "--id", "{id}"]);
 gate(["--json", "re", "chains", "describe", "--id", "{id}"]);
@@ -762,7 +769,7 @@ for (const route of CLI_ROUTES) {
       `const catalog = JSON.parse(readFileSync(${JSON.stringify(CATALOG_FILE)}, "utf8"));`,
       `const argv = ["--json", "re", "r", "describe", "--id", "r-1"];`,
       `const { cmd, rest } = makeCommandResolver(catalog).resolveTokens(argv);`,
-      `assertReadOnlyCommand({ matched: cmd, rest, hooksDir: ${JSON.stringify(HOOKS)}, fail: (m) => { throw new Error(m); }, printable: String, isRead: isDescribeRead, shapeNoun: "a read", runsNoun: "reads" });`,
+      `assertReadOnlyCommand({ matched: cmd, rest, argv, hooksDir: ${JSON.stringify(HOOKS)}, fail: (m) => { throw new Error(m); }, printable: String, isRead: isDescribeRead, shapeNoun: "a read", runsNoun: "reads" });`,
       `const t = makeCliTransport({ cliArgv: [process.execPath, ${JSON.stringify(FAKE)}], catalog });`,
       `await t.run({ argv, timeoutMs: 20000 });`,
       `const r = await t.run({ argv, timeoutMs: 20000 });`,
@@ -824,6 +831,66 @@ for (const route of CLI_ROUTES) {
     check(`describe overlap setting: ${bad} is refused by name, never read as a default or clamped`, said !== null && /GS_SUPERADMIN_DESCRIBE_OVERLAP must be a whole number from 1 to 8/.test(said), said);
   }
   check("the transport holds as many as a caller of either setting may ask (the larger cap)", TRANSPORT_OVERLAP_MAX === 8 && makeCliTransport({ cliArgv: ["node"], catalog: {}, concurrency: 8 }).concurrency === 8 && makeCliTransport({ cliArgv: ["node"], catalog: {}, concurrency: 20 }).concurrency === 8);
+}
+
+// ── The CLI's version check on REPEAT starts only (owner ruling R18; bus F-624 part 3) ──
+// The fake logs, per CLI start, whether it made its version check (FAKE_VERSION_LOG), and can play an
+// outdated CLI (FAKE_VERSION_BLOCK: a spawn refuses, a server only warns), both as CLI 1.0.14 does.
+{
+  const vlog = () => join(ROOT, `version-${++runN}.log`);
+  const read = (f) => (existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean) : []);
+  {
+    const f = vlog();
+    const { t, call } = make({ FAKE_VERSION_LOG: f }, { route: "spawn" });
+    const rs = [await call("r-1"), await call("r-2"), await call("r-3")];
+    await t.close();
+    check("version check (spawn route): the run's first CLI start makes the check; every start after one that ran past it skips it", rs.every((r) => r.ok) && isDeepStrictEqual(read(f), ["ran", "skipped", "skipped"]), read(f));
+  }
+  {
+    const f = vlog();
+    const { t, call } = make({ FAKE_VERSION_LOG: f, FAKE_MCP_HANG: "3" }, { route: "process" });
+    const a = await call("r-1");
+    const b = await call("r-2");
+    const c = await call("r-3", 1500); // hangs: the server is ended
+    const d = await call("r-4");       // a fresh server
+    await t.close();
+    check("version check (process route): the first call's spawn makes the check; the long-lived process and the one started after a timeout skip it",
+      a.ok && b.ok && !c.ok && c.timedOut && d.ok && isDeepStrictEqual(read(f), ["ran", "skipped", "skipped"]) && t.report().processStarts === 2, read(f));
+  }
+  {
+    const f = vlog();
+    const { t, call } = make({ FAKE_VERSION_LOG: f, FAKE_VERSION_BLOCK: "1" }, { route: "spawn" });
+    const rs = [await call("r-1"), await call("r-2")];
+    await t.close();
+    check("version check: an OUTDATED CLI refused on the first call is checked again on the next start (and refused again) — a run never gets past the block by retrying",
+      rs.every((r) => !r.ok && /is older than the deployed NA server/.test(r.stderr)) && isDeepStrictEqual(read(f), ["ran", "ran"]), { stderr: rs.map((r) => r.stderr), log: read(f) });
+  }
+  {
+    const f = vlog();
+    const { t, call } = make({ FAKE_VERSION_LOG: f }, { route: "spawn" });
+    const failed = await call("r-500");
+    const next = await call("r-1");
+    const after = await call("r-2");
+    await t.close();
+    check("version check: a first call that FAILS for another reason (a server error) proves nothing — the next start checks again, and skips only after one has run past it",
+      !failed.ok && next.ok && after.ok && isDeepStrictEqual(read(f), ["ran", "ran", "skipped"]), read(f));
+  }
+  {
+    const f = vlog();
+    const { t, call } = make({ FAKE_VERSION_LOG: f, GS_SKIP_VERSION_CHECK: "1" }, { route: "spawn" });
+    await call("r-1"); await call("r-2");
+    await t.close();
+    check("version check: a GS_SKIP_VERSION_CHECK the user set is theirs — the first start skips too, and the value is never overwritten", isDeepStrictEqual(read(f), ["skipped", "skipped"]), read(f));
+  }
+  {
+    // Bus F-634 item 3: a timeout past what a Node timer holds is clamped, never fired at once.
+    const { t, call } = make({}, { route: "process" });
+    const a = await call("r-1", 2 ** 31 + 5);
+    const b = await call("r-2", 2 ** 31 + 5);
+    await t.close();
+    check("F-634 (3): a --timeout-ms above 2^31-1 ms does not time every call out on arrival — both routes answer and the run keeps the process route",
+      a.ok && b.ok && !b.timedOut && t.report().route === "process" && t.report().fellBack === false, [a.why, b.why, t.report()]);
+  }
 }
 
 rmSync(ROOT, { recursive: true, force: true });

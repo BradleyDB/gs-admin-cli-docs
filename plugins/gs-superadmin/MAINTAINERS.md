@@ -150,7 +150,31 @@ differently, with the same rollback as above. The seconds are also where the def
 `CLI_OVERLAP_DEFAULT` (`scripts/doc-lib.mjs`) comes from: a default is the best pass as
 measured, on a quiet machine with nothing else running `gs-admin`, never a figure copied
 from an earlier run's notes. Size the window from a `plan` first: five passes of a pull
-that takes ten minutes one call at a time do not fit one login.
+that takes ten minutes one call at a time do not fit one login. A call a pass sent once
+more (a transient timeout, a login read again) is the run's own conduct, not a fact: the
+judge prints it on its own "retries" line with the kind, and it never makes a pass read
+DIFFERS (bus F-626).
+
+Then, offline (the installed package only, no tenant), what the CLI's own flag layer does
+with a default-true boolean, which a command line spells `--no-<name>`:
+
+```bash
+node build/flag-layer-judge.mjs
+```
+
+It runs every manifest action's input through the installed CLI's `oclif-flags.js` and
+prints each such flag CARRIED or DROPPED. At 1.0.14 every `--no-` flag is DROPPED: the
+layer names the flag after its spelling (`no-cache`) and maps it back under the bare
+property name (`cache`), so on a command line it never reaches the handler. For a read
+that matters here: `jo p describe --no-cache` reads the local working copy on a spawn and
+the backend on the process route, where the planner sends the flag's meaning
+(`scripts/doc-lib.mjs`, makeCliCallPlanner's boolean branch; the answers differ only for a
+program with a local cache, and if such a program is a run's first call, the run falls
+back). For a write it means the CLI cannot set the flag false from a command line at all
+(`jo p nodes email set-flags --no-transactional` and its siblings, `sc measure-group create
+--no-active`). Exit 0 while the dropped list is the one the script records; exit 1 when a
+CLI release moved it: re-read the planner's comment and this paragraph, then set the list
+to what it prints (bus F-632).
 
 No workspace needs re-running setup after a plugin upgrade for its scripts: every fence
 runs through `.gs-superadmin/plugin`, the directory link `scripts/plugin-link.mjs`

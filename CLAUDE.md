@@ -117,7 +117,8 @@ build/        lib.mjs — the lane's shared module (ROOT + BOM-tolerant readJson
               route-judge.mjs (live, read-only: describe-batch's two CLI routes
               against a sandbox, same occasion) · pull-route-judge.mjs (live,
               read-only: the engagement pull's routes and calls in flight against
-              a sandbox, same occasion)
+              a sandbox, same occasion) · flag-layer-judge.mjs (offline: what the
+              installed CLI's own flag layer does with a `--no-` flag, same occasion)
 data/         catalog.json + reader-shapes.json (both generated)
 reference/    concept docs + domains/ (generated) + workflows/
 wiki/         index.html (generated, self-contained — ~500 KB; don't read it whole)

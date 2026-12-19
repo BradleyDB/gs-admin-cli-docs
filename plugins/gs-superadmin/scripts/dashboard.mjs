@@ -128,7 +128,7 @@ import {
   accountLists, accountFields, kbSettings, windowOf, presetPanels, PUBLISH_TARGET_NAME_RE, defaultPublish, problemsText,
 } from "./dashboard-spec.mjs";
 import {
-  resolveParams, prepareRun, runParamsMoved, fetchEngagement, reduceEngagement, loadRun, cliTransport, pullTransportFromEnv, makeGate, parseWhoami, addMonths, monthsBetween, pickSchedule, describedProgram, EngagementRefusal, ROW_READERS, rpRunArgv, buildQuery,
+  resolveParams, prepareRun, runParamsMoved, fetchEngagement, reduceEngagement, loadRun, cliTransport, pullTransportFromEnv, checkPullSettings, makeGate, parseWhoami, addMonths, monthsBetween, pickSchedule, describedProgram, EngagementRefusal, ROW_READERS, rpRunArgv, buildQuery,
   resolveAccountParams, reduceAccountTimeline, loadAccountRun, accountResolutionText, timelineSummary,
   reduceWithStore, rankFromStore, readAccountStore, accountStorePath, accountStoreFits, isAccountStoreFile, writeSnapshotAndStore, copySnapshotWithStore, readAccountStoreHead,
   PROGRESS_FILE, PACE_FILE, kbPacePath, readPaceFiles, writePaceFile, engagementRunsRoot, takeKbPullLock, kbLockLeftOf, repriceEstimate,
@@ -820,6 +820,10 @@ const questionById = (id) => QUESTIONS.find((q) => q.id === id) ?? refuse(`no qu
 export const askText = (q, ctx) => (typeof q.ask === "function" ? q.ask(ctx) : q.ask);
 /** A question's default answer for a context (the option the ask names as the default). */
 export const defaultAnswer = (q, ctx) => (typeof q.default === "function" ? q.default(ctx) : q.default);
+
+// The verbs that can make a plan or a pull (verbNew's first plan, next/answer's preview, change's re-plan, refresh,
+// account): main reads the pull's two settings before any of them takes a lock or writes (bus F-628).
+const PULL_VERBS = new Set(["new", "next", "answer", "change", "refresh", "account"]);
 
 // ── The context every verb works in ──────────────────────────────────────────
 function openContext(argv, opt) {
@@ -2600,6 +2604,10 @@ async function main() {
   }
   const positional = rest.filter((t, i) => !t.startsWith("--") && !(i > 0 && rest[i - 1].startsWith("--") && !["--fast-path", "--take-over", "--dry-run", "--full", "--health-only", "--with-snapshot", "--replace", "--by-template", "--exclude-internal", "--include-paused", "--all", "--test-prefix", "--no-schema"].includes(rest[i - 1])));
   try {
+    // The verbs that may plan or pull (a plan, a preview, a refresh, a save or change that refreshes, the account
+    // timeline) read the route switch and the overlap setting FIRST, before a lock, a save or a run directory, so a
+    // value neither takes is refused with nothing changed (bus F-628). The other verbs never start the CLI's process.
+    if (PULL_VERBS.has(verb)) checkPullSettings({ fail: (m) => refuse(m) });
     const ctx = openContext(rest, opt);
     const slug = positional[0];
     const needSlug = () => { if (!slug) refuse(`${verb} needs <slug> — ${USAGE}`); return slug; };

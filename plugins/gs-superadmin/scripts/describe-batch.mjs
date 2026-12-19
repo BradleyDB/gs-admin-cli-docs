@@ -208,7 +208,10 @@
 // calls about 121 s and 30 s.
 // On the process route the run's FIRST describe is still an ordinary spawn —
 // which keeps the CLI's outdated-version block in force; in `--mcp` mode that
-// check only warns — and is then asked again through the process. Equal
+// check only warns — and is then asked again through the process. Once one CLI
+// start has run past that check, every later start skips it (about 0.35 s each:
+// the long-lived process, a restart, every spawn after a fallback; owner ruling
+// R18, doc-lib's transport says how). Equal
 // answers (per-call fields dropped, the --if-changed fingerprint's own
 // definition) put the rest of the run on the process. If they differ, or the
 // process will not start or fails that call, the WHOLE run spawns, and the
@@ -217,7 +220,7 @@
 // fresh one; a process that dies fails the call in flight the same way. Each
 // is one failed entry (or one failed drilldown), exactly as a failed spawn
 // is. A command the process cannot carry — a global flag other than --json
-// (a one-off --base-url), a flag value that starts with a dash — is spawned
+// (`--fields`, `--format`), a flag value that starts with a dash — is spawned
 // for that call alone.
 // A failed describe's recorded reason starts `exit <n>: ` (then the CLI's own
 // `Error: `) when a spawn failed and `CLI error: ` when the long-lived process
@@ -484,7 +487,7 @@ const { cmd: matched, rest } = makeCommandResolver(catalog).resolveTokens(tokens
 // alone. Everything else is refused; the shared gate's endpoint check still
 // backstops any future write that happens to be named `get`.
 assertReadOnlyCommand({
-  matched, rest, hooksDir: join(here, "..", "hooks"), fail, printable,
+  matched, rest, argv: tokens.slice(1), hooksDir: join(here, "..", "hooks"), fail, printable,
   isRead: isDescribeRead,
   shapeNoun: "a describe-shaped read",
   runsNoun: "read-only describes",
@@ -562,7 +565,7 @@ if (docMode === "designer" && designerDescribe && "inbound" in designerDescribe)
   const pathTokens = ib.path.split(" ");
   const res = makeCommandResolver(catalog).resolveTokens(["--json", ...pathTokens, ib.idFlag, "{id}"]);
   assertReadOnlyCommand({
-    matched: res.cmd, rest: res.rest, hooksDir: join(here, "..", "hooks"), fail, printable,
+    matched: res.cmd, rest: res.rest, argv: ["--json", ...pathTokens, ib.idFlag, "{id}"], hooksDir: join(here, "..", "hooks"), fail, printable,
     isRead: isDescribeRead,
     shapeNoun: "a describe-shaped read",
     runsNoun: "read-only describes",
@@ -574,12 +577,12 @@ if (docMode === "designer" && designerDescribe && "inbound" in designerDescribe)
         `${res.cmd?.path !== ib.path ? `resolves that to ${res.cmd?.path ?? "nothing"}` : `declares [${[...declaredIb].join(", ")}] for it`} — ` +
         `the command changed at this CLI pin: re-derive it (MAINTAINERS.md "Designer drilldown grammar") before documenting Data Designs.`
     );
-  // The call goes to the SAME tenant, under the same global flags, as the
-  // describe it accompanies: everything the recorded command carries before
-  // its command path (`--json`, a one-off `--base-url <url>`, …) leads this
-  // argv too (review round: a fresh argv dropped them, so a describe aimed at
-  // one tenant by flag was followed by a check of the saved one). The path
-  // starts at the first non-flag word the resolver read (`rest[0]`).
+  // The call goes under the same global flags as the describe it accompanies:
+  // everything the recorded command carries before its command path leads this
+  // argv too (a flag that changes the tenant, `--base-url`, is refused by the
+  // gate above since bus F-641, so the check always reaches the tenant the
+  // describe did). The path starts at the first non-flag word the resolver
+  // read (`rest[0]`).
   const all = tokens.slice(1);
   const pathStart = rest.length ? all.indexOf(rest[0]) : -1;
   const globals = pathStart > 0 ? all.slice(0, pathStart) : [];

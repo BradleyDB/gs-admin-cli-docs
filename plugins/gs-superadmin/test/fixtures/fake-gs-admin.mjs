@@ -90,6 +90,14 @@
 //                    difference the two routes must still compare equal over.
 //   FAKE_MCP_DRIFT=1        one more key in the payload on THIS route only: a
 //                    CONTENT difference the first-call comparison must catch.
+//   FAKE_VERSION_LOG one line per CLI START (a spawn or a server): `ran` when
+//                    the start makes the CLI's version check, `skipped` when
+//                    GS_SKIP_VERSION_CHECK=1 skips it (commands/base.js and
+//                    commands/index.js read that at 1.0.14).
+//   FAKE_VERSION_BLOCK=1    a start that makes the check finds the CLI outdated:
+//                    a spawn prints the CLI's sentence (core/version-check.js at
+//                    1.0.14, fictional versions) and exits 1 (block: true); a
+//                    server only warns with it and serves (block: false).
 //
 // Tool errors are the spawn side's own failure, re-wrapped as the CLI wraps a
 // thrown error (`{ "error": true, "message": … }`, isError: true): the message
@@ -270,19 +278,27 @@ function lastLoggedCall() {
 }
 
 const routeLog = (line) => { if (E.FAKE_ROUTE_LOG) appendFileSync(E.FAKE_ROUTE_LOG, line + "\n"); };
+// The CLI's start-up version check (header: FAKE_VERSION_LOG, FAKE_VERSION_BLOCK).
+const versionChecked = E.GS_SKIP_VERSION_CHECK !== "1";
+if (E.FAKE_VERSION_LOG) appendFileSync(E.FAKE_VERSION_LOG, (versionChecked ? "ran" : "skipped") + "\n");
+const OUTDATED = "Your gs-admin-cli (v" + "9.9.8) is older than the deployed NA server (v" + "9.9.9). Run 'npm update -g gs-admin-cli' to upgrade.";
 
 if (!process.argv.includes("--mcp")) {
   // ── Spawn route: one command, one process ──────────────────────────────────
   const a = process.argv.slice(2);
   routeLog("spawn\t" + JSON.stringify(a));
-  const r = answer(a);
-  // Write, then exit in the write callback (F-356 — a pipe write past the
-  // first chunk is lost on a synchronous process.exit; macOS shows it).
-  const done = () => { if (r.code === 0) process.stdout.write(r.out + "\n", () => process.exit(0)); else process.exit(r.code); };
-  if (r.err) process.stderr.write(r.err, done); else done();
+  if (versionChecked && E.FAKE_VERSION_BLOCK === "1") { process.stderr.write(`Error: ${OUTDATED}\n`, () => process.exit(1)); }
+  else {
+    const r = answer(a);
+    // Write, then exit in the write callback (F-356 — a pipe write past the
+    // first chunk is lost on a synchronous process.exit; macOS shows it).
+    const done = () => { if (r.code === 0) process.stdout.write(r.out + "\n", () => process.exit(0)); else process.exit(r.code); };
+    if (r.err) process.stderr.write(r.err, done); else done();
+  }
 } else {
   // ── Process route: newline-delimited JSON-RPC over stdio ───────────────────
   routeLog("mcp-start\t" + process.pid);
+  if (versionChecked && E.FAKE_VERSION_BLOCK === "1") process.stderr.write(`\n✗  ${OUTDATED}\n\n`);
   if (E.FAKE_MCP_START === "exit") { process.stderr.write(MCP_NO_BASE_URL + "\n", () => process.exit(1)); }
   else {
     if (!E.FAKE_CATALOG) harnessFault("--mcp needs FAKE_CATALOG (the catalog that maps a tool call back to argv) — refusing", 97);

@@ -536,6 +536,14 @@ try {
     const once = (await pull({ faults: [{ match: ["EmailTemplateName", MAY_FROM], kind: "timeout", times: 1 }] }));
     check("timeouts are transient: a timed-out call is retried once on its own and the run completes with the same facts, unsplit",
       once.summary.status === "ok" && once.summary.calls.retried === base.summary.calls.retried + 1 && once.summary.calls.split === 0 && isDeepStrictEqual(once.snapshot.facts, (await pull({})).snapshot.facts));
+    // Bus F-625 (3): a call that timed out is not sent again once another call in flight has stopped the run. The
+    // clicked-sends count (its filter is the batch's only GT) times out, slowly; the other reads of the first batch die
+    // of the login (the token re-read finds it live once, the call dies again: the stop) long before it lands.
+    const GT = '"operator":"GT"';
+    const stopFirst = (await pull({ overlap: 4, delayMs: 10, slow: { match: GT, ms: 300 }, faults: [{ match: GT, kind: "timeout", times: 1 }, { match: "rp run", kind: "auth", times: 9999 }] }));
+    const gtCalls = stopFirst.argv.filter((a) => a.join(" ").includes(GT)).length;
+    check("F-625 (3) a timed-out call is not sent once more after a call beside it stopped the run on the login: the run stops token-expired and the timed-out read was asked exactly once",
+      stopFirst.summary?.status === "token-expired" && gtCalls === 1 && stopFirst.flight.most >= 2, [stopFirst.summary?.status, gtCalls, stopFirst.flight]);
     const twice = (await pull({ faults: [{ match: ["EmailTemplateName", MAY_FROM], kind: "timeout", times: 2 }] }));
     check("a call that times out again after its retry is split (two half-month windows here), and the facts are unchanged",
       twice.summary.status === "ok" && twice.summary.calls.split === 1 && isDeepStrictEqual(twice.snapshot.facts, once.snapshot.facts) && twice.argv.some((a) => a.join(" ").includes('"value":"2026-05-16"')), twice.summary);
@@ -1411,6 +1419,18 @@ try {
       // once on each route.
       resumed.code === 0 && resumed.json?.ok === true && resumed.json.calls.reused >= 15 && lines.length - before === resumed.json.cliRoute.calls.spawn + resumed.json.cliRoute.calls.process &&
         lines.length - before === resumed.json.calls.made + (resumed.json.cliRoute.ran === "process" ? 1 : 0) && existsSync(out) && resumed.json.reconciled === true, resumed.json ?? resumed.stderr);
+    // Bus F-631: the resumed run reused its program list and schemas, so its route was undecided at the facts; it
+    // settled it on the delivery log's schema (a read that cannot move), never on a fact unit.
+    {
+      const after = lines.slice(before);
+      const firstTool = after.findIndex((l) => l.route === "process");
+      const decider = firstTool >= 0 ? after[firstTool] : null;
+      const asText = (l) => JSON.stringify(l?.argv ?? []);
+      check("F-631 a resumed pull settles its route on a read that cannot move: the run's first call on the long-lived process is the delivery log's schema (no report run), made just after the same call by a CLI start, the run stays on the process, and it says so",
+        resumed.code === 0 && !!decider && /email_log_v2/.test(asText(decider)) && !/"run"/.test(asText(decider)) && after[firstTool - 1]?.route === "spawn" && asText(after[firstTool - 1]) === asText(decider) &&
+          resumed.json?.cliRoute?.ran === "process" && resumed.json.cliRoute.fellBack === false && /route-decide ok: the route is settled on the delivery log's schema/.test(resumed.stderr),
+        { decider, prev: after[firstTool - 1], cr: resumed.json?.cliRoute });
+    }
     // A CLI START never has company: no other start, and no tool call held by the long-lived process (the stand-in
     // marks either as an overlap). Tool calls on the one process may: never more than the overlap asked for (the
     // default here), and with the stand-in answering at once, in fact one at a time.
@@ -1475,6 +1495,19 @@ try {
     writeFileSync(strayCats, JSON.stringify({ bounceReason: [] }));
     const strayRun = runNode(ENGINE, ["plan", ...common.filter((x, i) => !(x === "--failure-categories" || common[i - 1] === "--failure-categories")), "--failure-categories", strayCats, "--run", "stray-cats"], { env: { ...process.env, FAKE_STATE: state } });
     check("a categories file with a key the adapter does not read is refused before any call, never ignored (a typo would silently count no category)", strayRun.status === 1 && /unknown key.s. bounceReason/.test(strayRun.stderr) && !existsSync(join(WS, ".gs-superadmin", "tmp", "engagement", "stray-cats")), strayRun.stderr.slice(-300));
+    // Bus F-628: a route or overlap value neither takes is refused by name BEFORE the run directory is made — on the
+    // pull's verbs and on the account timeline — so the tmp folder is left as it was.
+    for (const [label, setting] of /** @type {Array<[string, Record<string, string>]>} */ ([["overlap 5", { GS_SUPERADMIN_CLI_OVERLAP: "5" }], ["route mcp", { GS_SUPERADMIN_CLI_ROUTE: "mcp" }]])) {
+      const runId = `bad-setting-${label.replace(/\W+/g, "-")}`;
+      const refusedPlan = cli("plan", ["--run", runId], { ...env, ...setting });
+      check(`F-628 a refused setting (${label}) leaves no run directory behind: the plan exits 1 naming the variable, and tmp/engagement has no ${runId}`,
+        refusedPlan.code === 1 && /GS_SUPERADMIN_CLI_(OVERLAP|ROUTE) must be/.test(refusedPlan.stderr) && !existsSync(join(WS, ".gs-superadmin", "tmp", "engagement", runId)), refusedPlan.stderr?.slice(-300));
+      const accountRun = `bad-account-${label.replace(/\W+/g, "-")}`;
+      const ra = runNode(ENGINE, ["account", "--workspace", WS, "--bin", FAKE, "--today", TODAY, "--account-name", "Acme Corp", "--last", "30d", "--run", accountRun, "--out", join(ROOT, `${accountRun}.json`)], { env: { ...process.env, ...env, ...setting } });
+      const refusedAccount = { code: ra.status, stderr: ra.stderr };
+      check(`F-628 the account timeline refuses the same setting (${label}) before its run directory is made`,
+        refusedAccount.code === 1 && /GS_SUPERADMIN_CLI_(OVERLAP|ROUTE) must be/.test(refusedAccount.stderr) && !existsSync(join(WS, ".gs-superadmin", "tmp", "engagement", accountRun)), refusedAccount.stderr?.slice(-300));
+    }
     const badLink = cli("plan", ["--run", "bad-link", "--unsubscribe-link", "mail-settings"], env);
     check("F-470: a value that names no web host is refused at the command line, before any call", badLink.code === 1 && /--unsubscribe-link takes a link or a host/.test(badLink.stderr) && !existsSync(join(WS, ".gs-superadmin", "tmp", "engagement", "bad-link")), badLink.stderr);
     const otherPlan = cli("fetch", ["--run", "golden", "--previous", GOLDEN], env);
@@ -2470,6 +2503,16 @@ try {
     check("ACC-1 subjects and step names come from the knowledge base (the step only where the template sits on one step), and without a KB the timeline says so and still counts every send",
       one.timeline.dimensions.templates.some((t) => t.subject && t.subjectAsOf && t.uses.some((u) => u.stepCount === 1 && u.stepName)) && one.timeline.meta.templates.subjects === true &&
         await (async () => { const bare = (await pullAccount({ raw: { account: { id: "co-01" } }, kb: false })); return bare.timeline.meta.templates.reason === "no-kb" && bare.timeline.dimensions.templates.every((t) => t.subject === null && t.uses.every((u) => u.stepCount === 0)) && isDeepStrictEqual(bare.timeline.facts, one.timeline.facts); })());
+    // Bus F-625 (1): the comparison's reads stop being asked once one has failed (the ones already in flight finish).
+    // Over a transport that holds one call at a time, a failed first comparison read is the LAST comparison read made.
+    {
+      const isComparison = (a) => objectOf(a) === "email_log_v2" && whereOf(a).some((c) => c.leftOperand.fieldName === "SourceId" && c.operator === "IN") && !whereOf(a).some((c) => c.leftOperand.fieldName === "GsCompanyId");
+      const allComparisons = rpArgs(one.argv).filter(isComparison).length;
+      const broken = (await pullAccount({ raw: { account: { name: "Acme Customer 01" } }, faults: [{ match: ['"fieldName":"SourceId"', '"operator":"IN"'], kind: "generic", times: 1 }] }));
+      const madeComparisons = rpArgs(broken.argv).filter(isComparison).length;
+      check("F-625 (1) the account timeline asks for no more comparison reads once one has failed: one comparison read made (the failed one) where a clean pull makes several, and the pull is partial with that failure listed",
+        allComparisons >= 2 && madeComparisons === 1 && broken.summary?.status === "partial" && broken.summary.failed?.length >= 1, [allComparisons, madeComparisons, broken.summary?.status]);
+    }
     // Splits: a page this small cuts the account's day call by day, then by flag, then by the address rung.
     const small = (await pullAccount({ raw: { account: { id: "co-01" }, pageSize: 2 } }));
     check("ACC-1 a full page is split (by day, by flag, by a character of the address) and the timeline is the same as unsplit",

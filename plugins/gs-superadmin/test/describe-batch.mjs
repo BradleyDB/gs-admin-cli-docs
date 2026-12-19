@@ -427,6 +427,12 @@ const REC_OUT = join(ROOT, "acme-sbx", "re-recorded");
 r = batch(["--domain", "re-recorded", "--out-dir", REC_OUT, "--bin", FAKE]);
 check("recipe: recorded command used when --command omitted", r.code === 0 && r.json?.commandSource === "recorded" && r.json?.documented === 1, r);
 check("recipe: doc proves the recorded template ran", readFileSync(join(REC_OUT, "rec-1.md"), "utf8").includes("re r describe --id rec-1"), null);
+// Bus F-641 (R26): a RECORDED command is untrusted input like a given one — one that points the CLI at another
+// tenant is refused by the same gate, nothing called or marked.
+manifest("upsert-batch", ["--file", recFile, "--domain", "re-hosted", "--id-field", "ruleId", "--name-field", "name", "--describe-command", "gs-admin --json --base-url https://acme--other.gainsightcloud.com re r describe --id {id}"]);
+r = batch(["--domain", "re-hosted", "--out-dir", join(ROOT, "acme-sbx", "re-hosted"), "--bin", FAKE]);
+check("recipe F-641: a recorded command carrying --base-url is refused by the gate (the tenant it would describe is not the one logged in)",
+  r.code === 1 && /carries --base-url, which changes the tenant the CLI talks to — refusing/.test(r.stderr) && JSON.parse(readFileSync(M, "utf8")).inventory["re-hosted/rec-1"]?.status === "pending", r);
 // gate-3 F-346: `--describe-command none` is the recorded LIST-ONLY decision —
 // never a template to spawn. With no --command the script refuses and names
 // the recording; an explicit --command still wins (the operator's override).
@@ -1701,14 +1707,26 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     const log = join(ROOT, "dsn-argv.log");
     register("zz-designs-argv");
     const out = join(ROOT, "acme-sbx", "zz-designs-argv");
-    const rr = batchFull(["--domain", "zz-designs-argv", "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", "gs-admin --json --base-url https://acme--sbx.gainsightcloud.com dd d describe --config-id {id}"], { FAKE_DD_LOG: log });
+    const rr = batchFull(["--domain", "zz-designs-argv", "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", "gs-admin --json --skip-version-check dd d describe --config-id {id}"], { FAKE_DD_LOG: log });
     const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
     const deps = calls.filter((c) => c.includes("dependencies"));
-    check("CP-7 e argv: the dependency call is exactly the command's leading global flags (--json and a one-off --base-url with its value), the catalog path, --config-id and the design's id — one call, and every describe call carries the same globals",
+    check("CP-7 e argv: the dependency call is exactly the command's leading global flags (--json and another global the gate admits), the catalog path, --config-id and the design's id — one call, and every describe call carries the same globals",
       rr.json?.documented === 1 && deps.length === 1 &&
-        isDeepStrictEqual(deps[0], ["--json", "--base-url", "https://acme--sbx.gainsightcloud.com", "data-designer", "designs", "dependencies", "--config-id", DSN.configId]) &&
-        calls.filter((c) => !c.includes("dependencies")).every((c) => c[0] === "--json" && c[1] === "--base-url" && c[2] === "https://acme--sbx.gainsightcloud.com"),
+        isDeepStrictEqual(deps[0], ["--json", "--skip-version-check", "data-designer", "designs", "dependencies", "--config-id", DSN.configId]) &&
+        calls.filter((c) => !c.includes("dependencies")).every((c) => c[0] === "--json" && c[1] === "--skip-version-check"),
       { deps, summary: rr.json ?? rr.stderr });
+    // Bus F-641 (owner ruling R26): a describe command carrying a flag that changes the tenant is refused by the gate,
+    // given or recorded, in either spelling, before anything is selected, called or marked.
+    for (const [label, command] of [
+      ["given, separate value", "gs-admin --json --base-url https://acme--other.gainsightcloud.com dd d describe --config-id {id}"],
+      ["given, glued value", "gs-admin --json --base-url=https://acme--other.gainsightcloud.com dd d describe --config-id {id}"],
+      ["given, after the path", "gs-admin --json dd d describe --config-id {id} --base-url https://acme--other.gainsightcloud.com"],
+    ]) {
+      const log2 = join(ROOT, `dsn-host-${label.replace(/\W+/g, "-")}.log`);
+      const refused = batchFull(["--domain", "zz-designs-argv", "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", command, "--statuses", "documented"], { FAKE_DD_LOG: log2 });
+      check(`F-641 a describe command that changes the tenant (--base-url, ${label}) is refused by the gate before any call`,
+        refused.code === 1 && /carries --base-url, which changes the tenant the CLI talks to — refusing/.test(refused.stderr) && !existsSync(log2), refused.stderr);
+    }
   }
   // The budget boundaries around the check need a SECOND design in the batch
   // (one design always has a call left after its describe).

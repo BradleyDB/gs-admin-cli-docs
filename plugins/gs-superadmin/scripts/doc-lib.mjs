@@ -2415,11 +2415,31 @@ const GATE_WRITE_METHODS = new Set(["PUT", "DELETE", "PATCH"]);
 // (a collecting caller) admits nothing.
 /** @type {WeakSet<object>} */
 const GATE_ADMITTED = new WeakSet();
-export function assertReadOnlyCommand({ matched, rest, hooksDir, fail: failRaw, printable, isRead, shapeNoun, runsNoun }) {
+// The CLI's global flags that change WHERE it talks (owner ruling R26 of the one-process-describe program; bus
+// F-641). A command these scripts run comes from a workspace file or a skill's fence, and a workspace file is
+// untrusted input (tenet 4): one that pointed a describe at another host is refused here, whatever else it says.
+// Read from the CLI at 1.0.14 (`commands/base.js` globalFlags: `--base-url` is the only one; `--fields`, `--format`
+// and `--skip-version-check` change what it prints or checks, not where it sends). Re-read at each CLI adoption.
+export const HOST_GLOBAL_FLAGS = Object.freeze(["--base-url"]);
+/**
+ * @param {{matched: *, rest: string[], argv: string[], hooksDir: string, fail: (msg: string) => *, printable: (s: string, n: number) => string,
+ *   isRead: (verb: ?string, cmd: *) => boolean, shapeNoun: string, runsNoun: string}} args
+ *   argv: the WHOLE command after the program word, global flags included (rest starts at the command path)
+ */
+export function assertReadOnlyCommand({ matched, rest, argv, hooksDir, fail: failRaw, printable, isRead, shapeNoun, runsNoun }) {
   let refused = false;
   /** @type {(msg: string) => *} */
   const fail = (msg) => { refused = true; return failRaw(msg); };
   const name = () => printable(matched?.path ?? rest.join(" "), 60);
+  const host = (Array.isArray(argv) ? argv : []).find((t) => typeof t === "string" && HOST_GLOBAL_FLAGS.some((f) => t === f || t.startsWith(`${f}=`)));
+  if (host !== undefined || !Array.isArray(argv)) {
+    fail(
+      !Array.isArray(argv)
+        ? "the read-only gate was not handed the whole command (a caller bug) — refusing (fail-closed)"
+        : `command "${printable(rest.join(" "), 60)}" carries ${printable(host.split("=")[0], 20)}, which changes the tenant the CLI talks to — ` +
+            `refusing: these scripts describe the tenant the CLI is logged in to. Log in to the other tenant (gs-admin login), or run the command directly, where the mutation guard can arbitrate.`
+    );
+  }
   if (!matched) {
     fail(
       `command "${printable(rest.join(" "), 60)}" is not in the catalog — refusing (fail-closed). ` +
@@ -2583,7 +2603,8 @@ export function resolveCliArgv({ binOpt, fail }) {
 //
 // The route is decided per RUN by the first call that can use the process
 // route: it is made as an ordinary spawn (which also keeps the CLI's
-// outdated-version block in force — in --mcp mode that check only warns),
+// outdated-version block in force — in --mcp mode that check only warns; the
+// starts after one that ran past the check skip it, R18, below),
 // then made again through the process, and the two answers are compared after
 // dropping per-call fields (canonicalFingerprint, the same definition
 // --if-changed uses — so a rule's two run dates are left out here too, F-614:
@@ -2635,6 +2656,11 @@ export function resolveCliArgv({ binOpt, fail }) {
 // back without a plugin release and without editing a skill: set it in the
 // shell, or in the workspace's `.claude/settings.json` `env` block.
 export const CLI_ROUTE_ENV = "GS_SUPERADMIN_CLI_ROUTE";
+// The CLI's own switch for its start-up version check (read by both modes at CLI 1.0.14): makeCliTransport sets it
+// on repeat starts only (R18; "The CLI's version check on REPEAT starts only" there).
+export const SKIP_VERSION_CHECK_ENV = "GS_SKIP_VERSION_CHECK";
+// The most milliseconds a Node timer holds; a larger timeout fires at once (bus F-634 item 3).
+const MAX_TIMER_MS = 2 ** 31 - 1;
 /** @typedef {"process"|"spawn"} CliRoute */
 /** @type {ReadonlyArray<CliRoute>} */
 export const CLI_ROUTES = Object.freeze(["process", "spawn"]);
@@ -2854,10 +2880,16 @@ export function makeCliCallPlanner(catalog) {
       if (f.type === "boolean") {
         if (inline !== undefined) return viaSpawn(`${f.flag} is a boolean given a value`);
         // A default-true boolean is spelled `--no-<name>` on the CLI, and that
-        // spelling is its NEGATION (oclif `allowNo`, read in the package's
-        // oclif-flags.js at 1.0.14): the tool takes <name>: false. Every other
+        // spelling MEANS its negation: the tool takes <name>: false. Every other
         // boolean on the line is true. (`jo p describe --no-cache` is the one
         // a skill passes: sent as true it would read the local cache.)
+        // The routes DIFFER on these (bus F-632): at 1.0.14 the CLI's own flag
+        // layer drops every `--no-` flag on a command line (it defines the
+        // flag as `no-<name>` and reads it back as `<name>`), so a spawn keeps
+        // the handler's default — a describe reads the local working copy, the
+        // process route the backend. They differ only for a program with a
+        // local cache. build/flag-layer-judge.mjs pins which flags the layer
+        // drops at each CLI adoption; MAINTAINERS says what to do when it moves.
         const negation = f.default === true && /^--no-/.test(String(f.flag));
         args[f.name] = !negation;
         i++;
@@ -2967,16 +2999,33 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
     if (c.dead !== null) { settle({ dead: c.dead, collateral: true }); return; }
     const id = c.nextId++;
     // This timer is the one ref'd handle while a call is in flight.
-    const timer = setTimeout(() => { c.pending.delete(id); onTimeout?.(); settle({ timedOut: true }); }, timeoutMs);
+    // Clamped to the most a timer holds (bus F-634 item 3): past 2^31-1 ms Node fires it at once, so every call
+    // timed out on arrival and the run fell back with a reason that hid the cause.
+    const timer = setTimeout(() => { c.pending.delete(id); onTimeout?.(); settle({ timedOut: true }); }, Math.min(timeoutMs, MAX_TIMER_MS));
     c.pending.set(id, (msg) => { clearTimeout(timer); settle(msg); });
     try { c.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); } catch { /* the close event settles it */ }
   });
+
+  // The CLI's version check on REPEAT starts only (owner ruling R18 of the one-process-describe program; bus F-624
+  // part 3). On every start the CLI fetches the region's deployed version (about 0.35 s) and refuses to run when it is
+  // older — the one thing that stops an outdated CLI, and the plugin has no floor of its own. So the check runs on
+  // every start UNTIL one spawn has run past it (exited 0: that CLI is current enough), and is skipped on the starts
+  // after that, spawns and long-lived processes alike, through GS_SKIP_VERSION_CHECK=1 — the one spelling both modes
+  // read at CLI 1.0.14 (`commands/base.js`, `commands/index.js`); the flag `--skip-version-check` is read by a
+  // spawn only, and leaving the argv as the gate saw it keeps the planner's one-global rule. A first call refused
+  // by the check itself (or failing for any other reason) proves nothing, so the next start checks again. A value
+  // the user set is never overridden. In --mcp mode the check only warns, so a skipped one costs no protection there.
+  let versionChecked = false;
+  const startEnv = () => {
+    const base = env ?? process.env;
+    return versionChecked && base[SKIP_VERSION_CHECK_ENV] === undefined ? { ...base, [SKIP_VERSION_CHECK_ENV]: "1" } : base;
+  };
 
   /** @returns {StdioClient} */
   const startClient = () => {
     processStarts++;
     const a = resolveArgv();
-    const child = spawn(a[0], [...a.slice(1), "--mcp"], { env: env ?? process.env, windowsHide: true });
+    const child = spawn(a[0], [...a.slice(1), "--mcp"], { env: startEnv(), windowsHide: true });
     // An untested belt: the server leaves when its stdin closes, which a
     // caller's exit or hard kill brings about on its own (held by the suites
     // against the fake, and seen on the real CLI at 1.0.14: gone within half a
@@ -3015,7 +3064,10 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
         if (!line) continue;
         let msg;
         try { msg = JSON.parse(line); } catch { continue; } // not a protocol line
-        const settle = msg && typeof msg.id === "number" ? c.pending.get(msg.id) : undefined;
+        // Only a RESPONSE settles a call (bus F-634 item 2): no `method`, and a `result` or an `error`. A request or a
+        // notification the server sent with a number that happens to match is not an answer (none is sent at 1.0.14).
+        const isResponse = !!msg && typeof msg === "object" && !("method" in msg) && ("result" in msg || "error" in msg);
+        const settle = isResponse && typeof msg.id === "number" ? c.pending.get(msg.id) : undefined;
         if (settle) { c.pending.delete(msg.id); settle(msg); }
       }
     });
@@ -3097,10 +3149,11 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
     const a = resolveArgv(); // before the clock: finding the CLI is no part of this call's length (F-630)
     const t0 = Date.now();
     calls.spawn++;
-    const res = spawnSync(a[0], [...a.slice(1), ...argv], { encoding: "utf8", timeout: timeoutMs, maxBuffer: spawnMaxBuffer, env: env ?? process.env });
+    const res = spawnSync(a[0], [...a.slice(1), ...argv], { encoding: "utf8", timeout: Math.min(timeoutMs, MAX_TIMER_MS), maxBuffer: spawnMaxBuffer, env: startEnv() });
     const timedOut = /** @type {NodeJS.ErrnoException | undefined} */ (res.error)?.code === "ETIMEDOUT";
     const stdout = res.stdout ?? "";
     const stderr = res.stderr ?? "";
+    if (!res.error && res.status === 0) versionChecked = true; // this CLI ran past its version check
     if (res.error || res.status !== 0) {
       const why = res.error
         ? timedOut ? `timed out after ${timeoutMs}ms` : res.error.message
