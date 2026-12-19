@@ -5,6 +5,10 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## Unreleased
+
+- Draft (feat/describe-overlap): describes and Data Design calls overlap on the one CLI process, and documenting a Data Design skips the per-field calls of its merge tasks by default.
+
 ## 0.63.6 — 2026-12-19
 
 - **Node.js 24 or newer.** The README's prerequisite moves from Node 20, which stopped
