@@ -2550,10 +2550,12 @@ export function resolveCliArgv({ binOpt, fail }) {
 //     in the run (a command with no tool) waits for every call in flight and
 //     runs alone.
 //   - One call at a time on the long-lived process, unless the caller asks for
-//     more (`concurrency`, at most CLI_OVERLAP_MAX). describe-batch asks for
-//     none. The engagement pull asks for resolveCliOverlap's number: several
-//     report runs in flight on the ONE process (measured 2026-12-12: every
-//     answer equal to the spawn's, and the server queues past a few).
+//     more (`concurrency`, at most TRANSPORT_OVERLAP_MAX). The engagement pull
+//     asks for resolveCliOverlap's number: several report runs in flight on the
+//     ONE process (measured 2026-12-12: every answer equal to the spawn's, and
+//     the server queues past a few). describe-batch asks for
+//     resolveDescribeOverlap's: several describes or Data Design drilldowns in
+//     flight (measured the same day: every answer equal, scaling to 8).
 //
 // The route is decided per COMMAND, from the catalog (tenet 6 — no command
 // list): the process route needs a tool for the command, every flag present
@@ -2653,20 +2655,48 @@ export function resolveCliRoute({ env = process.env, fail }) {
 // 125 s, 111 s and 97 s. Every fact was equal on all five except the health
 // samples (pages of a tenant's newest failures), which differed as much
 // between two pulls made the same way. No call failed or was sent again. Read by
-// the pull alone: describe-batch does not overlap and does not read it.
+// the pull alone; describe-batch reads its own setting, below.
 export const CLI_OVERLAP_ENV = "GS_SUPERADMIN_CLI_OVERLAP";
 export const CLI_OVERLAP_MAX = 4;
 export const CLI_OVERLAP_DEFAULT = 4;
+// How many describes and Data Design calls describe-batch holds in flight on
+// the long-lived process: a setting of its OWN, set the same way, separate from
+// the pull's (owner ruling R25 of the one-process-describe program,
+// 2026-12-19: describes and designer drilldowns were measured scaling to 8 on
+// one sandbox, where report runs queue past 4, and lowering the pull's setting
+// for its server timeouts must not slow describes). 1 is one call at a time.
+export const DESCRIBE_OVERLAP_ENV = "GS_SUPERADMIN_DESCRIBE_OVERLAP";
+export const DESCRIBE_OVERLAP_MAX = 8;
+export const DESCRIBE_OVERLAP_DEFAULT = 4;
+// The most calls the transport itself lets a caller hold in flight: the larger
+// of the two settings' caps (each setting refuses past its own).
+export const TRANSPORT_OVERLAP_MAX = Math.max(CLI_OVERLAP_MAX, DESCRIBE_OVERLAP_MAX);
+/**
+ * One reading for both settings: unset or empty is the default; a whole number
+ * from 1 to the cap is itself; anything else is refused by name, never clamped.
+ * @param {{env: NodeJS.ProcessEnv, fail: FailFn, name: string, max: number, dflt: number}} args
+ * @returns {number}
+ */
+function resolveOverlapSetting({ env, fail, name, max, dflt }) {
+  const raw = String(env[name] ?? "").trim();
+  if (raw === "") return dflt;
+  const n = /^\d{1,3}$/.test(raw) ? Number(raw) : NaN;
+  if (n >= 1 && n <= max) return n;
+  return fail(`${name} must be a whole number from 1 to ${max} (1 is one call at a time) — unset it for the default (${dflt})`);
+}
 /**
  * @param {{env?: NodeJS.ProcessEnv, fail: FailFn}} args
  * @returns {number} 1 to CLI_OVERLAP_MAX
  */
 export function resolveCliOverlap({ env = process.env, fail }) {
-  const raw = String(env[CLI_OVERLAP_ENV] ?? "").trim();
-  if (raw === "") return CLI_OVERLAP_DEFAULT;
-  const n = /^\d{1,3}$/.test(raw) ? Number(raw) : NaN;
-  if (n >= 1 && n <= CLI_OVERLAP_MAX) return n;
-  return fail(`${CLI_OVERLAP_ENV} must be a whole number from 1 to ${CLI_OVERLAP_MAX} (1 is one call at a time) — unset it for the default (${CLI_OVERLAP_DEFAULT})`);
+  return resolveOverlapSetting({ env, fail, name: CLI_OVERLAP_ENV, max: CLI_OVERLAP_MAX, dflt: CLI_OVERLAP_DEFAULT });
+}
+/**
+ * @param {{env?: NodeJS.ProcessEnv, fail: FailFn}} args
+ * @returns {number} 1 to DESCRIBE_OVERLAP_MAX
+ */
+export function resolveDescribeOverlap({ env = process.env, fail }) {
+  return resolveOverlapSetting({ env, fail, name: DESCRIBE_OVERLAP_ENV, max: DESCRIBE_OVERLAP_MAX, dflt: DESCRIBE_OVERLAP_DEFAULT });
 }
 
 /**
@@ -2882,7 +2912,7 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
   /** @type {string[] | null} */
   let resolvedArgv = null;
   const resolveArgv = () => (resolvedArgv ??= typeof cliArgv === "function" ? cliArgv() : cliArgv);
-  const limit = Number.isInteger(concurrency) && concurrency >= 1 ? Math.min(concurrency, CLI_OVERLAP_MAX) : 1;
+  const limit = Number.isInteger(concurrency) && concurrency >= 1 ? Math.min(concurrency, TRANSPORT_OVERLAP_MAX) : 1;
   let resent = 0;
   /** @type {?CliRoute} */
   let decided = route === "spawn" ? "spawn" : null;

@@ -38,6 +38,7 @@ import { spawnSync } from "node:child_process";
 import {
   makeCliTransport, makeCliCallPlanner, resolveCliRoute, CLI_ROUTE_ENV, CLI_ROUTES, CLI_STDIO_PROTOCOL,
   resolveCliOverlap, CLI_OVERLAP_ENV, CLI_OVERLAP_MAX, CLI_OVERLAP_DEFAULT,
+  resolveDescribeOverlap, DESCRIBE_OVERLAP_ENV, DESCRIBE_OVERLAP_MAX, DESCRIBE_OVERLAP_DEFAULT, TRANSPORT_OVERLAP_MAX,
   makeCommandResolver, assertReadOnlyCommand, isDescribeRead, isAuthDeath, canonicalFingerprint,
 } from "../scripts/doc-lib.mjs";
 import { pullTransport, classifyFailure } from "../scripts/engagement.mjs";
@@ -541,7 +542,7 @@ const mostInFlight = (lines) => {
     [gotClosing.map((r) => r.why), gotLate.why]
   );
   const capped = make({}, { concurrency: 64 });
-  check("overlap: more than the cap is the cap", capped.t.concurrency === 4, capped.t.concurrency);
+  check("overlap: more than the cap is the cap (the larger of the two settings' caps)", capped.t.concurrency === TRANSPORT_OVERLAP_MAX, capped.t.concurrency);
   await capped.t.close();
 
   // The run's first call decides alone: asked for together, the first is
@@ -811,6 +812,18 @@ for (const route of CLI_ROUTES) {
     try { o(bad); } catch (e) { said = e instanceof Refused ? e.message : null; }
     check(`overlap setting: ${bad} is refused by name, never read as a default or clamped`, said !== null && /GS_SUPERADMIN_CLI_OVERLAP must be a whole number from 1 to 4/.test(said), said);
   }
+  // describe-batch's own setting (owner ruling R25): separate from the pull's, capped at 8.
+  const d = (value) => resolveDescribeOverlap({ env: value === undefined ? {} : { [DESCRIBE_OVERLAP_ENV]: value }, fail: failThrow });
+  check("describe overlap setting: the variable is GS_SUPERADMIN_DESCRIBE_OVERLAP, the most is 8, and the pull's variable does not set it",
+    DESCRIBE_OVERLAP_ENV === "GS_SUPERADMIN_DESCRIBE_OVERLAP" && DESCRIBE_OVERLAP_MAX === 8 && resolveDescribeOverlap({ env: { [CLI_OVERLAP_ENV]: "1" }, fail: failThrow }) === DESCRIBE_OVERLAP_DEFAULT);
+  check("describe overlap setting: unset or empty is the default, within the range; 1 to 8 are read as given",
+    d(undefined) === DESCRIBE_OVERLAP_DEFAULT && d(" ") === DESCRIBE_OVERLAP_DEFAULT && DESCRIBE_OVERLAP_DEFAULT >= 1 && DESCRIBE_OVERLAP_DEFAULT <= 8 && d("1") === 1 && d(" 5 ") === 5 && d("8") === 8);
+  for (const bad of ["0", "9", "-1", "2.5", "eight"]) {
+    let said = null;
+    try { d(bad); } catch (e) { said = e instanceof Refused ? e.message : null; }
+    check(`describe overlap setting: ${bad} is refused by name, never read as a default or clamped`, said !== null && /GS_SUPERADMIN_DESCRIBE_OVERLAP must be a whole number from 1 to 8/.test(said), said);
+  }
+  check("the transport holds as many as a caller of either setting may ask (the larger cap)", TRANSPORT_OVERLAP_MAX === 8 && makeCliTransport({ cliArgv: ["node"], catalog: {}, concurrency: 8 }).concurrency === 8 && makeCliTransport({ cliArgv: ["node"], catalog: {}, concurrency: 20 }).concurrency === 8);
 }
 
 rmSync(ROOT, { recursive: true, force: true });

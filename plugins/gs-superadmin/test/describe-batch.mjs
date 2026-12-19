@@ -57,6 +57,10 @@ const MANIFEST = join(SCRIPTS, "manifest.mjs");
   if (at > -1) process.env.GS_SUPERADMIN_CLI_ROUTE = process.argv[at + 1] ?? "";
 }
 const SUITE_ROUTE = process.env.GS_SUPERADMIN_CLI_ROUTE || "process (the default)";
+// Every arm above "D-4" is the ONE-AT-A-TIME specification: its call counts,
+// orders and stops are exact, so the suite runs it with one call in flight
+// unless the invocation says otherwise. The D-4 arms name their own number.
+process.env.GS_SUPERADMIN_DESCRIBE_OVERLAP ??= "1";
 const ROOT = join(tmpdir(), `gs-superadmin-describe-batch-${process.pid}`);
 rmSync(ROOT, { recursive: true, force: true });
 mkdirSync(ROOT, { recursive: true });
@@ -1833,8 +1837,8 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     check(`D-1 differential (${md.label}): the manifest entries are equal across routes — status, depth, doc_path, fingerprint`, p.entries === s.entries && /"fingerprint":"[0-9a-f]{40}"/.test(p.entries), { process: p.entries, spawn: s.entries });
     check(`D-1 differential (${md.label}): the summaries are equal across routes apart from cliRoute`, p.summary === s.summary, { process: p.summary, spawn: s.summary });
     check(`D-1 summary (${md.label}): cliRoute names what was asked for and what ran, with the calls per route and the server starts (the first call counts once on each route)`,
-      isDeepStrictEqual(p.cliRoute, { requested: "process", ran: "process", fellBack: false, fallbackWhy: null, calls: { spawn: 1, process: md.calls }, processStarts: 1 }) &&
-        isDeepStrictEqual(s.cliRoute, { requested: "spawn", ran: "spawn", fellBack: false, fallbackWhy: null, calls: { spawn: md.calls, process: 0 }, processStarts: 0 }),
+      isDeepStrictEqual(p.cliRoute, { requested: "process", ran: "process", fellBack: false, fallbackWhy: null, calls: { spawn: 1, process: md.calls }, processStarts: 1, overlap: 1, resent: 0 }) &&
+        isDeepStrictEqual(s.cliRoute, { requested: "spawn", ran: "spawn", fellBack: false, fallbackWhy: null, calls: { spawn: md.calls, process: 0 }, processStarts: 0, overlap: 1, resent: 0 }),
       { process: p.cliRoute, spawn: s.cliRoute });
   }
   // The one thing that differs by route in what a run WRITES: the lead of a
@@ -1971,7 +1975,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     const noneP = routed("process", M3, describeArgs(M3, "switch", DESCRIBE, ["--limit", "0"]));
     const noneS = routed("spawn", M3, describeArgs(M3, "switch", DESCRIBE, ["--limit", "0"]));
     check("D-1 summary: a run that makes no call starts nothing and names no route that ran on the process route (ran null); the spawn switch is its own answer",
-      noneP.code === 0 && noneP.lines.length === 0 && isDeepStrictEqual(noneP.json?.cliRoute, { requested: "process", ran: null, fellBack: false, fallbackWhy: null, calls: { spawn: 0, process: 0 }, processStarts: 0 }) &&
+      noneP.code === 0 && noneP.lines.length === 0 && isDeepStrictEqual(noneP.json?.cliRoute, { requested: "process", ran: null, fellBack: false, fallbackWhy: null, calls: { spawn: 0, process: 0 }, processStarts: 0, overlap: 1, resent: 0 }) &&
         noneS.json?.cliRoute?.requested === "spawn" && noneS.json?.cliRoute?.ran === "spawn",
       { process: noneP.json ?? noneP.stderr, spawn: noneS.json ?? noneS.stderr });
   }
@@ -2011,6 +2015,141 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     const resumed = routed("process", M3, describeArgs(M3, "killed", DESCRIBE));
     check("D-3 mid-run kill: the next run resumes — the three untried entries document and the domain is whole",
       resumed.code === 0 && resumed.json?.documented === 3 && resumed.json?.failed === 0 && isDeepStrictEqual(statusCounts(M3, "killed"), { documented: 6 }), resumed.json ?? resumed.stderr);
+  }
+
+  // ── D-4 · calls in flight (owner rulings R16, R25; bus F-624 part 1) ───────
+  // Several describes, or several drilldowns of one design, in flight on the
+  // ONE process. What must not move: the docs, the manifest entries and the
+  // summary (apart from cliRoute) equal a one-at-a-time run's; docs and marks
+  // agree at every moment (written in batch order, one entry at a time); a stop
+  // marks exactly what a one-at-a-time run marks. What may: how many calls a
+  // stop leaves unanswered (they were asked ahead; nothing is marked for them).
+  const OV_ENV = "GS_SUPERADMIN_DESCRIBE_OVERLAP";
+  /** The most tool calls the fake's server held at once, read from its own log (needs FAKE_MCP_DELAY_MS). */
+  const mostInFlight = (lines) => {
+    let now = 0, most = 0;
+    for (const l of lines) {
+      if (l.startsWith("mcp-call\t")) most = Math.max(most, ++now);
+      else if (l.startsWith("mcp-done\t")) now--;
+    }
+    return most;
+  };
+  // A design wide enough to overlap: three tasks of three fields each (one with a known suffix).
+  const wideTask = (t) => ({ _taskShowFields: [{ _index: 1, _field: `Amount ${t} (SUM)`, _type: "NUMBER", _calc: "-" }, { _index: 2, _field: `Name ${t}`, _type: "STRING", _calc: "-" }, { _index: 3, _field: `Owner ${t}`, _type: "STRING", _calc: "-" }] });
+  const wideFields = (t) => ({ [`Amount ${t}`]: detailRows({ "Display Name": `Amount ${t}`, "Field Name": `Amount_${t}__gc` }), [`Name ${t}`]: detailRows({ "Display Name": `Name ${t}`, "Field Name": `Name_${t}` }), [`Owner ${t}`]: detailRows({ "Display Name": `Owner ${t}`, "Field Name": `Owner_${t}` }) });
+  const DD_WIDE = join(ROOT, "routes-dd-wide.json");
+  writeFileSync(DD_WIDE, JSON.stringify({ templates: {
+    "dsw-1": {
+      name: "Acme Wide",
+      tasks: ["t1", "t2", "t3"].map((t, i) => ({ taskId: t, taskName: `Task ${i + 1}`, taskType: "mdaExtract", _parents: "", _object: "company", _connType: "MDA", _fieldCount: 3, _filterCount: 0, _groupByCount: 0 })),
+      details: { t1: wideTask("A"), t2: wideTask("B"), t3: wideTask("C") },
+      fields: { t1: wideFields("A"), t2: wideFields("B"), t3: wideFields("C") },
+    },
+  } }));
+  const DD_D = "gs-admin --json dd d describe --config-id {id}";
+  const OV_MODES = [
+    { label: "raw, twelve rules", domain: "rules-engine-rules", idField: "ruleId", rows: rules(12, "ovr"), command: DESCRIBE, fx: DD_FX },
+    { label: "template", domain: "journey-email-templates", idField: "templateId", nameField: "title", rows: Array.from({ length: 6 }, (_, i) => ({ templateId: `tpl-${i + 1}`, title: `Template tpl-${i + 1}` })), command: TPL_DESCRIBE, fx: DD_FX },
+    { label: "program", domain: "journey", idField: "programId", rows: [{ programId: "prog-1", name: "Onboarding Journey" }, { programId: "prog-2", name: "Renewal Journey" }], command: PROG_DESCRIBE, fx: DD_FX },
+    { label: "designer, a design of three tasks and nine fields", domain: "data-designs", idField: "configId", rows: [{ configId: "dsw-1", name: "Acme Wide" }], command: DD_D, fx: DD_WIDE },
+  ];
+  for (const md of OV_MODES) {
+    const shot = {};
+    for (const n of ["1", "4", "8"]) {
+      const ws = `routes-ov-${n}`;
+      const m = workspace(ws);
+      register(m, md.domain, md.idField, md.rows, md.nameField);
+      const r = routed("process", m, describeArgs(m, md.domain, md.command), { FAKE_DD: md.fx, [OV_ENV]: n, FAKE_MCP_DELAY_MS: "60" });
+      const { cliRoute, ...summary } = r.json ?? {};
+      const out = outOf(m, md.domain);
+      const docs = Object.fromEntries((existsSync(out) ? readdirSync(out).filter((f) => f.endsWith(".md")).sort() : []).map((f) => [f, readFileSync(join(out, f), "utf8")]));
+      shot[n] = { r, cliRoute, most: mostInFlight(r.lines), summary: settle(JSON.stringify(summary), ws), docs: settle(JSON.stringify(docs), ws), entries: settle(JSON.stringify(entriesOf(m, md.domain)), ws), docCount: Object.keys(docs).length };
+    }
+    const [one, four, eight] = [shot["1"], shot["4"], shot["8"]];
+    check(`D-4 overlap (${md.label}): the run documents the whole batch at 1, 4 and 8 in flight, on the process route, one server start each`,
+      [one, four, eight].every((s) => s.r.code === 0 && s.r.json?.documented === md.rows.length && s.docCount === md.rows.length && s.cliRoute?.ran === "process" && s.cliRoute?.processStarts === 1),
+      { one: one.r.json ?? one.r.stderr, four: four.r.json ?? four.r.stderr });
+    check(`D-4 overlap (${md.label}): the docs, the manifest entries and the summary (cliRoute aside) are EQUAL to the one-at-a-time run's at 4 and at 8`,
+      four.docs === one.docs && eight.docs === one.docs && four.entries === one.entries && eight.entries === one.entries && four.summary === one.summary && eight.summary === one.summary,
+      { one: one.summary, four: four.summary, eight: eight.summary });
+    const calls = one.r.count("mcp-call");
+    const cap = (n) => Math.min(n, calls - 1); // the first tool call is the lone comparison
+    check(`D-4 overlap (${md.label}): the server held at most the number asked for, and that many when the batch had them — 1, then ${cap(4)} and ${cap(8)} — and cliRoute names it`,
+      one.most === 1 && four.most === cap(4) && eight.most === cap(8) && one.cliRoute?.overlap === 1 && four.cliRoute?.overlap === 4 && eight.cliRoute?.overlap === 8 &&
+        four.r.count("mcp-call") === calls && eight.r.count("mcp-call") === calls,
+      { most: [one.most, four.most, eight.most], calls });
+  }
+  {
+    // A stop at 4 in flight marks exactly what a one-at-a-time run marks.
+    const m = workspace("routes-ov-stops");
+    register(m, "ov-five", "ruleId", rules(8));
+    const five = routed("process", m, describeArgs(m, "ov-five", DESCRIBE), { ...spawnLog(), FAKE_FAIL_PATTERN: "SFFFFF", [OV_ENV]: "4" });
+    check("D-4 consecutive failures at 4 in flight: the run stops after the sixth entry with the same marks a one-at-a-time run writes — the calls asked ahead are left unread and mark nothing",
+      five.json?.aborted?.reason === "consecutive-failures" && five.json?.aborted?.after === 6 && five.json?.failed === 5 && five.json?.documented === 1 &&
+        isDeepStrictEqual(statusCounts(m, "ov-five"), { documented: 1, failed: 5, pending: 2 }),
+      { summary: five.json ?? five.stderr, lines: five.lines });
+    register(m, "ov-auth", "ruleId", rules(6));
+    const auth = routed("process", m, describeArgs(m, "ov-auth", DESCRIBE), { ...spawnLog(), FAKE_AUTH_AFTER: "1", FAKE_AUTH_LITERAL: "1", [OV_ENV]: "4" });
+    check("D-4 auth at 4 in flight: the re-login sentence aborts the run as auth with nothing marked for the entry in flight or any after it",
+      auth.json?.aborted?.reason === "auth" && auth.json?.aborted?.after === 2 && auth.json?.failed === 0 && isDeepStrictEqual(statusCounts(m, "ov-auth"), { documented: 1, pending: 5 }),
+      { summary: auth.json ?? auth.stderr, lines: auth.lines });
+    register(m, "ov-bad", "ruleId", rules(2));
+    const bad = routed("process", m, describeArgs(m, "ov-bad", DESCRIBE), { [OV_ENV]: "9" });
+    check("D-4 setting: a GS_SUPERADMIN_DESCRIBE_OVERLAP outside 1 to 8 is refused by name before anything is selected, called or marked",
+      bad.code === 1 && /GS_SUPERADMIN_DESCRIBE_OVERLAP must be a whole number from 1 to 8/.test(bad.stderr) && bad.lines.length === 0 && isDeepStrictEqual(statusCounts(m, "ov-bad"), { pending: 2 }), bad);
+    register(m, "ov-spawn", "ruleId", rules(4));
+    const sp = routed("spawn", m, describeArgs(m, "ov-spawn", DESCRIBE), { [OV_ENV]: "8" });
+    check("D-4 the spawn route asks for nothing ahead whatever the setting says: one CLI start at a time, cliRoute.overlap 1",
+      sp.json?.documented === 4 && sp.count("spawn") === 4 && sp.json?.cliRoute?.overlap === 1, { summary: sp.json ?? sp.stderr, lines: sp.lines });
+  }
+  {
+    // A designer budget cut at 4 in flight: the budget is never overspent, the
+    // doc on disk says INCOMPLETE, and resuming completes the SAME composite a
+    // one-at-a-time run writes.
+    const one = workspace("routes-ov-budget-1");
+    register(one, "data-designs", "configId", [{ configId: "dsw-1", name: "Acme Wide" }]);
+    routed("process", one, describeArgs(one, "data-designs", DD_D), { FAKE_DD: DD_WIDE, [OV_ENV]: "1" });
+    const m = workspace("routes-ov-budget-4");
+    register(m, "data-designs", "configId", [{ configId: "dsw-1", name: "Acme Wide" }]);
+    const cut = routed("process", m, describeArgs(m, "data-designs", DD_D, ["--spawn-budget", "6"]), { FAKE_DD: DD_WIDE, [OV_ENV]: "4", FAKE_MCP_DELAY_MS: "40" });
+    const docAt = (w) => readFileSync(join(outOf(w, "data-designs"), "dsw-1.md"), "utf8");
+    const partial = docAt(m);
+    let rounds = 0;
+    let more = cut;
+    while (more.json?.moreRemaining && rounds++ < 6) more = routed("process", m, describeArgs(m, "data-designs", DD_D, ["--spawn-budget", "6"]), { FAKE_DD: DD_WIDE, [OV_ENV]: "4", FAKE_MCP_DELAY_MS: "40" });
+    const settleDoc = (t, ws) => settle(t, ws).replace(/captured \S+/g, "captured <when>").replace(/"capturedAt": "[^"]*"/g, '"capturedAt": "<when>"');
+    check("D-4 designer budget at 4 in flight: the run never spends past its budget, and the doc on disk says INCOMPLETE",
+      cut.json?.drilldowns?.spawnsUsed <= 6 && cut.json?.drilldowns?.budgetExhausted === true && /INCOMPLETE/.test(partial), { drilldowns: cut.json?.drilldowns });
+    check("D-4 designer budget at 4 in flight: resuming completes the entry, and the composite is the one a one-at-a-time run writes in one go",
+      isDeepStrictEqual(statusCounts(m, "data-designs"), { documented: 1 }) && settleDoc(docAt(m), "routes-ov-budget-4") === settleDoc(docAt(one), "routes-ov-budget-1"),
+      { rounds, last: more.json ?? more.stderr });
+  }
+  {
+    // Killed with several describes in flight: the docs on disk are exactly the
+    // documented marks, and they are a PREFIX of the batch (written in order).
+    // Ids that sort as they count: the batch is selected in key order.
+    const killRows = Array.from({ length: 10 }, (_, i) => ({ ruleId: `ovk-${String(i + 1).padStart(2, "0")}`, name: `Rule ${i + 1}` }));
+    register(M3, "ov-killed", "ruleId", killRows);
+    const log = join(ROOT, "routes-ov-killed.log");
+    const out = outOf(M3, "ov-killed");
+    const child = spawn(process.execPath, [BATCH, "--manifest", M3, "--bin", FAKE, ...describeArgs(M3, "ov-killed", DESCRIBE, ["--timeout-ms", "60000"])],
+      { stdio: "ignore", env: { ...process.env, FAKE_CATALOG: CATALOG_PATH, [ROUTE_ENV]: "process", FAKE_ROUTE_LOG: log, FAKE_MCP_HANG: "5", [OV_ENV]: "4" } });
+    const exited = new Promise((done) => child.once("exit", (code, signal) => done({ code, signal })));
+    const toolCalls = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("mcp-call\t")).length : 0);
+    for (let i = 0; i < 300 && toolCalls() < 8; i++) await sleep(100);
+    await sleep(300);
+    const reached = toolCalls();
+    child.kill("SIGKILL");
+    await exited;
+    const order = killRows.map((x) => `ov-killed/${x.ruleId}`);
+    const entries = entriesOf(M3, "ov-killed");
+    const documented = order.filter((k) => entries[k]?.status === "documented");
+    const onDisk = existsSync(out) ? readdirSync(out).filter((f) => f.endsWith(".md")) : [];
+    // Tool call 1 is the first call's comparison, so tool call 5 (the one that hangs) is the fifth entry: four
+    // entries are written before it, and the calls asked for after it (several, answered) write nothing.
+    check("D-4 mid-run kill at 4 in flight: the docs on disk are exactly the documented marks, every one a file, and they are the FIRST entries of the batch in order — nothing written past the call that hung, though later calls were answered",
+      reached >= 8 && documented.length === 4 && onDisk.length === 4 && isDeepStrictEqual(documented, order.slice(0, 4)) && documented.every((k) => existsSync(entries[k].doc_path)),
+      { reached, documented, onDisk });
   }
 }
 
