@@ -56,18 +56,21 @@ const FIELDS = [
 /**
  * A Quartz cron → the allowed values per field (null = unconstrained), or a
  * refusal naming what is not evaluated.
+ * One flat shape (the base type check does not narrow a union on `ok`): on a
+ * refusal `ok` is false, `why` says what, and `sets` is empty.
  * @param {string} cron
- * @returns {{ok: true, sets: Array<?Set<number>>} | {ok: false, why: string}}
+ * @returns {{ok: boolean, why: string, sets: Array<?Set<number>>}}
  */
 export function parseQuartzCron(cron) {
+  const no = (/** @type {string} */ why) => ({ ok: false, why, sets: [] });
   const parts = String(cron).trim().split(/\s+/);
-  if (parts.length !== 6 && parts.length !== 7) return { ok: false, why: `a Quartz cron has 6 or 7 fields; this one has ${parts.length}` };
+  if (parts.length !== 6 && parts.length !== 7) return no(`a Quartz cron has 6 or 7 fields; this one has ${parts.length}`);
   /** @type {Array<?Set<number>>} */
   const sets = [];
   for (let i = 0; i < 7; i++) {
     const f = FIELDS[i];
     const raw = parts[i] ?? "*";
-    if (/[LW#]/i.test(raw)) return { ok: false, why: `the ${f.name} field uses ${raw} (L, W or #), which this script does not evaluate` };
+    if (/[LW#]/i.test(raw)) return no(`the ${f.name} field uses ${raw} (L, W or #), which this script does not evaluate`);
     if (raw === "?" || raw === "*") { sets.push(null); continue; }
     const value = (/** @type {string} */ t) => {
       const up = t.toUpperCase();
@@ -78,22 +81,22 @@ export function parseQuartzCron(cron) {
     const set = new Set();
     for (const item of raw.split(",")) {
       const m = /^([^/]+)(?:\/(\d+))?$/.exec(item);
-      if (!m) return { ok: false, why: `cannot read "${item}" in the ${f.name} field` };
+      if (!m) return no(`cannot read "${item}" in the ${f.name} field`);
       const step = m[2] === undefined ? 1 : Number(m[2]);
-      if (step < 1) return { ok: false, why: `a step of 0 in the ${f.name} field` };
+      if (step < 1) return no(`a step of 0 in the ${f.name} field`);
       let lo, hi;
       if (m[1] === "*") { lo = f.min; hi = f.max; }
       else if (m[1].includes("-")) { const [a, b] = m[1].split("-"); lo = value(a); hi = value(b); }
       else { lo = value(m[1]); hi = m[2] === undefined ? lo : f.max; }
       if (!Number.isInteger(lo) || !Number.isInteger(hi) || lo < f.min || lo > f.max || hi < f.min || hi > f.max)
-        return { ok: false, why: `"${item}" is outside the ${f.name} field's ${f.min}–${f.max}` };
+        return no(`"${item}" is outside the ${f.name} field's ${f.min}–${f.max}`);
       const span = hi >= lo ? hi - lo : f.max - lo + 1 + (hi - f.min);
       for (let k = 0; k <= span; k += step) set.add(((lo - f.min + k) % (f.max - f.min + 1)) + f.min);
     }
     sets.push(set);
   }
-  if (sets[3] !== null && sets[5] !== null) return { ok: false, why: "both day fields are constrained (Quartz takes ? in one of them); not evaluated" };
-  return { ok: true, sets };
+  if (sets[3] !== null && sets[5] !== null) return no("both day fields are constrained (Quartz takes ? in one of them); not evaluated");
+  return { ok: true, why: "", sets };
 }
 
 /** @param {number} ms @param {string} zone */
@@ -155,13 +158,15 @@ function* fires(sets, zone, fromMs, dir, maxDays) {
  * When a schedule was last due (at or before now), is next due (after now),
  * and how many times it was due in (since, now]. A start or end bounds both.
  * @param {{cron: string, timezone?: ?string, startMs?: ?number, endMs?: ?number, sinceMs?: ?number, nowMs: number}} p
- * @returns {{ok: true, zone: string, lastDue: ?number, nextDue: ?number, dueSinceRead: ?number} | {ok: false, why: string}}
+ *   One flat shape, as parseQuartzCron's: on a refusal `ok` is false and `why` says what.
+ * @returns {{ok: boolean, why: string, zone: string, lastDue: ?number, nextDue: ?number, dueSinceRead: ?number}}
  */
 export function dueTimes({ cron, timezone, startMs = null, endMs = null, sinceMs = null, nowMs }) {
+  const zone = timezone && timezone !== "—" ? timezone : "UTC";
+  const no = (/** @type {string} */ why) => ({ ok: false, why, zone, lastDue: null, nextDue: null, dueSinceRead: null });
   const parsed = parseQuartzCron(cron);
-  if (!parsed.ok) return parsed;
-  let zone = timezone && timezone !== "—" ? timezone : "UTC";
-  try { new Intl.DateTimeFormat("en-US", { timeZone: zone }); } catch { return { ok: false, why: `unknown time zone ${zone}` }; }
+  if (!parsed.ok) return no(parsed.why);
+  try { new Intl.DateTimeFormat("en-US", { timeZone: zone }); } catch { return no(`unknown time zone ${zone}`); }
   const inEffect = (/** @type {number} */ t) => (startMs === null || t >= startMs) && (endMs === null || t <= endMs);
   const HORIZON = 366 * 8;
   let lastDue = null;
@@ -183,7 +188,7 @@ export function dueTimes({ cron, timezone, startMs = null, endMs = null, sinceMs
       if (dueSinceRead >= 100000) break;
     }
   }
-  return { ok: true, zone, lastDue, nextDue, dueSinceRead };
+  return { ok: true, why: "", zone, lastDue, nextDue, dueSinceRead };
 }
 
 /**
