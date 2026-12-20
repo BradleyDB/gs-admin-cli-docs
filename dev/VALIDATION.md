@@ -7392,3 +7392,35 @@ America/New_York last Sun 09:00, next Mon 09:00; day-of-week step `2/2` (Mon, We
 next Mon; 29 Feb last 2024, next 2028; a past year (2020) last 2020-01-01, no next; hour 25
 "not worked out: \"25\" is outside the hour field's 0–23 — preview it with gs-admin re r
 test-schedule". Each right or an honest refusal.
+
+**Arm 1 — PASS (F-623, F-638), with one deviation from the walk, stated.** Sandbox, CLI 1.0.14,
+token 3390 s at the start. Start when held: 1309 `rules-engine` entries, all documented (478
+rules, 831 Power Lists), none with a schedule fingerprint or an absent mark.
+First `/gs-superadmin:refresh` (the owner typed it; the session walked the skill): (a) 19 sweeps,
+none carries `--filter-modified-date`; `re r list --limit 200` reconciled 478 in 3 pages; 13
+domains reconciled, 6 unverified (no payload total: connectors, connectors-chains, data-designer,
+journey-surveys, report-objects, rules-engine-external-actions) and skipped by the absent run;
+the 12 other reconciled domains each ran `manifest.mjs absent`, 0 marked; rules' absent run after
+3b-1 with `--exclude-keys-file .gs-superadmin/tmp/pl-referenced-keys.json`: listed 478, excluded
+831, marked 0. Probe past the list: `absent` on journey-email-templates (reconciled at 1239 of
+the 1242 held, scope-limited) refused, exit 1, "domain journey-email-templates is scope-limited
+…". (b) step 3c: checked 478, notOnFile 478, marked 478, changed 0, failed 0, skipped.powerList
+831, cliRoute ran process (478 process calls), 30 s; the step 4 report's Schedules line and the
+one-time-capture sentence (the skill's "That is the one-time capture: say so").
+Second `/gs-superadmin:refresh --document --budget 100`: steps 1 to 3c again (19 sweeps 55 s;
+nothing added, 0 marked anywhere; 3c selected 0, as the arm says: stale entries are skipped).
+DEVIATION: the crawl mode is deep, and setup Phase 5 documents the smallest remaining domain
+first: data-management (5), then the Data Designs domain (126 pending), then rules (478). Walked
+as written, the budget of 100 goes to 5 + 95 Data Designs and documents no rule, so bar (c)
+could not be measured and the owner had been told 100 rules. The session ran the rules domain
+alone with the skill's command: `describe-batch.mjs --manifest sandbox/_manifest.json --domain
+rules-engine --out-dir sandbox/rules-engine --limit 100 --if-changed`. Noticed item (the order),
+report below. (c) that batch: selected 100, documented 100, failed 0, skippedUnchanged 0 (the
+one-time re-document), schedulesRead 100, cliRoute ran process, fellBack false, calls process
+200, 21 s; all 100 docs carry "## Runs and schedule — as read 2026-12-20" between the bullets and
+the JSON fence (0 without). One scheduled rule among them: "- Schedule: Basic (CRON),
+time-based — cron `0 25 14 ? * MON-FRI *`, time zone America/Los_Angeles", "In effect: from Jul
+29, 2026, 14:25 …; no end date"; 33 chain members, each "- Rule chain: \"<chain>\" (its doc:
+sandbox/rules-engine-chains/<id>.md)" with "Schedule: none of its own — it runs through its rule
+chain". (d) `schedule-check.mjs --manifest sandbox/_manifest.json --domain rules-engine` by hand:
+selected 100, checked 100, unchanged 100, changed 0, notOnFile 0, marked 0. Token 2857 s after.
