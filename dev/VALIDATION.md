@@ -6844,3 +6844,51 @@ nine sweeps over the guard, doc-lib, capture, the merge reader, the transport, t
 the engine and describe-batch (34 mutants, 32 killed, 2 survived as predicted, 0 mismatch),
 then the order fix and the re-fit (5 of 5 killed) and the review fixes (results in the handoff
 note).
+
+### Tester round @ hb-20261219-01 (tester, session L-V, 2026-12-19; on the branch)
+State: worktree C:\wt-l on `feat/describe-overlap`, clean and level with origin at `c6e6289`; PR #93
+open (draft), CLEAN, every check passing (drift (full), validate (ubuntu-latest) among them). The
+canary skill read `feat/describe-overlap · hb-20261219-01 · 2026-12-19`, matching the Under test
+line; the workspace's `.gs-superadmin/plugin` junction points at `C:\wt-l\plugins\gs-superadmin`.
+Round type: ACCEPTANCE for the three new mechanisms (describes and Data Design calls in flight;
+a merge task's fields taken from its source task; the version check skipped on repeat starts),
+probing past the builder's list; RE-VERIFICATION for the rest of the batch (F-625 to F-629,
+F-631, F-632, F-634, F-640, F-641) against each bar and no wider.
+Run order: the sandbox token was already live at the start (3304 s), so the sandbox arms ran
+first, then arms 5 to 7 (no tenant), then production: still one tenant switch.
+Pass bars, stated before measuring (as banked, with these widenings from the kickoff's claims):
+- Arm 1: as banked, at 1, 4 (unset) AND 8; plus R29 by a hard kill mid-run at 4: the docs on disk
+  equal the documented marks and are the first entries of the batch, no orphan CLI process, no
+  lock left, a clean resume; plus the setting's grammar (values outside 1 to 8 refused before
+  anything is selected).
+- Arm 3: as banked; plus what each CLI start actually receives (the first start carries no
+  GS_SKIP_VERSION_CHECK, every later one carries 1; a user's own value is kept).
+- Arm 4: as banked at passes 1, 2, 3 and 4 (the Fix note claims every setting 1 to 4).
+- Arms 2, 5, 6, 7: as banked.
+
+**Arm 1 — PASS.** Sandbox, token valid 3304 s at the start. A scratch workspace (a copy of the
+workspace catalog, the sandbox manifest, and the docs of 100 documented rules; the rules domain
+held no other selectable entry), the 100 re-queued with `manifest.mjs mark --keys-file … --status
+stale` before each run, then setup Phase 5's loop line with `--limit 100`:
+| setting | wall | documented | cliRoute |
+|---|---|---|---|
+| 1 | 28.8 s | 100, 0 failed | ran process, fellBack false, calls spawn 1 / process 100, processStarts 1, overlap 1, resent 0 |
+| unset | 13.8 s | 100, 0 failed | the same, overlap 4 |
+| 8 | 13.3 s | 100, 0 failed | the same, overlap 8 |
+| 1 again | 27.7 s | 100, 0 failed | as the first |
+Marks (status, depth, doc_path, fingerprint) identical across all four runs. The banked bar's
+"byte-equal apart from the capture time line" does not hold even between the two runs at 1:
+every doc differs in `requestId`, and 54 of 100 docs between the two runs at 1 (46 at 4, 52 at 8,
+each against the first run at 1) differ in the ORDER of three keys of one nested object
+(`ruleType`, `entityType`, `relationshipTypeFromRuleMeta`), the same rate whatever the setting,
+so the server varies them per call and the overlap does not; no other line differs. Read as
+"equal apart from what two identical calls vary", the bar holds.
+Grammar (offline, nothing selectable): 0, 9, 4.5, abc, +4, 0x4, 1e0 each exit 1 with
+"GS_SUPERADMIN_DESCRIBE_OVERLAP must be a whole number from 1 to 8 (1 is one call at a time) —
+unset it for the default (4)"; the empty string reads as unset (overlap 4), " 4" and 04 read 4.
+Interruption (R29): re-queued, run unset under `timeout -s KILL 7`: killed (exit 137) with the
+stderr at "35/100 in batch"; 40 entries documented and exactly those 40 docs carry a capture time
+from this run; they are batch positions 0 to 39 of `next`'s order; no node process with gs-admin
+or describe-batch on its command line after the kill (none before); no lock file in the scratch
+workspace. Resume, the same line: selected 60, documented 60, 0 failed, moreRemaining false,
+overlap 4, all 100 documented.
