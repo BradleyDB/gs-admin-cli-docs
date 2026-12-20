@@ -65,12 +65,15 @@ const NOW = at("2026-12-19T19:00:00Z");
   const badZone = dueTimes({ cron: "0 0 12 * * ?", timezone: "Not/AZone", nowMs: NOW });
   check("due: an unknown zone is refused naming it", !badZone.ok && /Not\/AZone/.test(badZone.why), badZone);
   // The zone's own clock changes (Los Angeles, 2026-03-08 and 2026-11-01).
+  // As Gainsight's scheduler reads them (the judge's 2027 rows found both; these are 2026's days).
   const gap = dueTimes({ cron: "0 30 2 * * ? *", timezone: "America/Los_Angeles", nowMs: at("2026-03-08T20:00:00Z") });
-  check("due: a time the zone skips (02:30 on the spring-forward day) is not due that day",
-    gap.ok && iso(gap.lastDue) === "2026-03-07T10:30:00.000Z" && iso(gap.nextDue) === "2026-03-09T09:30:00.000Z", gap);
+  check("due: a time the zone skips (02:30 on the spring-forward day) is due when the clock jumps, 03:00 local",
+    gap.ok && iso(gap.lastDue) === "2026-03-08T10:00:00.000Z" && iso(gap.nextDue) === "2026-03-09T09:30:00.000Z", gap);
+  const gaps = dueTimes({ cron: "0 0/15 2 * * ? *", timezone: "America/Los_Angeles", nowMs: at("2026-03-08T20:00:00Z"), sinceMs: at("2026-03-08T09:00:00Z") });
+  check("due: four skipped times of one day are due once, at the jump", gaps.ok && gaps.dueSinceRead === 1 && iso(gaps.lastDue) === "2026-03-08T10:00:00.000Z", gaps);
   const repeat = dueTimes({ cron: "0 30 1 * * ? *", timezone: "America/Los_Angeles", nowMs: at("2026-11-01T12:00:00Z"), sinceMs: at("2026-11-01T00:00:00Z") });
-  check("due: an hour the zone repeats (01:30 on the fall-back day) is due once, at its first occurrence",
-    repeat.ok && iso(repeat.lastDue) === "2026-11-01T08:30:00.000Z" && repeat.dueSinceRead === 1, repeat);
+  check("due: an hour the zone repeats (01:30 on the fall-back day) is due once, at its later occurrence (standard time)",
+    repeat.ok && iso(repeat.lastDue) === "2026-11-01T09:30:00.000Z" && repeat.dueSinceRead === 1, repeat);
 }
 
 // ── The CLI's printed start/end ──────────────────────────────────────────────
@@ -122,9 +125,15 @@ check("parseWhen: the CLI's printed form in its own zone, ISO, epoch ms; — and
 {
   const rows = TEST_SCHEDULE_ANSWERS.answers;
   const bad = [];
+  // Gainsight's preview starts at local midnight of the start date in the cron's zone (measured; the fixture's header).
+  const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const localMidnight = (/** @type {string} */ iso, /** @type {string} */ zone) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+    return at(`${MONTH[Number(p.month) - 1]} ${String(p.day).padStart(2, "0")}, ${p.year}, 00:00 ${zone}`);
+  };
   for (const row of rows) {
     // From the preview's start, walk this script's next due times and compare them one by one.
-    let from = at(row.startTime) - 1;
+    let from = localMidnight(row.startTime, row.timezone) - 1;
     const mine = [];
     for (let k = 0; k < row.runs.length; k++) {
       const d = dueTimes({ cron: row.cron, timezone: row.timezone, nowMs: from });

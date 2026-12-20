@@ -27,9 +27,10 @@
 // a > b), and a step `x/n` (`*/n`, `a/n`, `a-b/n`). Day of week is 1 = SUN … 7
 // = SAT, as Quartz numbers it. NOT evaluated, said so in `note` and never
 // guessed: L, W, # and LW (last day, nearest weekday, nth weekday), and a cron
-// that constrains both day fields. A time the zone skips (a spring-forward
-// gap) is not a due time; an hour the zone repeats is due once, at its first
-// occurrence. Its JUDGE is Gainsight's own evaluator: `gs-admin re r
+// that constrains both day fields. The zone's clock changes are read as
+// Gainsight's scheduler reads them (instantOf says how; the judge found both):
+// a time the zone skips fires when the clock jumps, and an hour the zone
+// repeats fires once, at its later occurrence. Its JUDGE is Gainsight's own evaluator: `gs-admin re r
 // test-schedule` previews the next runs of a cron on the tenant's server, and
 // the suite's differential compares this script with answers captured from it
 // (MAINTAINERS.md, "Rule schedules").
@@ -113,16 +114,35 @@ const offsetAt = (ms, zone) => {
   return Date.UTC(w.y, w.mo - 1, w.d, w.h, w.mi, w.s) - Math.floor(ms / 1000) * 1000;
 };
 /**
- * The instant a wall-clock time in a zone names, or null when the zone skips it.
- * In an hour the zone repeats, the first occurrence.
+ * The instant a wall-clock time in a zone names, as Gainsight's scheduler reads
+ * it (measured with `re r test-schedule` on a sandbox, 2026-12-19, Los Angeles,
+ * 2027): in an hour the zone REPEATS (the fall-back day) the LATER occurrence,
+ * in standard time (01:30 → 09:30 UTC, not 08:30); a time the zone SKIPS (the
+ * spring-forward day) fires at the moment the clock jumps (02:30 → 03:00
+ * local, 10:00 UTC). `strict` true returns null for a skipped time instead
+ * (for reading the CLI's printed start and end, which name real times).
  */
-function instantOf(/** @type {number} */ y, /** @type {number} */ mo, /** @type {number} */ d, /** @type {number} */ h, /** @type {number} */ mi, /** @type {number} */ s, /** @type {string} */ zone) {
+function instantOf(/** @type {number} */ y, /** @type {number} */ mo, /** @type {number} */ d, /** @type {number} */ h, /** @type {number} */ mi, /** @type {number} */ s, /** @type {string} */ zone, strict = false) {
   const guess = Date.UTC(y, mo - 1, d, h, mi, s);
-  const candidates = [...new Set([offsetAt(guess - 86400000, zone), offsetAt(guess, zone), offsetAt(guess + 86400000, zone)])]
+  const before = offsetAt(guess - 86400000, zone);
+  const candidates = [...new Set([before, offsetAt(guess, zone), offsetAt(guess + 86400000, zone)])]
     .map((off) => guess - off)
     .filter((t) => { const w = wall(t, zone); return w.y === y && w.mo === mo && w.d === d && w.h === h && w.mi === mi && w.s === s; })
     .sort((a, b) => a - b);
-  return candidates.length ? candidates[0] : null;
+  if (candidates.length) return candidates[candidates.length - 1];
+  if (strict) return null;
+  // A skipped time: the first instant on the new offset (bisect the change,
+  // which lies within the six hours before the old offset's reading).
+  let hi = guess - before;
+  let lo = hi - 6 * 3600000;
+  if (offsetAt(lo, zone) === offsetAt(hi, zone)) return null;
+  while (hi - lo > 1000) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    if (offsetAt(mid, zone) === offsetAt(hi, zone)) hi = mid; else lo = mid;
+  }
+  // The second the new offset starts (a zone changes on a whole second, in practice a whole hour).
+  const down = Math.floor(hi / 1000) * 1000;
+  return offsetAt(down, zone) === offsetAt(hi, zone) ? down : down + 1000;
 }
 /** @param {number} y @param {number} mo */
 const daysIn = (y, mo) => new Date(Date.UTC(y, mo, 0)).getUTCDate();
@@ -140,6 +160,8 @@ function* fires(sets, zone, fromMs, dir, maxDays) {
   for (const h of hour) for (const mi of min) for (const s of sec) times.push([h, mi, s]);
   if (dir < 0) times.reverse();
   const start = wall(fromMs, zone);
+  /** @type {?number} */
+  let last = null;
   for (let k = 0; k <= maxDays; k++) {
     const day = new Date(Date.UTC(start.y, start.mo - 1, start.d + dir * k));
     const y = day.getUTCFullYear(), mo = day.getUTCMonth() + 1, d = day.getUTCDate(), dow = day.getUTCDay() + 1;
@@ -149,7 +171,8 @@ function* fires(sets, zone, fromMs, dir, maxDays) {
     if (sets[5] && !sets[5].has(dow)) continue;
     for (const [h, mi, s] of times) {
       const t = instantOf(y, mo, d, h, mi, s, zone);
-      if (t !== null) yield t;
+      // Several skipped times of one day fire at the same jump: once.
+      if (t !== null && t !== last) { last = t; yield t; }
     }
   }
 }
@@ -207,7 +230,7 @@ export function parseWhen(v) {
   if (cli) {
     const mo = MONTHS.indexOf(cli[1].toUpperCase()) + 1;
     if (mo < 1) return null;
-    try { return instantOf(Number(cli[3]), mo, Number(cli[2]), Number(cli[4]), Number(cli[5]), 0, cli[6]); } catch { return null; }
+    try { return instantOf(Number(cli[3]), mo, Number(cli[2]), Number(cli[4]), Number(cli[5]), 0, cli[6], true); } catch { return null; }
   }
   const ms = Date.parse(t);
   return Number.isFinite(ms) ? ms : null;
