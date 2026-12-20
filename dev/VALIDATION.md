@@ -6892,3 +6892,13 @@ from this run; they are batch positions 0 to 39 of `next`'s order; no node proce
 or describe-batch on its command line after the kill (none before); no lock file in the scratch
 workspace. Resume, the same line: selected 60, documented 60, 0 failed, moreRemaining false,
 overlap 4, all 100 documented.
+
+**Arm 3 — PASS.** Sandbox, the same scratch workspace. One `gs-admin --json re r describe --id
+<rule>` timed by hand three times: 1.45, 1.47, 1.43 s (20 × about 1.45 = 29 s). 20 rules
+re-queued, then the loop line with `GS_SUPERADMIN_CLI_ROUTE=spawn`: 21.8 s, selected 20,
+documented 20, 0 failed, no refusal; cliRoute ran spawn, calls spawn 20, overlap 1. Past the
+list: a `--require` preload (scratch) logged the environment every CLI start received: the
+first start carried no GS_SKIP_VERSION_CHECK, the 19 after it carried "1". With the user's own
+GS_SKIP_VERSION_CHECK=0 (3 rules, spawn): all three starts carried "0" (kept, never overwritten).
+On the process route (3 rules, defaults): the first spawn carried none, the long-lived `--mcp`
+start carried "1"; ran process, no fallback.
