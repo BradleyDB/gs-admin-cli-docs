@@ -4101,7 +4101,7 @@ Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — take
 Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — stated where the planner decides (doc-lib, makeCliCallPlanner's boolean branch) and in MAINTAINERS, and pinned by a new offline instrument, build/flag-layer-judge.mjs, which runs the installed CLI's own flag layer over every action: at 1.0.14 every `--no-` flag is dropped on a command line (14 flags, 7 spellings, 6 commands: two reads, the rest writes the CLI cannot set false from a command line); exit 0 while the list is the recorded one, 1 when a CLI release moves it. The upstream report is drafted for the owner (his call to file; he asked for the draft).
 Judge: the instrument run against the installed 1.0.14 package: 28 default-true booleans, 14 DROPPED (the recorded list), exit 0; the projection's drop read in oclif-flags.js (flagNameFor keeps `no-`, oclifProjectInput strips it).
 
-## F-631 — FIXED
+## F-631 — VERIFIED
 Reported: 2026-12-13 (builder)
 Severity: polish — speed only: every figure is right on the route it falls back to; the trigger was not seen in three production refreshes
 Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict PLAUSIBLE (every code step traced; no live trigger observed)
@@ -4112,6 +4112,7 @@ Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN poli
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
 Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — a resumed pull whose route is still undecided at the facts settles it first on a read that cannot move: the delivery log's schema, asked again through the transport (the run already holds the answer), said on its own line; a decided run or a spawn makes no such call.
 Judge: the resume arm: the run's first call on the long-lived process is the delivery log's schema (no report run), right after the same call by a CLI start, the run stays on the process and says so; mutant E4 KILLED. Live: a real production refresh (a resumed plan directory) ran on the process route with no fallback.
+Verified: 2026-12-19 (tester, feat/describe-overlap @ hb-20261219-01) — test/engagement.mjs 428 of 428: F-631 a resumed pull settles its route on a read that cannot move (the delivery log schema, right after the same call by a CLI start; the run stays on the process) PASS.
 
 ## F-629 — VERIFIED
 Reported: 2026-12-13 (builder)
