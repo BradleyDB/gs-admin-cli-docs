@@ -7521,6 +7521,13 @@ run-saved` still runs it (two run, one row each), so a describe cannot tell tras
 reopen (commit 642d2df) was reverted (cff2627) and F-638 flipped VERIFIED. The deps report leaving
 a trashed report out is correct.
 
+**Round verdict @ hb-20261220-01:** F-623, F-638, F-637, F-639, F-633, F-635, F-645 VERIFIED (arms 1
+to 7 all PASS). Walk check pass. Noticed items on the bus's Noticed (hb-20261220-01) line, full shape
+in the PR #94 verdict comment. Blind spots this round: setup, email-report and email-engagement read
+against their bars, not run end to end; refresh's Phase 5 documenting step run on the rules domain
+alone (the order deviation, arms 1 and 3); no EVENT or S3 schedule on either tenant (unchanged from
+the builder's line).
+
 **Arm 5 — PASS (F-638 removal, R36).** No tenant call. The owner asked "remove the kb entries for
 rules that were deleted in the tenant". The session ran `manifest.mjs absent --manifest
 prod/_manifest.json --domain rules-engine --keys-out .gs-superadmin/tmp/absent-rules-engine.json`
