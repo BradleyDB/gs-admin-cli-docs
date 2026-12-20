@@ -143,6 +143,42 @@ function docLibStub(pinFactsVersion, pin = PIN) {
   ok("bus prose failure names the version check", res.stderr.includes("pinned CLI version"));
 }
 
+// ── 1b. F-639: a v-version that is the PLUGIN's own (a CHANGELOG heading) passes ─
+// Only a `## X.Y.Z` heading of plugins/gs-superadmin/CHANGELOG.md vouches for a
+// version: the same digits in the CHANGELOG's body, an `## Unreleased` heading,
+// or a heading in any other file vouch for nothing, and a v-version the
+// CHANGELOG does not head is still a CLI claim checked against the pin.
+{
+  const changelog = "# changelog\n\n## Unreleased\n\n- draft\n\n## 0.42.7 — 2029-01-01\n\n- mentions 0.42.9 in the body\n";
+  const own = runRig({
+    "plugins/gs-superadmin/CHANGELOG.md": changelog,
+    "dev/FEEDBACK.md": "Verified on v0.42.7, the plugin's release tag.\n",
+  });
+  ok("F-639: a v-version equal to a plugin CHANGELOG heading passes", own.status === 0);
+  const body = runRig({
+    "plugins/gs-superadmin/CHANGELOG.md": changelog,
+    "dev/FEEDBACK.md": "Verified on v0.42.9, named only in a CHANGELOG entry's body.\n",
+  });
+  ok("F-639: a version only in the CHANGELOG body is still a CLI claim",
+    body.status === 1 && body.stderr.includes("v0.42.9") && body.stderr.includes("pinned CLI version"));
+  const elsewhere = runRig({
+    "plugins/gs-superadmin/CHANGELOG.md": changelog,
+    "docs/notes.md": "## 0.50.0 — a heading in another file\n",
+    "dev/FEEDBACK.md": "Verified on v0.50.0.\n",
+  });
+  ok("F-639: a heading in another file vouches for nothing",
+    elsewhere.status === 1 && elsewhere.stderr.includes("v0.50.0"));
+  const noChangelog = runRig({ "dev/FEEDBACK.md": "Verified on v0.42.7.\n" });
+  ok("F-639: with no plugin CHANGELOG every v-version is a CLI claim",
+    noChangelog.status === 1 && noChangelog.stderr.includes("v0.42.7"));
+  const stillPin = runRig({
+    "plugins/gs-superadmin/CHANGELOG.md": changelog,
+    "dev/FEEDBACK.md": `The pin is ${STALE} and the plugin is v0.42.7.\n`,
+  });
+  ok("F-639: a stale CLI claim beside a plugin version still fails, once",
+    stillPin.status === 1 && stillPin.stderr.includes(STALE) && !stillPin.stderr.includes("v0.42.7"));
+}
+
 // ── 2. Indented literal lines on the bus: exempt (4-space and tab) ───────────
 {
   const res = runRig({
