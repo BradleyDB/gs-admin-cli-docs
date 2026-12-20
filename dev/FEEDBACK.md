@@ -4066,7 +4066,7 @@ Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin ve
 Judge: two fixture rows (gs-admin {j..j}o p save, gs-admin {jo,} p save) FAIL on the unfixed hook and pass fixed, and the same call as another command's argument keeps the operand caveat; mutant G1 KILLED. The guard oracle runs in the battery.
 Verified: 2026-12-19 (tester, feat/describe-overlap @ hb-20261219-01) — Arm 6: the owner declined the rendered card for gs-admin {j..j}o p save and pasted it: Unrecognized gs-admin command (not in catalog v1.0.14) ... a brace expression ... Approve only if intended, with no may-be-inert caveat; fed to the hook alone, echo gs-admin {j..j}o p save keeps the operand caveat.
 
-## F-639 — FIXED
+## F-639 — VERIFIED
 Reported: 2026-12-14 (builder)
 Severity: polish — tooling only; what ships is correct. It cost one red docs-drift run on dev in session C and a warning carried by hand in two ledger entries
 Source: Noticed (hb-20261213-02) item 5; the bus header's Version literals note (F-389) already states the convention (write another version bare); logged at session R2's kickoff
@@ -4077,6 +4077,7 @@ Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN poli
 Reopened: 2026-12-19 (builder) — Taken by session S (branch feat/rule-schedules) at kickoff, as its prompt names it. Owner ruling 2026-12-19: teach the checker (a v-prefixed version equal to a plugin CHANGELOG heading passes; every other one is still checked against the CLI pin), not WONTFIX. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
 Fix: 2026-12-19 (builder) — Session S, feat/rule-schedules, PR #94. Owner ruling 2026-12-19: build/check-stale-facts.mjs passes a v-prefixed version equal to a '## X.Y.Z' heading of plugins/gs-superadmin/CHANGELOG.md (the plugin's own versions, one home); every other v-version is still checked against the CLI pin. Accepted cost: once the plugin reaches 1.0.x, a CLI claim equal to a past plugin version passes. Five new test cases; mutation, predictions first: 3 of 3 killed as predicted.
 Judge: build/test-check-stale-facts.mjs cases 1b (a heading passes; the CHANGELOG body, another file's heading, no CHANGELOG, and a stale claim beside a plugin version all still fail); the tester's hand check (VALIDATION arm 6).
+Verified: 2026-12-20 (tester, feat/rule-schedules @ hb-20261220-01) — Arm 6: build/test-check-stale-facts.mjs all 83 checks passed; by hand, a scratch VALIDATION line with the letter v joined to 0.63.5 (a CHANGELOG heading) passed node build/check-stale-facts.mjs, the same line with 0.99.7 (no heading) failed, exit 1, says v-that-version but pinned CLI version is 1.0.14; line reverted.
 
 ## F-638 — OPEN
 Reported: 2026-12-14 (builder)
