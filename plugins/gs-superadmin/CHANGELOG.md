@@ -5,10 +5,7 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
-## Unreleased
-
-Draft for the branch `feat/rule-schedules` (session S); folded into the version it ships in at
-its landing.
+## 0.63.6 — 2026-12-20
 
 - **Rule schedules are in the knowledge base.** Documenting a rule now also reads its
   schedule (`re r schedules --id`, one more read-only call per rule; never for a Power
@@ -45,9 +42,6 @@ its landing.
   `cliRoute` by one rule, and the engagement pull and account timeline say when they fell
   back (F-633). The engagement template and program fills run in chunks of 100 (F-635).
   check-stale-facts no longer fails a plugin version written as its release tag (F-639).
-
-## 0.63.6 — 2026-12-19
-
 - **Describes and Data Designs run several calls at once.** The describe loop setup and
   refresh run (`describe-batch.mjs`) now keeps up to 4 calls in flight on its one CLI
   process. Docs and marks are still written one at a time in batch order, so the docs on
