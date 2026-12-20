@@ -2035,6 +2035,64 @@ check("fingerprint: malformed value rejected (exit 1)", r.code === 1 && /40-char
   check("F-613 a field no row carries is refused (F-421) and the recording stays", x.code === 1 && stampOf("named").nameField === "label", { x, stamp: stampOf("named") });
 }
 
+// ── F-638: absent — a complete list no longer shows an entry ────────────────
+// Owner rulings 2026-12-19: marked without a prompt, entry and doc kept, never
+// selected by `next`, cleared (stale) when a list shows it again; removal is a
+// separate confirmed step (--keys-out feeds `remove --keys-file`).
+{
+  const MA = join(ROOT, "absent-ws", "_manifest.json");
+  run("init", ["--manifest", MA, "--slug", "absent-ws", "--base-url", "https://a.example", "--environment", "sandbox"]);
+  const page = (/** @type {number} */ n, /** @type {string[]} */ ids) => writeFileSync(join(ROOT, `rl-${n}.json`), JSON.stringify({ data: { data: ids.map((id) => ({ ruleId: id, ruleName: `Rule ${id}` })) } }));
+  const PAGES = join(ROOT, "rl-{page}.json");
+  page(1, ["a", "b", "c"]); page(2, ["d", "e"]);
+  for (const n of [1, 2]) run("upsert-batch", ["--manifest", MA, "--file", join(ROOT, `rl-${n}.json`), "--domain", "rules", "--id-field", "ruleId", "--name-field", "ruleName", "--items-path", "data.data", "--list-command", "gs-admin --json re rules list"]);
+  // A Power List-like entry registered as a subset: never on any list.
+  writeFileSync(join(ROOT, "pl.json"), JSON.stringify([{ ruleId: "pl-1", ruleName: "List 1" }]));
+  run("upsert-batch", ["--manifest", MA, "--file", join(ROOT, "pl.json"), "--domain", "rules", "--id-field", "ruleId", "--name-field", "ruleName", "--partial"]);
+  writeFileSync(join(ROOT, "pl-keys.json"), JSON.stringify(["rules/pl-1"]));
+  const inv = () => JSON.parse(readFileSync(MA, "utf8")).inventory;
+  const today = new Date().toISOString().slice(0, 10);
+  // The tenant deleted d.
+  page(1, ["a", "b", "c"]); page(2, ["e"]);
+  let x = run("absent", ["--manifest", MA, "--domain", "rules", "--pages", PAGES, "--exclude-keys-file", join(ROOT, "pl-keys.json")]);
+  check("F-638 absent: every page of the sweep read, the entry no page shows marked with today's date, the excluded key left alone",
+    x.code === 0 && x.json?.pagesRead === 2 && x.json?.listed === 4 && x.json?.marked === 1 && x.json?.excluded === 1 &&
+      inv()["rules/d"].absent_since === today && !("absent_since" in inv()["rules/pl-1"]) && ["a", "b", "c", "e"].every((id) => !("absent_since" in inv()[`rules/${id}`])), { x, d: inv()["rules/d"] });
+  x = run("absent", ["--manifest", MA, "--domain", "rules", "--pages", PAGES, "--exclude-keys-file", join(ROOT, "pl-keys.json")]);
+  check("F-638 absent: run again, the earlier date is kept and nothing is marked twice", x.code === 0 && x.json?.marked === 0 && x.json?.alreadyAbsent === 1 && x.json?.absentTotal === 1, x);
+  x = run("next", ["--manifest", MA, "--domain", "rules", "--statuses", "pending,stale,failed,documented"]);
+  check("F-638 next: an absent entry is never selected, whatever statuses are asked for", x.code === 0 && !x.json?.entries.some((e) => e.key === "rules/d") && x.json?.entries.length === 5, x.json?.entries.map((e) => e.key));
+  x = run("report", ["--manifest", MA]);
+  check("F-638 report: the domain row counts its absent entries", x.code === 0 && x.json?.domains?.rules?.absentEntries === 1, x.json?.domains?.rules);
+  x = run("absent", ["--manifest", MA, "--domain", "rules", "--keys-out", join(ROOT, "absent-keys.json")]);
+  check("F-638 absent --keys-out (no --pages): writes the domain's absent keys and marks nothing — the list the operator confirms before remove",
+    x.code === 0 && isDeepStrictEqual(JSON.parse(readFileSync(join(ROOT, "absent-keys.json"), "utf8")), ["rules/d"]) && !("marked" in (x.json ?? {})), x);
+  // d comes back on a list: cleared and re-queued stale.
+  page(1, ["a", "b", "c", "d"]);
+  x = run("upsert-batch", ["--manifest", MA, "--file", join(ROOT, "rl-1.json"), "--domain", "rules", "--id-field", "ruleId", "--name-field", "ruleName", "--list-command", "gs-admin --json re rules list"]);
+  check("F-638 upsert-batch: an absent entry a list shows again is cleared and stale (picked up as changed), counted as reappeared",
+    x.code === 0 && x.json?.reappeared === 1 && !("absent_since" in inv()["rules/d"]) && inv()["rules/d"].status === "stale", { x: x.json, d: inv()["rules/d"] });
+  // Refusals, nothing written.
+  const before = readFileSync(MA, "utf8");
+  page(1, []); page(2, []);
+  x = run("absent", ["--manifest", MA, "--domain", "rules", "--pages", PAGES]);
+  check("F-638 absent refuses an empty list over a domain with entries", x.code === 1 && /empty list proves nothing/.test(x.stderr) && readFileSync(MA, "utf8") === before, x);
+  page(1, ["a"]); page(2, []);
+  x = run("absent", ["--manifest", MA, "--domain", "rules", "--pages", PAGES, "--exclude-keys-file", join(ROOT, "pl-keys.json")]);
+  check("F-638 absent refuses more than half of a domain at once (a wrong list, not deletions) unless --allow-mass", x.code === 1 && /more than half/.test(x.stderr) && readFileSync(MA, "utf8") === before, x);
+  x = run("absent", ["--manifest", MA, "--domain", "rules", "--pages", join(ROOT, "rl-1.json")]);
+  check("F-638 absent refuses a --pages with no {page} (one page is never the whole sweep)", x.code === 1 && /\{page\}/.test(x.stderr), x);
+  x = run("absent", ["--manifest", MA, "--domain", "rules", "--pages", join(ROOT, "nope-{page}.json")]);
+  check("F-638 absent refuses when page 1 is missing", x.code === 1 && /page 1 is missing/.test(x.stderr), x);
+  // A scope-limited list (the bundled catalog's CLI_PIN_FACTS: email templates) never proves a deletion.
+  writeFileSync(join(ROOT, "tpl-1.json"), JSON.stringify({ data: [{ templateId: "t1", title: "T1" }, { templateId: "t2", title: "T2" }] }));
+  run("upsert-batch", ["--manifest", MA, "--file", join(ROOT, "tpl-1.json"), "--domain", "journey-email-templates", "--id-field", "templateId", "--name-field", "title", "--list-command", "gs-admin --json jo email templates"]);
+  x = run("absent", ["--manifest", MA, "--domain", "journey-email-templates", "--pages", join(ROOT, "tpl-{page}.json")]);
+  check("F-638 absent refuses a scope-limited domain naming its limit, nothing marked", x.code === 1 && /scope-limited/.test(x.stderr), x);
+  x = run("absent", ["--manifest", MA, "--domain", "no-such", "--keys-out", join(ROOT, "k.json")]);
+  check("F-638 absent refuses a domain with no entry", x.code === 1 && /no inventory entry/.test(x.stderr), x);
+}
+
 rmSync(ROOT, { recursive: true, force: true });
 
 console.log(failures ? `\n${failures} failure(s)` : "\nAll manifest ops checks passed");

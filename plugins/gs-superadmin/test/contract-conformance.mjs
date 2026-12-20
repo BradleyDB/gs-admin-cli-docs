@@ -126,7 +126,7 @@ try {
   check("T-2: nameField recorded as a string once --name-field is passed (F-613; ABSENT before that, never null — manifest-ops holds the absent arm)", stamp?.nameField === "title", stamp);
 
   // Inventory entries: required keys present, every key inside the typedef.
-  const T2_ENTRY_KEYS = new Set(["id", "name", "domain", "modified_date", "status", "depth", "last_verified", "doc_path", "fingerprint", "schedule_fingerprint", "error"]);
+  const T2_ENTRY_KEYS = new Set(["id", "name", "domain", "modified_date", "status", "depth", "last_verified", "doc_path", "fingerprint", "schedule_fingerprint", "absent_since", "error"]);
   const e1 = m.inventory["journey-email-templates/t-1"];
   check("T-2: inventory keyed <domain>/<id>", !!e1, Object.keys(m.inventory));
   check("T-2: entry id/domain/status present", e1?.id === "t-1" && e1?.domain === "journey-email-templates" && e1?.status === "pending");
@@ -236,8 +236,9 @@ try {
   check("T-2 v3: byDepth is exactly {full, metadata, listOnly, unrecorded}, all numbers", Object.keys(rep.byDepth).sort().join(",") === T2_DEPTH_KEYS && Object.values(rep.byDepth).every((v) => typeof v === "number"), rep.byDepth);
   check("T-2 v3: domainCounts is exactly {indexed, withAssets, empty}", Object.keys(rep.domainCounts).sort().join(",") === "empty,indexed,withAssets", rep.domainCounts);
   check("T-2 v3: docPathsUnknown is a number", typeof rep.docPathsUnknown === "number", rep.docPathsUnknown);
-  const T2_DOMAIN_ROW_KEYS = "byDepth,changeDetection,datelessEntries,describeState,docPathsUnknown,scope,stamped";
-  check("T-2 v4: one domains row per stamped or populated domain, each exactly {stamped, describeState, byDepth, changeDetection, datelessEntries, docPathsUnknown, scope}",
+  // v5 (F-638, additive): absentEntries, the entries a complete list stopped showing.
+  const T2_DOMAIN_ROW_KEYS = "absentEntries,byDepth,changeDetection,datelessEntries,describeState,docPathsUnknown,scope,stamped";
+  check("T-2 v5: one domains row per stamped or populated domain, each exactly {stamped, describeState, byDepth, changeDetection, datelessEntries, docPathsUnknown, absentEntries, scope}",
     Object.keys(rep.domains).sort().join(",") === [...new Set([...Object.keys(rep.byDomain), ...Object.keys(rep.domains_indexed)])].sort().join(",") &&
       Object.values(rep.domains).every((d) => Object.keys(d).sort().join(",") === T2_DOMAIN_ROW_KEYS && Object.keys(d.byDepth).sort().join(",") === T2_DEPTH_KEYS),
     rep.domains);
