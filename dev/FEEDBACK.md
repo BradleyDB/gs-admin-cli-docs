@@ -4007,29 +4007,32 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-648 — OPEN
+## F-648 — DEFERRED (past 0.63.6)
 Reported: 2026-12-20 (builder)
 Severity: polish — a session reading only the summaries learns less; the snapshot and the manifest carry the facts
 Source: Noticed (hb-20261220-01), S-V verdict comment on PR #94, item 4
 What: schedule-due --doc prints schedules: [] with no reason for a rule with no schedule of its own; schedule-check's summary lists no keys it marked
 Repro: node scripts/schedule-due.mjs --doc <a chain member's or unscheduled rule's doc>: schedules: [] and no note. node scripts/schedule-check.mjs ...: the summary has counts only; which rule changed needs a manifest read.
 Expected: schedule-due names why there is no schedule (runs through its chain, or none on file); schedule-check's summary lists the keys it marked (changed, notOnFile).
+Defer: 2026-12-20 (auto, release ceremony) - past 0.63.6. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-647 — OPEN
+## F-647 — DEFERRED (past 0.63.6)
 Reported: 2026-12-20 (builder)
 Severity: polish — a Known CLI issues line in the operating model; the absent mark the plugin writes is right
 Source: Noticed (hb-20261220-01), S-V verdict comment on PR #94, item 3
 What: No CLI read tells a report in the Report Builder trash bin from a live one: rp describe answers deleted: false and rp run-saved still runs it
 Repro: Trash a saved report in Report Builder; gs-admin --json rp describe on its id answers "deleted": false and rp run-saved runs it; only rp list leaves it out.
 Expected: templates/operating-model.md Known CLI issues names it: only the report list tells a trashed report from a live one; trust manifest.mjs absent's mark over a describe.
+Defer: 2026-12-20 (auto, release ceremony) - past 0.63.6. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-646 — OPEN
+## F-646 — DEFERRED (past 0.63.6)
 Reported: 2026-12-20 (builder)
 Severity: polish — the rule docs land on a later refresh; nothing shipped is wrong, the skill's sentence over-promises
 Source: Noticed (hb-20261220-01), S-V verdict comment on PR #94, item 1
 What: refresh --document right after the one-time schedule capture documents other domains first, not the rules step 3c marked stale
 Repro: On a knowledge base with pending Data Designs, run refresh once after updating (step 3c marks every rule stale), then refresh --document --budget 100: setup Phase 5 processes the smallest remaining domain first, so the budget goes to data-management and Data Designs and no rule is documented.
 Expected: refresh step 3c says what a budgeted --document documents first after the capture, or setup Phase 5 orders the capture's rules ahead of other domains.
+Defer: 2026-12-20 (auto, release ceremony) - past 0.63.6. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
 ## F-645 — VERIFIED
 Reported: 2026-12-19 (builder)
