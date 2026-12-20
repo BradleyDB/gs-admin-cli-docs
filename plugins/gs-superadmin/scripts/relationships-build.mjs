@@ -146,7 +146,7 @@ import { dirname, join, resolve } from "node:path";
 // inline copy here was byte-identical to tenant-deps' under a "keep in sync"
 // comment; the review round moved the one copy to the primitives' home so
 // this map builder never loads the deps-report stack to reach it).
-import { parseDocJson, docMeta, topBullets, normalizeText, listMdFiles, readJsonFile, makeCliHelpers, collectScorecardMeasures, resolveRecordedDomains, laneTable } from "./doc-lib.mjs";
+import { parseDocJson, docMeta, topBullets, normalizeText, listMdFiles, readJsonFile, makeCliHelpers, collectScorecardMeasures, resolveRecordedDomains, laneTable, absentDocs } from "./doc-lib.mjs";
 import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -276,8 +276,18 @@ const coverage = {
 // wrappers kept local carry this script's own return contracts: a
 // domain-relative dir that yields [] when absent; text normalized at read (so
 // a GSID key never carries a trailing \r its clean JSON-payload twin lacks).
+// F-638: docs of assets the tenant's complete lists no longer show are left
+// out of the maps (doc-lib absentDocs, the one reader of the mark); the
+// summary's absentLeftOut counts them.
+const absent = absentDocs(slugDir);
+/** @type {Array<{key: string, since: string}>} */
+const absentLeftOut = [];
 function listDocs(domain) {
-  return listMdFiles(join(slugDir, domain)) ?? [];
+  return (listMdFiles(join(slugDir, domain)) ?? []).filter((p) => {
+    const hit = absent.get(resolve(p));
+    if (hit) absentLeftOut.push(hit);
+    return !hit;
+  });
 }
 function docText(path) {
   return normalizeText(readFileSync(path, "utf8"));
@@ -792,6 +802,8 @@ console.log(
         Object.entries(unexpectedRestAreas).map(([k, v]) => [k, [...v].sort()])
       ),
       danglingMeasureRefs: dangling.length,
+      // ADDITIVE (F-638): docs left out because their assets are marked absent.
+      absentLeftOut: absentLeftOut.length,
       // F-429 second pass: which folder each lane was read from and why, and
       // the resolver's warnings — the same facts the maps' coverage headers
       // carry, so the JSON and markdown surfaces cannot disagree on them.

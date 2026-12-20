@@ -79,6 +79,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, resolve, relative } from "node:path";
 
+import { absentDocs, absentCaveat } from "./doc-lib.mjs";
 import { parseDocJson, docMeta, normalizeText, listMdFiles, designerDocProgress, designerTaskFieldLabels, splitTrailingGroup, laneTable, DESIGNER_ID_KEYS } from "./doc-lib.mjs";
 // Portability primitives (doc-lib): NFC fold on term dedup (F-127), the one
 // sq/shq/caveat copy (F-123), pinned comparators (F-128), junction-tolerant
@@ -1512,7 +1513,17 @@ export async function run(argv) {
   // guard and KbDocMeta resolution are doc-lib's parseDocJson/docMeta
   // (GP-B5 DS-24 — the copies this file and relationships-build hand-synced
   // are collapsed); docs-vs-parsed honesty stats stay HERE (A-3/F-228).
-  const listDocs = (domain) => listMdFiles(join(kbDir, domain)) ?? [];
+  // F-638: docs of assets the tenant's complete lists no longer show are left
+  // out (doc-lib absentDocs, the one reader of the mark) and said so in the
+  // caveats below — a deleted rule must not read as a live dependent.
+  const absent = absentDocs(kbDir);
+  /** @type {Array<{key: string, since: string}>} */
+  const absentLeftOut = [];
+  const listDocs = (domain) => (listMdFiles(join(kbDir, domain)) ?? []).filter((p) => {
+    const hit = absent.get(resolve(p));
+    if (hit) absentLeftOut.push(hit);
+    return !hit;
+  });
   const docText = (path) => normalizeText(readFileSync(path, "utf8"));
 
   // connection registry (+ matched connection assets)
@@ -2064,6 +2075,8 @@ export async function run(argv) {
   /** @type {{ path: string, keys: string[] }[]} */
   const mergeWorkLists = [];
   const caveats = [];
+  const absentNote = absentCaveat(absentLeftOut);
+  if (absentNote) caveats.push(absentNote);
   for (const k of domainKeys) {
     const { stats } = results[k];
     // journey stubs are not payload failures — they carry their own caveat

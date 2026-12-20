@@ -404,6 +404,24 @@ check("index live: exit 0", liveRes.status === 0, { status: liveRes.status, stde
   check("live overlay: liveSweepAt from sweep-file mtime, not build time", typeof live.liveSweepAt === "string" && freshnessLine(live) === `statuses live as of ${live.liveSweepAt}; KB last_verified 2026-07-01 → 2026-07-03`, { liveSweepAt: live.liveSweepAt, line: freshnessLine(live) });
 }
 
+// F-638: a program the tenant's complete list no longer shows (absent_since
+// with its doc_path) is left out of the index, and the warnings say so.
+{
+  const mPath = join(KB, "_manifest.json");
+  const saved = readFileSync(mPath, "utf8");
+  const m = JSON.parse(saved);
+  m.inventory["journey/prog-4"] = { ...m.inventory["journey/prog-4"], doc_path: `${basename(KB)}/journey/prog-4.md`, absent_since: "2026-12-19" };
+  writeFileSync(mPath, JSON.stringify(m));
+  try {
+    const { index, warnings } = buildIndex({ kbDir: KB });
+    check("F-638 index: an absent program is left out (its doc kept), the others stay, and one warning names the count and date",
+      !("prog-4" in index.programs) && "prog-1" in index.programs && existsSync(join(J_DIR, "prog-4.md")) &&
+        warnings.filter((w) => /1 asset the tenant's lists no longer show \(marked absent, the earliest on 2026-12-19\)/.test(w)).length === 1, { programs: Object.keys(index.programs), warnings });
+  } finally {
+    writeFileSync(mPath, saved);
+  }
+}
+
 // a sweep whose pages parse to zero entries must NOT flood kbOnly
 {
   const pageEmpty = join(ROOT, "live-empty.json");

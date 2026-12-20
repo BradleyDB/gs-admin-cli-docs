@@ -24,7 +24,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { writeFileSync, mkdirSync, readFileSync, symlinkSync, rmSync, existsSync, utimesSync, chmodSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { makeTempDir, removeTempDir, writeFiles, runNode } from "../../../test/rig.mjs";
@@ -39,7 +39,7 @@ import {
   parseDocJson, docMeta, docH1, NO_NAME, assertReadOnlyCommand, isDescribeRead, readKbIdentity,
   resolveRecordedDomains, recordedDomainsByPath, indexedElsewhere, RECORDED_LANES, laneTable, acquireFileLock, pidAlive, readFileLock,
   writeBookkeepingSync,
-  RUN_STATE_FIELDS, ruleSchedulesFromPayload, renderRunSnapshot, formatRunDate, renderRawDescribeDoc, POWER_LIST_RULE_TYPE,
+  RUN_STATE_FIELDS, ruleSchedulesFromPayload, renderRunSnapshot, formatRunDate, renderRawDescribeDoc, POWER_LIST_RULE_TYPE, absentDocs, absentCaveat,
 } from "../scripts/doc-lib.mjs";
 // List-page envelope docs and the indexer payload live in the shared reader
 // payload corpus (test/fixtures/reader-payloads.mjs) — the tracer scans the same docs.
@@ -515,6 +515,26 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
     chain: fp(chainDescribe()) === "55f3ea63f08e19c1cfae8c16a6e7e1bb68e852fa",
   };
   check("fingerprint C-4: the definition is unchanged (golden digests of the envelope fixtures)", Object.values(golden).every(Boolean), golden);
+}
+
+// ── absentDocs / absentCaveat (bus F-638) ───────────────────────────────────
+{
+  const ws = makeTempDir("absent-docs");
+  mkdirSync(join(ws, "acme", "rules"), { recursive: true });
+  writeFileSync(join(ws, "acme", "_manifest.json"), JSON.stringify({ inventory: {
+    "rules/a": { domain: "rules", id: "a", doc_path: "acme/rules/a.md", absent_since: "2026-12-19" },
+    "rules/b": { domain: "rules", id: "b", doc_path: "acme/rules/b.md" },
+    "rules/c": { domain: "rules", id: "c", absent_since: "2026-12-18" },
+  } }));
+  const map = absentDocs(join(ws, "acme"));
+  check("absentDocs: an entry with absent_since and a doc_path is keyed by its doc's absolute path (doc_path relative to the knowledge base's parent); others are not",
+    map.size === 1 && map.get(resolve(ws, "acme/rules/a.md"))?.key === "rules/a" && map.get(resolve(ws, "acme/rules/a.md"))?.since === "2026-12-19");
+  check("absentDocs: an unreadable or missing manifest leaves nothing out", absentDocs(join(ws, "nope")).size === 0);
+  check("absentCaveat: none for nothing left out; one sentence naming the count, the earliest date and the confirmed removal path otherwise",
+    absentCaveat([]) === null &&
+    /^2 assets the tenant's lists no longer show \(marked absent, the earliest on 2026-12-18\) are left out\./.test(absentCaveat([{ key: "x", since: "2026-12-19" }, { key: "y", since: "2026-12-18" }]) ?? "") &&
+    /^1 asset .* is left out\. .*--keys-out .*remove --keys-file/.test(absentCaveat([{ key: "x", since: "2026-12-19" }]) ?? ""));
+  removeTempDir(ws);
 }
 
 // ── Rule schedules and the run snapshot (bus F-623; owner rulings R33, R34) ──

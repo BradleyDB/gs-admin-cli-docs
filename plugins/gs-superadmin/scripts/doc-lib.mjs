@@ -383,6 +383,41 @@ export const docDirNorm = (dir) => dir.replace(/\\/g, "/").replace(/\/$/, "");
 /** @param {string} dir @param {string} stem */
 export const docPathFor = (dir, stem) => `${docDirNorm(dir)}/${stem}.md`;
 
+/**
+ * The docs a knowledge base keeps for assets its tenant's COMPLETE lists no
+ * longer show (bus F-638, owner rulings 2026-12-19: marked by `manifest.mjs
+ * absent`, entry and doc kept, the reports leave them out). The ONE reader of
+ * `absent_since` for every doc reader (deps, email, relationships, Power List
+ * gaps), so none keeps a copy of the rule. Keyed by the doc's absolute path:
+ * a recorded doc_path is relative to the workspace root, the knowledge base's
+ * parent folder (T-2 GsInventoryEntry.doc_path). An unreadable or absent
+ * manifest yields an empty map — a reader then leaves nothing out, as before.
+ * @param {string} kbDir  the knowledge base folder (holds _manifest.json)
+ * @returns {Map<string, {key: string, since: string}>}
+ */
+export function absentDocs(kbDir) {
+  /** @type {Map<string, {key: string, since: string}>} */
+  const byPath = new Map();
+  let m;
+  try { m = readJsonFile(join(kbDir, "_manifest.json")); } catch { return byPath; }
+  const base = dirname(resolve(kbDir));
+  for (const [key, e] of Object.entries(m?.inventory ?? {}))
+    if (e && typeof e.absent_since === "string" && typeof e.doc_path === "string") byPath.set(resolve(base, e.doc_path), { key, since: e.absent_since });
+  return byPath;
+}
+/**
+ * The caveat line a report prints when it left absent assets out (F-638), or
+ * null when it left none. One wording for every report.
+ * @param {Array<{key: string, since: string}>} left
+ * @returns {?string}
+ */
+export function absentCaveat(left) {
+  if (!left.length) return null;
+  const since = left.map((x) => x.since).sort()[0];
+  return `${left.length} asset${left.length === 1 ? "" : "s"} the tenant's lists no longer show (marked absent, the earliest on ${since}) ${left.length === 1 ? "is" : "are"} left out. ` +
+    "Their docs stay in the knowledge base; to remove them, list the keys with manifest.mjs absent --domain <d> --keys-out <file> and, on a yes, run remove --keys-file <file>.";
+}
+
 // Doc filename for an asset id — the single copy; import, never re-implement.
 // Beyond the charset whitelist, two Windows filename-legality rules force the
 // hash suffix (F-126): reserved DOS device names (NUL/CON/COM1/…, with or
