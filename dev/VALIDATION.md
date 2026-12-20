@@ -7105,3 +7105,64 @@ pull's price was read on the sandbox only this round (production's 19 passes are
 VERIFIED; F-624 REOPENED for wording (mechanisms 1 and 3 and arm 2 steps a to c passed) and FIXED by
 the tester's role inversion in `737d8e3`, awaiting the builder's verdict; walks: setup executed (fail:
 it reopened F-624's wording), deps-report executed.
+
+Builder, at the landing (2026-12-19): the tester's wording fix read and passed as the other role's
+verdict (Reopened note on F-624). L-V's Noticed items: (1) owner ruling R32, matched designs only
+(below); (2) setup's Data Designs pace re-written from this round's production figures; (3) WONTFIX
+for the text, the lesson written into session S's kickoff; (4) and (5) logged as F-643 and F-644,
+polish, for the next change to the guard.
+
+## F-624 at the landing — the merge caveat covers only the designs the report matched (owner ruling R32): the tester's arms (banked 2026-12-19, builder, landing of session L, branch feat/describe-overlap, PR #93; verdict at the token this re-handoff mints, on the branch)
+
+Round type: RE-VERIFICATION of one change (F-624's caveat scope, `bf500e8`) and one prose read.
+Deliver the verdicts against the bars below and stop; anything else noticed goes on the Noticed
+line. Nothing else on the branch changed since hb-20261219-01 except the bus and this file.
+Changed skill to walk: deps-report (the merge-task caveat paragraph; tester-invoked, model-invoked
+skill). Setup is not walked again: only its reference file's pace paragraph changed (arm 3 reads it).
+
+### Arm 1 — the caveat names only the designs the question matched (production)
+Tenant: PRODUCTION (the tester's last tenant; the question below is the one that matched 2
+designs in report `-4`). Login: needed (re-documenting 6 designs reads the tenant). Minutes: about
+10 (L-V: one design in full 9 s at 4 in flight; six the short way about a minute, plus three
+deps-report runs). This arm leaves 6 production designs re-documented; (d) puts them back in full
+form, so the knowledge base ends as it started (say so to the owner before starting).
+Start when: `gs-admin whoami` reads production with at least 15 minutes of token.
+Why the docs are moved: production holds all 98 designs in full form since L-V, and the loop never
+drops a merge field that was already asked, so a full doc re-documented the short way stays full.
+Steps: (a) Pick 6 designs that hold a merge (join) task: the 2 that report `-4`'s question
+(`--object company --field SfdcAccountId`) matched, and 4 it did not match. Write their 6 manifest
+keys to a JSON array file outside the KB, move their 6 doc files out of
+`prod/data-designer-designs` into a scratch folder outside the KB (a move, not a delete), mark
+the 6 keys pending with `manifest.mjs mark --keys-file <file> --status pending`, and run
+describe-batch over the same list with `--keys-file` and the default merge fields, `--limit 2`,
+until its summary reads moreRemaining false. Each new doc carries `"derived"` merge fields
+(grep), the moved copies stay in the scratch folder. (b) Invoke deps-report with the same question.
+(c) Invoke deps-report with a field term that none of the 6 designs' merge rows carries but one of
+their extract tasks does (read a doc to pick it). (d) Run the two commands (b)'s caveat prints,
+exactly as printed; then (b)'s question again.
+Pass bar, against the report's own rows (an independent count, not the caveat's numbers):
+(b) the caveat's field count equals the number of matched rows in the report that say
+"taken from task", and its design count and the work list beside the report
+(`-merge-data-designer-designs.json`, or the domain's folder name) name exactly the designs those
+rows sit in: none of the 4 unmatched designs. The time it prints is about 8 s a design.
+(c) the report matches at least one of the 6 designs and has no merge caveat and no work list.
+(d) both commands run without editing; the re-run covers only the listed designs (its summaries'
+entry counts add up to the list's length); the next report has no merge caveat and no "taken from
+task" row. BROKEN: a design in the work list with no "taken from task" row in the report, any of
+the 4 unmatched designs in the list, or a count that differs from the report's rows.
+Ask with the page open: the owner reads (b)'s caveat. Its wording is his from L-V, with "in this
+report" added (and the singular form "1 field in this report comes from a merge task … re-run
+this design" when one row is matched). Record his word on it.
+
+### Arm 2 — the suite (offline)
+Tenant: none. Login: not needed. Minutes: 1.
+Steps: `node plugins/gs-superadmin/test/tenant-deps.mjs` in C:\wt-l.
+Pass bar: ALL PASS, including the three "Merge tasks (R32, matched only)" checks.
+
+### Arm 3 — setup's Data Designs pace (read only)
+Tenant: none. Login: not needed. Minutes: 2.
+Steps: read `plugins/gs-superadmin/skills/setup/references/document-domain-notes.md`, section
+"Data Designs", the paragraph that begins "A design costs".
+Pass bar: its shipped-defaults figures are L-V's production measurement (98 designs, about 23.5
+minutes, 2861 calls, 0.49 s a call; 69 re-run in full in 821 s), and it no longer tells an admin
+to expect a re-login inside the Data Designs domain.
