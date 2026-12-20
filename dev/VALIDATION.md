@@ -6968,3 +6968,19 @@ line "CLI 1.0.14: 28 default-true boolean flag(s), 14 dropped on a command line 
 F-632)". `node plugins/gs-superadmin/test/cli-transport.mjs` exit 0, "All cli-transport checks
 passed", F-634 (2) and (3) among its PASS lines. The round's Checks line reads `battery pass` and
 the PR's checks pass on the head (F-625, F-631, F-641 arms ride the battery).
+
+**Arm 6 — PASS.** Warned first (what would appear, decline it, what to copy). `gs-admin {j..j}o p
+save` sent through the Bash tool; the owner DECLINED the rendered card and pasted it: "Hook
+PreToolUse:Bash requires confirmation for this command: Unrecognized gs-admin command (not in
+catalog v1.0.14): `gs-admin {...} (a brace expression: the shell builds words from it, and they are
+not read here)` — the installed gs-admin is 1.0.14, the catalog's own version, so this is most
+likely a typo or a command this CLI does not have. Approve only if intended. This workspace is
+read-only by default. Workspace manifests claim multiple tenants (…) — confirm `gs-admin whoami`
+targets the intended one before approving. ⚠ At least one of these tenants is PRODUCTION (recorded
+at setup) — verify the target before approving. [plugin:gs-superadmin]" — no "may be inert". The hook
+alone (a scratch driver, PreToolUse events, cwd the workspace): `gs-admin {j..j}o p save` ask, no
+caveat; `echo gs-admin {j..j}o p save` ask WITH the operand caveat ("may be inert"), as the bar asks.
+Outside the bar: `gs-admin {jo,} p save` asks with "may be inert" from the OTHER caveat ("this command
+line could not be read with certainty, and some or all of the flagged text was found only by a
+quote-blind re-scan — it may be inert"), not the operand caveat F-640 removed; R2-V measured that
+caveat on this line before R2 (Tester round @ hb-20261214-01, Arm 3's Noticed). On the Noticed line.
