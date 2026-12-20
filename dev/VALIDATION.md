@@ -6952,3 +6952,19 @@ each entry as its doc lands, so an interruption never loses more than one asset"
 of the same paragraph state the restated guarantee (calls in flight, "only the calls that were in
 flight are asked again"). R29 rejected "keeping the one-asset sentence literally". Verdict routing
 in the round's report.
+
+**Arm 5 — PASS.** No tenant call. On the production knowledge base's existing dashboard, the
+email-engagement refresh line (`dashboard.mjs refresh <dash> --kb <folder>`), each run snapshotted
+before and after (an md5 of every file under the dashboard's folder, the list of
+`.gs-superadmin/tmp/engagement` run directories, every lock file under the KB folders and
+`.gs-superadmin`): GS_SUPERADMIN_DESCRIBE_OVERLAP=16 → exit 1, `"status": "failed"`, `"error":
+"GS_SUPERADMIN_DESCRIBE_OVERLAP must be a whole number from 1 to 8 (1 is one call at a time) — unset
+it for the default (4)"`; GS_SUPERADMIN_CLI_OVERLAP=5 → exit 1, `"GS_SUPERADMIN_CLI_OVERLAP must be a
+whole number from 1 to 4 (1 is one call at a time) — unset it for the default (4)"`; both: dashboard
+files, run directories and lock files unchanged.
+
+**Arm 7 — PASS.** From C:\wt-l: `node build/flag-layer-judge.mjs` exit 0, 14 lines `DROPPED`, last
+line "CLI 1.0.14: 28 default-true boolean flag(s), 14 dropped on a command line — the known list (bus
+F-632)". `node plugins/gs-superadmin/test/cli-transport.mjs` exit 0, "All cli-transport checks
+passed", F-634 (2) and (3) among its PASS lines. The round's Checks line reads `battery pass` and
+the PR's checks pass on the head (F-625, F-631, F-641 arms ride the battery).
