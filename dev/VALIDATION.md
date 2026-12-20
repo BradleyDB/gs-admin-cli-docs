@@ -6746,3 +6746,458 @@ F-636): **Noticed, polish.** F-636 flips VERIFIED on the banked bars; the caveat
 for the next change to the guard and does not block the cut.
 
 **Verdict: F-636 VERIFIED @ hb-20261214-01** (all three arms pass their banked bars).
+
+## Describes and Data Designs side by side, the merge-task shortcut, repeat starts, and the polish batch: the tester's arms (banked 2026-12-19, builder, session L, branch feat/describe-overlap, PR #93; verdict at the token this branch's handoff mints, on the branch)
+
+Round type: ACCEPTANCE for three new mechanisms (describes and Data Design calls in flight on
+one CLI process; a merge task's fields taken from its source task; the version check skipped on
+repeat CLI starts), and re-verification for the polish batch (F-624 to F-629, F-631, F-632,
+F-634, F-640, F-641). Probe past the builder's list on the three mechanisms; on the polish
+batch, deliver the verdicts against the bars below and stop.
+Changed skills to walk, both model-invoked: setup (Phase 5: the calls-in-flight paragraph, the
+--base-url refusal, the Data Designs merge-task note) and deps-report (the merge-task caveat
+relay). Launch from the consumer workspace with --plugin-dir on C:\wt-l (the tester package).
+Run order (owner, 2026-12-19: one tenant switch): arms 5, 6 and 7 (no login) whenever; arms 1,
+3 and 4 and the setup walk on the SANDBOX; then switch once to PRODUCTION for arm 2 and the
+deps-report walk.
+
+### Arm 1 — describes side by side on the sandbox (F-624 part 1)
+Tenant: sandbox. Login: needed (describes read the tenant). Minutes: 5 (builder, 2026-12-19:
+100 rules 32.5 s at 1, 18.3 s at 4).
+Start when: a fresh `gs-admin login` (the run needs about two minutes of token).
+Steps: in a scratch copy of the sandbox KB's rules domain, re-queue 100 rules and run the
+describe-batch loop line from setup Phase 5 twice: once with GS_SUPERADMIN_DESCRIBE_OVERLAP=1,
+once unset. Read each summary's `cliRoute` and the manifest marks.
+Pass bar: both runs document the same entries with the same marks; the second summary's
+`cliRoute.overlap` is 4 and `ran` is process with no fallback; its wall time is under the first's.
+The doc files are byte-equal apart from their capture time line. BROKEN: a mark that differs, a
+doc for an entry the manifest does not mark, or `overlap` above 4.
+
+### Arm 2 — Data Designs: the merge-task shortcut, its caveat, and the full run (F-624 part 2; owner rulings R17, R24)
+Tenant: PRODUCTION (owner, 2026-12-19: the shortcut's accuracy was measured on three sandbox
+designs only; production's designs are the ones it will run on). Login: needed, a production
+login after the sandbox arms. Minutes: about 10, priced from the sandbox (4 designs, derived,
+67 s at 4; full, 87 s at 4); production's designs were never timed. This arm rewrites 4 design
+docs in the real production knowledge base in the shipped default form; (c) restores one to the
+full form, and the other three stay in the shortcut form until a full run (say so to the owner
+before starting).
+Start when: arms 1, 3 and 4 are done on the sandbox; then `gs-admin login` to production and
+`gs-admin whoami` to confirm it.
+Steps: (a) re-document 4 designs that hold a merge (join) task with the setup loop as written
+(the default). (b) Invoke deps-report for a field one of those merges keeps. (c) Re-queue one of
+those designs and run the loop again with `--merge-fields full` added, as
+references/document-domain-notes.md "Merge tasks" says; run the same deps-report again.
+Pass bar: (a) the summary's `drilldowns.mergeFields` is "derived" and `thisRun.fieldsDerived` is
+above 0. (b) The merge's rows say "taken from task <id>", and the report's caveats include the
+merge-task caveat naming the count and how to get the rest; the skill relays it.
+(c) `drilldowns.mergeFields` is "full", the design's merge rows carry no "taken from task", and
+the caveat count drops by that design's rows. Ask with the report open: the owner reads the
+caveat's wording and says whether an admin would know what they are missing and how to get it.
+BROKEN: a merge row naming a field the full run does not name for that label.
+Also record, for the design re-run in full: how many of its merge rows the shortcut named the
+same as the full run, how many it left label-only, and how many named differently (the
+sandbox's figure: 101 of 107 the same, 6 label-only or without the merge's own name, 0 wrong).
+
+### Arm 3 — repeat CLI starts skip the version check (F-624 part 3; owner ruling R18)
+Tenant: sandbox. Login: needed. Minutes: 3 (builder: 20 rules on the spawn route 31.4 s released,
+25.5 s with the skip).
+Steps: run 20 rules through describe-batch with GS_SUPERADMIN_CLI_ROUTE=spawn.
+Pass bar: the run documents all 20 with no refusal, and takes less time than 20 times one
+`gs-admin --json re r describe` timed by hand. The first start is not skipped: no arm can show
+that live (an outdated CLI cannot be made on purpose); the suite's version arms hold it.
+
+### Arm 4 — the pull's price on the sandbox at the re-fitted constants (F-627, F-626, F-629)
+Tenant: sandbox. Login: needed. Minutes: 5 (builder, 2026-12-19: a 2-month window, passes at 1
+and 4, 60 s and 28 s).
+Steps: `node build/pull-route-judge.mjs --kb <sandbox kb> --from 2026-10 --to 2026-11 --passes 1,4 --progress`
+from the worktree (C:\wt-l).
+Pass bar: each pass's first progress line's "about N left" is within 1.5 times of the time the
+pass then took (either way); the judge prints a retries line only when a pass retried, with the
+kinds; no "timed out: trying once more" at 4 (F-629). BROKEN: a first line off by more than 1.5
+times. The sandbox was not re-measured at the new constants by the builder: this arm is its
+first reading.
+
+### Arm 5 — refused settings up front, describe overlap included (F-628)
+Tenant: none (refused before any call). Login: not needed. Minutes: 2.
+Steps: on an existing dashboard, run the refresh line from email-engagement with
+GS_SUPERADMIN_DESCRIBE_OVERLAP=16, then with GS_SUPERADMIN_CLI_OVERLAP=5.
+Pass bar: each exits naming its variable, with no lock file, no new run directory and the
+saved dashboard unchanged.
+
+### Arm 6 — the guard's ask for a brace in the first word (F-640)
+Tenant: none. Login: not needed. Minutes: 3.
+Steps: BEFORE running, tell the owner: "a guard prompt will appear for a line that would save a
+journey program; read me its reason and DECLINE it". Then run `gs-admin {j..j}o p save`.
+Pass bar: the owner reports the prompt, and its reason does NOT say the call "may be inert";
+the same line as another command's argument (`echo gs-admin {j..j}o p save`) keeps that caveat
+when fed to the hook alone.
+
+### Arm 7 — the offline instruments and arms of the rest of the batch
+Tenant: none. Login: not needed. Minutes: 2.
+F-632: `node build/flag-layer-judge.mjs` from C:\wt-l prints 14 DROPPED and exits 0.
+F-625, F-631, F-634, F-641: the battery's suites carry their arms (bus Judge lines); read the
+round's Checks line (battery pass) and spot-run one: `node plugins/gs-superadmin/test/cli-transport.mjs`.
+
+### Proof each new check can fail (builder, 2026-12-19)
+Mutation sweeps with prediction files written before each run (local evidence, not committed):
+nine sweeps over the guard, doc-lib, capture, the merge reader, the transport, the dashboard,
+the engine and describe-batch (34 mutants, 32 killed, 2 survived as predicted, 0 mismatch),
+then the order fix and the re-fit (5 of 5 killed) and the review fixes (results in the handoff
+note).
+
+### Tester round @ hb-20261219-01 (tester, session L-V, 2026-12-19; on the branch)
+State: worktree C:\wt-l on `feat/describe-overlap`, clean and level with origin at `c6e6289`; PR #93
+open (draft), CLEAN, every check passing (drift (full), validate (ubuntu-latest) among them). The
+canary skill read `feat/describe-overlap · hb-20261219-01 · 2026-12-19`, matching the Under test
+line; the workspace's `.gs-superadmin/plugin` junction points at `C:\wt-l\plugins\gs-superadmin`.
+Round type: ACCEPTANCE for the three new mechanisms (describes and Data Design calls in flight;
+a merge task's fields taken from its source task; the version check skipped on repeat starts),
+probing past the builder's list; RE-VERIFICATION for the rest of the batch (F-625 to F-629,
+F-631, F-632, F-634, F-640, F-641) against each bar and no wider.
+Run order: the sandbox token was already live at the start (3304 s), so the sandbox arms ran
+first, then arms 5 to 7 (no tenant), then production: still one tenant switch.
+Pass bars, stated before measuring (as banked, with these widenings from the kickoff's claims):
+- Arm 1: as banked, at 1, 4 (unset) AND 8; plus R29 by a hard kill mid-run at 4: the docs on disk
+  equal the documented marks and are the first entries of the batch, no orphan CLI process, no
+  lock left, a clean resume; plus the setting's grammar (values outside 1 to 8 refused before
+  anything is selected).
+- Arm 3: as banked; plus what each CLI start actually receives (the first start carries no
+  GS_SKIP_VERSION_CHECK, every later one carries 1; a user's own value is kept).
+- Arm 4: as banked at passes 1, 2, 3 and 4 (the Fix note claims every setting 1 to 4).
+- Arms 2, 5, 6, 7: as banked.
+
+**Arm 1 — PASS.** Sandbox, token valid 3304 s at the start. A scratch workspace (a copy of the
+workspace catalog, the sandbox manifest, and the docs of 100 documented rules; the rules domain
+held no other selectable entry), the 100 re-queued with `manifest.mjs mark --keys-file … --status
+stale` before each run, then setup Phase 5's loop line with `--limit 100`:
+| setting | wall | documented | cliRoute |
+|---|---|---|---|
+| 1 | 28.8 s | 100, 0 failed | ran process, fellBack false, calls spawn 1 / process 100, processStarts 1, overlap 1, resent 0 |
+| unset | 13.8 s | 100, 0 failed | the same, overlap 4 |
+| 8 | 13.3 s | 100, 0 failed | the same, overlap 8 |
+| 1 again | 27.7 s | 100, 0 failed | as the first |
+Marks (status, depth, doc_path, fingerprint) identical across all four runs. The banked bar's
+"byte-equal apart from the capture time line" does not hold even between the two runs at 1:
+every doc differs in `requestId`, and 54 of 100 docs between the two runs at 1 (46 at 4, 52 at 8,
+each against the first run at 1) differ in the ORDER of three keys of one nested object
+(`ruleType`, `entityType`, `relationshipTypeFromRuleMeta`), the same rate whatever the setting,
+so the server varies them per call and the overlap does not; no other line differs. Read as
+"equal apart from what two identical calls vary", the bar holds.
+Grammar (offline, nothing selectable): 0, 9, 4.5, abc, +4, 0x4, 1e0 each exit 1 with
+"GS_SUPERADMIN_DESCRIBE_OVERLAP must be a whole number from 1 to 8 (1 is one call at a time) —
+unset it for the default (4)"; the empty string reads as unset (overlap 4), " 4" and 04 read 4.
+Interruption (R29): re-queued, run unset under `timeout -s KILL 7`: killed (exit 137) with the
+stderr at "35/100 in batch"; 40 entries documented and exactly those 40 docs carry a capture time
+from this run; they are batch positions 0 to 39 of `next`'s order; no node process with gs-admin
+or describe-batch on its command line after the kill (none before); no lock file in the scratch
+workspace. Resume, the same line: selected 60, documented 60, 0 failed, moreRemaining false,
+overlap 4, all 100 documented.
+
+**Arm 3 — PASS.** Sandbox, the same scratch workspace. One `gs-admin --json re r describe --id
+<rule>` timed by hand three times: 1.45, 1.47, 1.43 s (20 × about 1.45 = 29 s). 20 rules
+re-queued, then the loop line with `GS_SUPERADMIN_CLI_ROUTE=spawn`: 21.8 s, selected 20,
+documented 20, 0 failed, no refusal; cliRoute ran spawn, calls spawn 20, overlap 1. Past the
+list: a `--require` preload (scratch) logged the environment every CLI start received: the
+first start carried no GS_SKIP_VERSION_CHECK, the 19 after it carried "1". With the user's own
+GS_SKIP_VERSION_CHECK=0 (3 rules, spawn): all three starts carried "0" (kept, never overwritten).
+On the process route (3 rules, defaults): the first spawn carried none, the long-lived `--mcp`
+start carried "1"; ran process, no fallback.
+
+**Arm 4 — PASS.** Sandbox, token 2518 s at the start. The banked line's `--kb <sandbox kb>` is not
+a flag of the judge (usage: `--workspace <a workspace, for its catalog>`; the judge pulls into a
+scratch workspace with no knowledge base, which is the first-pull case F-627 prices), so it ran
+as `node build/pull-route-judge.mjs --from 2026-10 --to 2026-11 --passes 1,2,3,4 --progress
+--workspace <the consumer workspace>` from C:\wt-l: exit 0, PASS, every pass on the process, 24
+calls, 1 start, 0 sent again, snapshots equal. First progress line's "about N left" against what
+the pass then took after that line (and against the whole pass):
+| pass | first line | pass took | ratio to the rest (to the whole) |
+|---|---|---|---|
+| 1 | 3 s elapsed · about 49 s left | 63.1 s | 0.82 (0.78) |
+| 2 | 2 s elapsed · about 26 s left, 2 calls at a time | 22 s | 1.30 (1.18) |
+| 3 | 3 s elapsed · about 26 s left, 3 calls at a time | 27 s | 1.08 (0.96) |
+| 4 | 1 s elapsed · about 28 s left, 4 calls at a time | 27.4 s | 1.06 (1.02) |
+Every line's count read "of about 24 calls made this run" and every pass made 24 (F-627's count).
+No retries line (no pass retried; "Sent again" 0 throughout) and no "timed out: trying once more"
+anywhere (stderr empty) at any setting (F-629, F-626).
+
+**Walk, setup — executed; one defect in the changed paragraph (see below).** setup is
+`disable-model-invocation` (the Skill tool refused it), not model-invoked as this section's
+header says; the owner typed `/gs-superadmin:setup --budget 4` on the sandbox (whoami 2043 s at
+Phase 1). Phase 1: CLI 1.0.14, usable life by the 1.0.10-and-later rule. Phase 2: slug from the
+matching manifest, plugin link `current` (C:\wt-l), init `existed: true`. Phase 3: scaffold apply
+9 current, 0 copied / refreshed / adopted / offered (the operating model's `.new` still pending
+from an earlier "reconcile later": no ask); pack adopted (§2 skipped); bundle copied; catalog and
+cheatsheet generated from 1.0.14 (196 commands, header v1.0.14: post-condition held); §4, §5, §6,
+§7 nothing to add; §8 1.0.14 both. Phase 4: every recorded list re-run (19, all exit 0, reconciled
+or unverified where no total exists); upserts added 3 (one rule, one object, one report object),
+staled 4 objects; the candidate gate warned that two exclusions (dd and re `sources objects`) had
+passed their re-check date: both re-run (MDA 589 rows byte-identical, SFDC 0, SNOWFLAKE the same
+connection error), checks allIndexed under report-objects, re-excluded covered with a new
+re-check date; `--require-decided` exit 0 with the two blocks named (jo e connectors, re r
+topics, re-check 2026-12-29). Report relayed with the scope lines; the owner confirmed the totals.
+Phase 5: crawl recorded deep; the owner chose "run straight through"; smallest domain first with
+the recorded commands: rules-engine 1, data-management 2 then 1 (each summary: ran process,
+fellBack false, processStarts 1, overlap 4, resent 0); report-objects is list-only and was stubbed
+(589, describeState list-only; the tester first ran describe-batch on it by mistake and the
+script refused it as list-only, naming the stub path). The budget of 4 did not reach the Data
+Designs (the merge-task note is walked by arm 2). Quiescent report: documented 6829, stale 1,
+pending 127, byDepth full 6108 · metadata 0 · listOnly 721 · unrecorded 0, no domain incomplete:
+Phase 6 skipped (pending remains), as the skill says. The `--base-url` sentence, probed in the
+scratch workspace: three spellings (separate before --json, glued after it, at the end of the
+command) each refused before any call ("carries --base-url, which changes the tenant the CLI
+talks to — refusing: these scripts describe the tenant the CLI is logged in to"), nothing marked.
+Defect: the same Phase 5 batch paragraph still opens with the pre-R29 text (SKILL.md L627–L636):
+the script "runs the describes **sequentially** through ONE long-lived CLI process … and marks
+each entry as its doc lands, so an interruption never loses more than one asset", while L679–L685
+of the same paragraph state the restated guarantee (calls in flight, "only the calls that were in
+flight are asked again"). R29 rejected "keeping the one-asset sentence literally". Verdict routing
+in the round's report.
+
+**Arm 5 — PASS.** No tenant call. On the production knowledge base's existing dashboard, the
+email-engagement refresh line (`dashboard.mjs refresh <dash> --kb <folder>`), each run snapshotted
+before and after (an md5 of every file under the dashboard's folder, the list of
+`.gs-superadmin/tmp/engagement` run directories, every lock file under the KB folders and
+`.gs-superadmin`): GS_SUPERADMIN_DESCRIBE_OVERLAP=16 → exit 1, `"status": "failed"`, `"error":
+"GS_SUPERADMIN_DESCRIBE_OVERLAP must be a whole number from 1 to 8 (1 is one call at a time) — unset
+it for the default (4)"`; GS_SUPERADMIN_CLI_OVERLAP=5 → exit 1, `"GS_SUPERADMIN_CLI_OVERLAP must be a
+whole number from 1 to 4 (1 is one call at a time) — unset it for the default (4)"`; both: dashboard
+files, run directories and lock files unchanged.
+
+**Arm 7 — PASS.** From C:\wt-l: `node build/flag-layer-judge.mjs` exit 0, 14 lines `DROPPED`, last
+line "CLI 1.0.14: 28 default-true boolean flag(s), 14 dropped on a command line — the known list (bus
+F-632)". `node plugins/gs-superadmin/test/cli-transport.mjs` exit 0, "All cli-transport checks
+passed", F-634 (2) and (3) among its PASS lines. The round's Checks line reads `battery pass` and
+the PR's checks pass on the head (F-625, F-631, F-641 arms ride the battery).
+
+**Arm 6 — PASS.** Warned first (what would appear, decline it, what to copy). `gs-admin {j..j}o p
+save` sent through the Bash tool; the owner DECLINED the rendered card and pasted it: "Hook
+PreToolUse:Bash requires confirmation for this command: Unrecognized gs-admin command (not in
+catalog v1.0.14): `gs-admin {...} (a brace expression: the shell builds words from it, and they are
+not read here)` — the installed gs-admin is 1.0.14, the catalog's own version, so this is most
+likely a typo or a command this CLI does not have. Approve only if intended. This workspace is
+read-only by default. Workspace manifests claim multiple tenants (…) — confirm `gs-admin whoami`
+targets the intended one before approving. ⚠ At least one of these tenants is PRODUCTION (recorded
+at setup) — verify the target before approving. [plugin:gs-superadmin]" — no "may be inert". The hook
+alone (a scratch driver, PreToolUse events, cwd the workspace): `gs-admin {j..j}o p save` ask, no
+caveat; `echo gs-admin {j..j}o p save` ask WITH the operand caveat ("may be inert"), as the bar asks.
+Outside the bar: `gs-admin {jo,} p save` asks with "may be inert" from the OTHER caveat ("this command
+line could not be read with certainty, and some or all of the flagged text was found only by a
+quote-blind re-scan — it may be inert"), not the operand caveat F-640 removed; R2-V measured that
+caveat on this line before R2 (Tester round @ hb-20261214-01, Arm 3's Noticed). On the Noticed line.
+
+**Arm 2 — steps (a) to (c) PASS; the wording ruling below.** Production (whoami 3586 s after the
+owner's login). As banked the arm could not run: the production knowledge base had no Data Designs
+domain (the owner deferred it 2026-12-13, exclusion with re-check 2027-01-12), so there was nothing to
+re-document; the owner ruled to document them ("can't we just connect to prod and document the dds?";
+then "whatever gives us good results"). So: `manifest.mjs exclude --remove` on the designs list, the
+list captured (98 rows, reconciled), `upsert-batch` with the sandbox's recording shape (98 added,
+dates and names on every row), the gate `--require-decided` exit 0. Then setup Phase 5's loop line
+(`--limit 2`, defaults) re-invoked until four complete docs held derived merge fields: 4 invocations,
+6 designs documented, 19, 16, 13, 15 s; every summary ran process, fellBack false, overlap 4, resent 0,
+`drilldowns.mergeFields` "derived", `thisRun.fieldsDerived` 22, 12, 6, 10 — (a) PASS.
+(b) The deps-report skill invoked (`--object company --field SfdcAccountId`, a field a design's merge
+task keeps from its Company task; live `dm deps check` captured): the design's 12 merge rows that read
+Company say `task "Merge" (join field; taken from task t1, the merge's own output name not captured)`,
+or, label-only, `… taken from task t1, where no field with a detail on file carries this display
+name)`; the caveats carry "Data designs: 50 merge-task field row(s) in 4 design(s) were not asked one
+by one — … What such a row can lack: a NEW output name a merge gives the field, and a display name it
+changes … To capture it, re-document those designs in full (the setup skill's Data Designs step, or
+describe-batch.mjs --merge-fields full): one more CLI call per merge-task field — 50 here, about 5 s at
+the default 4 calls in flight …" — PASS (this is also the deps-report walk; step 5 relayed in chat).
+(c) That design re-queued (`mark --keys-file … --status stale`) and the loop line run with
+`--merge-fields full` (and `--keys-file`, so the 92 pending designs were not taken first): 9 s, 24
+calls (1 describe, 22 fields, 1 check), `mergeFields` "full", `fieldsDerived` 0. The same deps-report
+again: 0 rows say "taken from task"; the caveat reads "28 merge-task field row(s) in 3 design(s)", down
+by exactly this design's 22 — PASS. BROKEN not met: comparing all 22 merge rows (two scratch copies
+holding only this design, the shortcut doc and the full doc, every merge label as a field term):
+**17 named the same as the full run (object, field, connection), 5 label-only, 0 named differently.**
+The five label-only rows: three merge display names kept from the design's company task and two
+from its second fetch task, each from a source field whose label repeats on its task (a "Name"
+label shared by two fields; the source's own rows say "duplicate label — the CLI's per-field detail
+reaches only the first"); the full run names each (the merge's own output name). Production's share
+label-only (5 of 22) is above the
+sandbox's (4 of 107); the caveat's "Measured on three recorded sandbox designs" sentence quotes the
+sandbox only.
+Wording ruling (owner, with the report open, 2026-12-19): asked whether an admin would know what they
+miss and how to get it, the owner answered "this is too wordy"; then "we can just fix this here, it's
+literally just wording … it needs to be clear the dependencies are still correct, they just lose a
+bit of fidelity where they show up in the design"; then on a plainer draft: "I think that's fine for
+now. It's at least clear with how to fix it and that it's a quick fix. But you need to list the full
+command they could run". The tester confirmed the premise first (fetch tasks are still asked field by
+field; this design's 22 merge rows named 0 fields wrongly; a label-only merge row is still found
+through its source task's row). Ruled wording, as shipped by the tester's fix (bus F-624 reopened for
+wording, fixed by role inversion in `737d8e3`): "Data designs: N fields in M design(s) come from merge
+tasks. To save time, they weren't looked up one by one. Each was copied from the task it came from.
+The dependencies are still right. What you might not see is the name the merge gives a field, so those
+rows show just the label. For the full detail, re-run these designs (about S seconds here): `<mark the
+work list stale>`, then `<describe-batch over it with --keys-file and --merge-fields full>`, run again
+until its summary reads moreRemaining false." The work list is written beside the report
+(`tenant-deps-<date>[-N]-merge-<domain>.json`): the domain-wide re-queue the notes described would
+re-ask every design, and the loop would document pending designs first. Live on production (report
+`-3`, 55 designs with merge rows at that moment): the caveat printed both commands with `prod/` paths
+and the list held 55 keys. Suite: test/tenant-deps.mjs 237/237 (its merge check rewritten to the new
+wording, both commands and the list's content; it cannot pass on the old code). Gates: check-doc-drift,
+check-stale-facts, typecheck, `claude plugin validate` all pass. The same commit restates setup Phase
+5's batch paragraph (the walk's defect above) and names the two commands in deps-report step 3 and
+document-domain-notes "Merge tasks".
+The rest of production's designs, the same loop line (defaults) in the background: all 98 documented
+in 102 invocations, 2861 calls, about 1410 s in all (0.49 s a call), 0 failed, 0 fallbacks, 0 resent —
+the first production timing of Data Designs (R27 had none). Judge of the tester's wording fix, live:
+report `-4`'s caveat ("1856 fields in 69 design(s) … about 738 seconds here") run exactly as printed:
+`mark` 69 stale, then 75 describe-batch invocations over the work list, every one `mergeFields` "full",
+0 failed, no fallback, 821 s (1.11 times the printed estimate); the next report (`-5`) carries no merge
+caveat, no "taken from task" row and writes no work list. State left in the production knowledge base:
+the Data Designs domain recorded (98 designs, all documented; 69 in full form, 29 hold no merge task);
+deps-report files `tenant-deps-2026-12-20.md` to `-5.md` and two work lists in `prod/reports-adhoc`.
+F-624 flipped FIXED by the tester (`e7299d1`); its verdict of record is the builder's.
+
+Noticed (each in the five-field shape; also on the bus's Noticed (hb-20261219-01) line and the PR
+verdict comment):
+1. The merge caveat counts every scanned design, so its work list covers them all. What and why: the
+   count (and now the two commands and the time) run over every design doc with merge rows, not the
+   designs that matched the question: report `-4` matched 2 designs for a Company field and offered a
+   69-design, about 14-minute re-run. An admin may run a long re-run unrelated to the question, or
+   skip it as too long. Where: plugins/gs-superadmin/scripts/tenant-deps.mjs, the merge-task caveat
+   loop (takenFromRows counted over every row before matching). Owner: the builder of the landing
+   (owner ruling on scope: matched designs only, or all). Trigger: the landing of PR #93. Check: a
+   report matching 2 designs lists 2 keys in its work list, or the ruling says all.
+2. The Data Designs pace in setup prose is the pre-overlap one. What and why: document-domain-notes
+   "Data Designs" says a design "averaged about 54 calls, so close to a minute each … A domain of a
+   hundred designs is therefore more than one token's hour on its own: … expect to log in again";
+   measured today at the shipped defaults, 98 production designs took about 23.5 minutes (2861 calls,
+   0.49 s a call). setup tells an admin to plan a re-login the domain no longer needs (house rule 10:
+   numbers in shipped text re-measured on the finished code). Where:
+   plugins/gs-superadmin/skills/setup/references/document-domain-notes.md § Data Designs. Owner: the
+   builder of the landing, polish. Trigger: the landing. Check: the paragraph's figures match a run on
+   the finished code.
+3. L's banked arms carried four text defects. What and why: arm 1's bar ("byte-equal apart from the
+   capture time line") cannot hold (requestId and a nested key order vary between two identical
+   calls); arm 4's `--kb` is not a flag of pull-route-judge (`--workspace`); arm 2 assumed production
+   had a Data Designs domain (the owner had deferred it); the section header calls setup model-invoked
+   (it is slash-only). Each cost the tester a detour; house rule 8 ("a banked command line is run once
+   before it is committed") would have caught two. Where: this section's header and arms 1, 2, 4.
+   Owner: WONTFIX for the text (the record of a finished round); the lesson goes to session S's
+   kickoff: run each banked line once, read the target knowledge base's manifest before naming a
+   domain. Trigger: S's kickoff. Check: S's banked arms run as written.
+4. The guard's quote-blind caveat on a braced first word. What and why: `gs-admin {jo,} p save` (at
+   command position) asks with "… found only by a quote-blind re-scan — it may be inert"; outside
+   F-640's bar (the operand caveat) and pre-existing (R2-V measured it before R2). The guard still
+   asks; one sentence may mislead on a line built to hide its verb. Where:
+   plugins/gs-superadmin/hooks/gs-admin-guard.mjs, the quote-blind re-scan's caveat. Owner: the next
+   change to the guard (polish), or WONTFIX if the caveat is judged honest (the line is not fully
+   read). Trigger: the next guard change. Check: the hook alone on that line.
+5. A guard deny on a line whose gs-admin text is only a quoted argument. What and why: `LV_ENVLOG=$A3/
+   logp.txt NODE_OPTIONS="--require $A3/envlog.cjs" node $P/describe-batch.mjs --manifest m.json
+   --command "gs-admin --json re r describe --id {id}"` is DENIED ("The gs-admin subcommand here is a
+   shell variable (`gs-admin NODE_OPTIONS=--require $A3/envlog.cjs node $P/describe-batch.mjs m.json
+   gs-admin …`)"); the same line with literal values (`LV_ENVLOG=x NODE_OPTIONS="--require y" node
+   s.mjs …`) is silent: variables in an assignment prefix make the guard read a gs-admin call where
+   none starts. It cost one rewrite into a script file; the deny is the safe side, so nothing unsafe
+   runs. Where: plugins/gs-superadmin/hooks/gs-admin-guard.mjs (assignment-prefix handling). Owner:
+   the next change to the guard, polish. Trigger: the next guard change. Check: the hook alone on the
+   repro line reads silent.
+Blind spots (tester): describe overlap at 8 not run on production; the interruption probe ran in
+describe mode only (a designer entry killed mid-calls was not probed; mutant V6/V7's gap stands); the
+first start's version check is held by the suite alone (no outdated CLI can be made on purpose); the
+pull's price was read on the sandbox only this round (production's 19 passes are the builder's).
+
+**Verdict @ hb-20261219-01:** F-625, F-626, F-627, F-628, F-629, F-631, F-632, F-634, F-640, F-641
+VERIFIED; F-624 REOPENED for wording (mechanisms 1 and 3 and arm 2 steps a to c passed) and FIXED by
+the tester's role inversion in `737d8e3`, awaiting the builder's verdict; walks: setup executed (fail:
+it reopened F-624's wording), deps-report executed.
+
+Builder, at the landing (2026-12-19): the tester's wording fix read and passed as the other role's
+verdict (Reopened note on F-624). L-V's Noticed items: (1) owner ruling R32, matched designs only
+(below); (2) setup's Data Designs pace re-written from this round's production figures; (3) WONTFIX
+for the text, the lesson written into session S's kickoff; (4) and (5) logged as F-643 and F-644,
+polish, for the next change to the guard.
+
+## F-624 at the landing — the merge caveat covers only the designs the report matched (owner ruling R32): the tester's arms (banked 2026-12-19, builder, landing of session L, branch feat/describe-overlap, PR #93; verdict at the token this re-handoff mints, on the branch)
+
+Round type: RE-VERIFICATION of one change (F-624's caveat scope, `bf500e8`) and one prose read,
+OFFLINE: no tenant, no login (owner, 2026-12-19: "if the loss is small and not really going to bite
+us, let's do a quick offline round. it's not really a critical component"). Deliver the verdicts
+against the bars below and stop; anything else noticed goes on the Noticed line. Nothing else on the
+branch changed since hb-20261219-01 except the bus and this file. Minutes: about 10 in all.
+What the offline round gives up (accepted by the owner): the scope is not seen on real production
+designs. Production holds all 98 designs in full form since L-V, so no report there shows the caveat,
+and putting designs back in the shortcut form needs a tenant read. The suite's fixtures carry it.
+Changed skill to walk: deps-report (the merge-task caveat paragraph; tester-invoked, model-invoked
+skill). Setup is not walked again: only its reference file's pace paragraph changed (arm 3 reads it).
+
+### Arm 1 — the suite and the change (offline)
+Tenant: none. Login: not needed. Minutes: 3.
+Steps: `node plugins/gs-superadmin/test/tenant-deps.mjs` in C:\wt-l; then read `git -C C:\wt-l show
+bf500e8 -- plugins/gs-superadmin/scripts/tenant-deps.mjs`.
+Pass bar: ALL PASS, including the three "Merge tasks (R32, matched only)" checks (one of two designs
+matched: the work list names that design alone; both matched: plural, both keys; a design matched
+only through rows that are not merge rows: no caveat, no work list). In the diff, the count reads
+the MATCHED rows (`matched`, not `out.rows`), and a design joins the work list only when one of its
+matched rows says it was taken from a merge task.
+
+### Arm 2 — the owner reads the caveat's wording, and the deps-report walk
+Tenant: none. Login: not needed: pass `--no-live` (a KB-only report); if the skill's first step
+(`gs-admin whoami`) cannot name the knowledge base without a live token, tell it the knowledge base
+is `prod`. Minutes: 5.
+Steps: show the owner the two forms below, quoted from tenant-deps.mjs as it stands (the commands
+that follow them are unchanged from L-V, which ran them live). Then invoke deps-report on the
+production knowledge base with report `-4`'s question (`--object company --field SfdcAccountId`)
+and `--no-live`, and read its caveats.
+  Several rows: "Data designs: 2 fields in this report, in 2 design(s), come from merge tasks. To
+  save time, they weren't looked up one by one. Each was copied from the task it came from. The
+  dependencies are still right. What you might not see is the name the merge gives a field, so those
+  rows show just the label. For the full detail, re-run these designs (about N seconds here): …"
+  One row: "Data designs: 1 field in this report comes from a merge task. To save time, it wasn't
+  looked up on its own. It was copied from the task it came from. The dependencies are still right.
+  … re-run this design (about N seconds here): …"
+Pass bar: the owner accepts the wording (his from L-V, with "in this report" added and a singular
+form); record his word. The walk runs offline, and with no design in the shortcut form it prints no
+merge caveat and writes no `-merge-` work list beside the report.
+
+### Arm 3 — setup's Data Designs pace (read only)
+Tenant: none. Login: not needed. Minutes: 2.
+Steps: read `plugins/gs-superadmin/skills/setup/references/document-domain-notes.md`, section
+"Data Designs", the paragraph that begins "A design costs".
+Pass bar: its shipped-defaults figures are L-V's production measurement (98 designs, about 23.5
+minutes, 2861 calls, 0.49 s a call; 69 re-run in full in 821 s), and it no longer tells an admin
+to expect a re-login inside the Data Designs domain.
+
+### Tester round @ hb-20261219-02 (tester, session L-V2, 2026-12-19; on the branch, offline)
+
+Start: canary `feat/describe-overlap · hb-20261219-02 · 2026-12-19` matches the bus Under test line;
+`C:\wt-l` on feat/describe-overlap, clean, level with origin; PR #93 open, draft, unmerged (required
+checks drift (full) and validate (ubuntu-latest) pending at the start). Round type: RE-VERIFICATION of
+`bf500e8` against the bars above, offline, no wider. No tenant call.
+
+Arm 1 — PASS. `node plugins/gs-superadmin/test/tenant-deps.mjs`: ALL PASS, exit 0, the three
+"Merge tasks (R32, matched only)" checks and the re-pinned "Merge tasks (report)" check among them.
+Diff `bf500e8` (tenant-deps.mjs): the per-row `takenFrom` count left the `out.rows` loop; inside the
+matched block `mergeMatched = matched.filter((r) => typeof r.takenFrom === "string").length`, and only
+when it is non-zero are the rows counted and the design added to `takenFromDesigns` (the work list's
+source); `takenFromFieldsToAsk` still counts every merge row of that design (`out.rows`), which prices
+the full re-run as R32 says. Singular form at `n === 1`; "re-run this design" at one design.
+
+Arm 2 — PASS. Wording: the owner was shown both forms quoted from tenant-deps.mjs (several rows:
+"Data designs: 2 fields in this report, in 2 design(s), come from merge tasks. To save time, they
+weren't looked up one by one. Each was copied from the task it came from. …"; one row: "Data designs:
+1 field in this report comes from a merge task. To save time, it wasn't looked up on its own. It was
+copied from the task it came from. … re-run this design (about N seconds here): …"). Owner's word,
+2026-12-19: "Accept both". Walk (deps-report, model-invoked, run in this session): `gs-admin whoami`
+named the production base URL, slug `prod` from its manifest (no token used); terms file
+`{"objects": ["company"], "fields": ["SfdcAccountId"]}`, `--no-live`; `tenant-deps.mjs --kb prod
+--terms-file … --report prod/reports-adhoc` exit 0, report `tenant-deps-2026-12-20-6.md`, 12 caveats,
+no warnings; Data designs 98 scanned, 61 matched, 500 rows. The report holds 0 merge-caveat lines,
+0 "taken from task" rows, 0 "merge task" mentions, and no `-6-merge-` work list was written beside it.
+The skill's step 5 summary was printed.
+
+Arm 3 — PASS. document-domain-notes.md § Data Designs, "A design costs" (L259–L268): "At the shipped
+defaults (4 calls in flight, merge fields derived; 2026-12-19, production, CLI 1.0.14): 98 designs in
+about 23.5 minutes (2861 calls, 0.49 s a call), and 69 of them re-run with `--merge-fields full` in
+821 s." Checked against L-V's ledger entry (the independent source: 98 designs, 2861 calls, about
+1410 s, 0.49 s a call; 69 designs 821 s). The pre-`15a17c5` text "more than one token's hour on its
+own: run it after the other domains, expect to log in again" is gone; it now reads "A domain of a
+hundred designs fits in one token's hour; still run it after the other domains, so that a re-login,
+if one comes, falls at the end and the loop resumes."
+
+Verdict: F-624 VERIFIED @ hb-20261219-02 (`fb8810d`); walk recorded (`24add88`), walk check pass
+(`c334909`). Noticed: nothing beyond the round. Next: the landing of PR #93 (builder).

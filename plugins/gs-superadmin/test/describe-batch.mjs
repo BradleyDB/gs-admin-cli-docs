@@ -57,6 +57,10 @@ const MANIFEST = join(SCRIPTS, "manifest.mjs");
   if (at > -1) process.env.GS_SUPERADMIN_CLI_ROUTE = process.argv[at + 1] ?? "";
 }
 const SUITE_ROUTE = process.env.GS_SUPERADMIN_CLI_ROUTE || "process (the default)";
+// Every arm above "D-4" is the ONE-AT-A-TIME specification: its call counts,
+// orders and stops are exact, so the suite runs it with one call in flight
+// unless the invocation says otherwise. The D-4 arms name their own number.
+process.env.GS_SUPERADMIN_DESCRIBE_OVERLAP ??= "1";
 const ROOT = join(tmpdir(), `gs-superadmin-describe-batch-${process.pid}`);
 rmSync(ROOT, { recursive: true, force: true });
 mkdirSync(ROOT, { recursive: true });
@@ -90,6 +94,10 @@ function batch(args, env) {
   try { json = JSON.parse(res.stdout); } catch { /* failure path */ }
   return { code: res.status, json, stderr: res.stderr.trim() };
 }
+
+// The corpus and CP-7 designer arms are the FIELD-BY-FIELD specification (the committed DESIGN_COMPOSITE fixture
+// asks every merge-task field), so they run with `--merge-fields full`; the default has its own arms ("Merge tasks").
+function batchFull(args, env) { return batch([...args, "--merge-fields", "full"], env); }
 
 // ── Fixtures: workspace catalog, manifest, fake CLI ──────────────────────────
 mkdirSync(join(ROOT, ".gs-superadmin"), { recursive: true });
@@ -419,6 +427,12 @@ const REC_OUT = join(ROOT, "acme-sbx", "re-recorded");
 r = batch(["--domain", "re-recorded", "--out-dir", REC_OUT, "--bin", FAKE]);
 check("recipe: recorded command used when --command omitted", r.code === 0 && r.json?.commandSource === "recorded" && r.json?.documented === 1, r);
 check("recipe: doc proves the recorded template ran", readFileSync(join(REC_OUT, "rec-1.md"), "utf8").includes("re r describe --id rec-1"), null);
+// Bus F-641 (R26): a RECORDED command is untrusted input like a given one — one that points the CLI at another
+// tenant is refused by the same gate, nothing called or marked.
+manifest("upsert-batch", ["--file", recFile, "--domain", "re-hosted", "--id-field", "ruleId", "--name-field", "name", "--describe-command", "gs-admin --json --base-url https://acme--other.gainsightcloud.com re r describe --id {id}"]);
+r = batch(["--domain", "re-hosted", "--out-dir", join(ROOT, "acme-sbx", "re-hosted"), "--bin", FAKE]);
+check("recipe F-641: a recorded command carrying --base-url is refused by the gate (the tenant it would describe is not the one logged in)",
+  r.code === 1 && /carries --base-url, which changes the tenant the CLI talks to — refusing/.test(r.stderr) && JSON.parse(readFileSync(M, "utf8")).inventory["re-hosted/rec-1"]?.status === "pending", r);
 // gate-3 F-346: `--describe-command none` is the recorded LIST-ONLY decision —
 // never a template to spawn. With no --command the script refuses and names
 // the recording; an explicit --command still wins (the operator's override).
@@ -964,7 +978,9 @@ check(
   };
   writeFileSync(FX, JSON.stringify(fx));
   const ENV = { FAKE_DD: FX, FAKE_DD_LOG: LOG };
-  const dd = (args, env = {}) => batch(["--domain", "data-designer", "--out-dir", DD_OUT, "--bin", FAKE, ...args], { ...ENV, ...env });
+  // These arms are the FIELD-BY-FIELD specification (every merge-task field asked), so they name `--merge-fields full`;
+  // the default (a merge's fields taken from its source tasks, R17/R24) has its own arms, "Merge tasks", below.
+  const dd = (args, env = {}) => batch(["--domain", "data-designer", "--out-dir", DD_OUT, "--bin", FAKE, ...(args.includes("--doc-mode") ? [] : ["--merge-fields", "full"]), ...args], { ...ENV, ...env });
   const argLines = () => (existsSync(LOG) ? readFileSync(LOG, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
   const resetLog = () => rmSync(LOG, { force: true });
   const fenceOf = (file) => { const t = readFileSync(join(DD_OUT, file), "utf8"); const m = /```json\n([\s\S]*?)\n```/.exec(t); return { text: t, payload: JSON.parse(m[1]) }; };
@@ -1173,6 +1189,50 @@ check(
     check("F-602 sibling (--upgrade): the next --upgrade run resumes and completes it (depth full)",
       r.json?.documented === 1 && r.json?.drilldowns?.resumedEntries === 1 && invOf("data-designer/dd-1").depth === "full", [r.json, invOf("data-designer/dd-1")]);
   }
+
+  // ── Merge tasks (owner rulings R17, R24; bus F-624 part 2) ─────────────
+  // The DEFAULT: a merge (join) task's fields are not asked one by one — a
+  // merge keeps fields of its source tasks and adds none — so each is recorded
+  // `derived`, naming the source task its `Fields (<id>)` row names; extract,
+  // union, transform and pivot tasks keep asking field by field. `--merge-fields
+  // full` asks every one, as before. dd-1: extract t1 (two fields, one with a
+  // duplicate), merge t2 keeping two of t1's.
+  {
+    const plain = (args, env = {}) => batch(["--domain", "data-designer", "--out-dir", DD_OUT, "--bin", FAKE, ...args], { ...ENV, ...env });
+    manifest("mark", ["--key", "data-designer/dd-1", "--status", "stale"]);
+    rmSync(join(DD_OUT, "dd-1.md"), { force: true });
+    resetLog();
+    r = plain(["--limit", "1"]);
+    const d = fenceOf("dd-1.md");
+    const kbD = d.payload.data._kb;
+    const fieldCalls = argLines().filter((a) => a.includes("--field"));
+    check("Merge tasks (default): the merge task's fields are recorded DERIVED from the source task its Fields row names, with NO per-field call — the extract task's fields are still asked one by one",
+      r.json?.documented === 1 && r.json?.drilldowns?.mergeFields === "derived" && kbD?.fields?.t2?.ARR?.status === "derived" && kbD.fields.t2.ARR.from === "t1" && kbD.fields.t2.Name?.status === "derived" &&
+        kbD.fields.t1.ARR?.status === "ok" && kbD.fields.t1.Name?.status === "ok" && fieldCalls.length === 2 && !fieldCalls.some((a) => a.join(" ").includes("--task-id t2")) &&
+        r.json?.drilldowns?.thisRun?.fieldsDerived === 2 && r.json?.drilldowns?.spawnsUsed === 5,
+      { drilldowns: r.json?.drilldowns, fields: kbD?.fields, fieldCalls });
+    check("Merge tasks (default): the entry is COMPLETE and documented, and the provenance line SAYS the merge fields were taken from their source tasks, what that loses, and how to get them asked",
+      invOf("data-designer/dd-1").status === "documented" && !/INCOMPLETE/.test(d.text) &&
+        /2 merge-task field\(s\) taken from their source tasks \(not asked one by one; a merge's own new output names are not captured — re-document with --merge-fields full for them\)/.test(d.text),
+      d.text.split("\n")[2]);
+    r = plain(["--statuses", "documented", "--if-changed", "--limit", "1"]);
+    check("Merge tasks (default): --if-changed skips the derived composite of the same content (it is complete in this mode)", r.json?.skippedUnchanged === 1, r.json);
+    resetLog();
+    r = plain(["--statuses", "documented", "--if-changed", "--limit", "1", "--merge-fields", "full"]);
+    const full = fenceOf("dd-1.md");
+    check("Merge tasks (--merge-fields full): --if-changed does NOT skip a composite that took fields from their source tasks; the run asks ONLY the merge's fields (the extract's stay as they are) and the composite is then the one a field-by-field run writes in one go",
+      r.json?.skippedUnchanged === 0 && r.json?.documented === 1 && r.json?.drilldowns?.mergeFields === "full" && r.json?.drilldowns?.spawns?.field === 2 && r.json?.drilldowns?.spawns?.task === 0 &&
+        argLines().filter((a) => a.includes("--field")).every((a) => a.join(" ").includes("--task-id t2")) &&
+        normKb(full.payload.data._kb) === normKb(kb1),
+      { drilldowns: r.json?.drilldowns, kb: full.payload.data._kb });
+    r = plain(["--statuses", "documented", "--if-changed", "--limit", "1"]);
+    check("Merge tasks (default after full): a composite whose merge fields were asked is kept as it is and skipped — the default never throws detail away",
+      r.json?.skippedUnchanged === 1 && fenceOf("dd-1.md").payload.data._kb.fields.t2.ARR.status === "ok", r.json);
+    const bad = plain(["--limit", "1", "--merge-fields", "some"]);
+    check('Merge tasks: --merge-fields takes "derived" or "full", anything else refused by name', bad.code === 1 && /--merge-fields must be "derived"/.test(bad.stderr), bad);
+    const notDd = batch(["--domain", "rules-engine-rules", "--out-dir", join(ROOT, "acme-sbx", "rules-engine-rules"), "--bin", FAKE, "--command", DESCRIBE, "--limit", "0", "--merge-fields", "full"]);
+    check("Merge tasks: --merge-fields outside the designer doc-mode is refused", notDd.code === 1 && /--merge-fields applies only to the designer doc-mode/.test(notDd.stderr), notDd);
+  }
 }
 
 // ── DB-2 (F-456): the read-shape gate reads the catalog's actionKey ──────────
@@ -1326,6 +1386,12 @@ check(
     check(`F-458 sibling: literal ${lit} (${label}) aborts as auth on the first spawn with nothing marked`,
       spawns() === 1 && r.json?.aborted?.reason === "auth" && r.json?.aborted?.after === 1 && r.json?.failed === 0 && isDeepStrictEqual(statusCounts(`re-auth-lit${lit}`), { pending: 2 }), { spawns: spawns(), json: r.json });
   }
+  // At four in flight, a run whose route is not yet settled asks for nothing ahead (review, 2026-12-19): the first
+  // call meets the dead token and is the only call made — never three more CLI starts on the same dead token.
+  run = fresh("re-auth-ahead", 6);
+  r = run({ FAKE_AUTH_AFTER: "0", GS_SUPERADMIN_DESCRIBE_OVERLAP: "4" });
+  check("calls in flight: at 4, a token dead on the run's FIRST call aborts as auth after that one call — nothing was asked ahead while the route was undecided",
+    spawns() === 1 && r.json?.aborted?.reason === "auth" && r.json?.aborted?.after === 1 && isDeepStrictEqual(statusCounts("re-auth-ahead"), { pending: 6 }), { spawns: spawns(), json: r.json });
   // The auth check precedes the consecutive count: 4 real failures, then the token dies.
   run = fresh("re-auth-after-fails", 8);
   r = run({ FAKE_FAIL_PATTERN: "FFFFS", FAKE_AUTH_AFTER: "4" });
@@ -1432,7 +1498,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
   writeFileSync(corpusList, JSON.stringify({ data: [{ templateId: DD.templateId, name: DD.template.data.name }] }));
   manifest("upsert-batch", ["--file", corpusList, "--domain", "data-designer-corpus", "--id-field", "templateId", "--name-field", "name"]);
   const CORPUS_OUT = join(ROOT, "acme-sbx", "data-designer-corpus");
-  const r = batch(["--domain", "data-designer-corpus", "--out-dir", CORPUS_OUT, "--bin", FAKE_DD_CLI, "--command", "gs-admin --json dd t describe --template-id {id}"]);
+  const r = batchFull(["--domain", "data-designer-corpus", "--out-dir", CORPUS_OUT, "--bin", FAKE_DD_CLI, "--command", "gs-admin --json dd t describe --template-id {id}"]);
   check("corpus tenet: the tracer's fake CLI + DESIGNER_DRILLDOWN drive the real designer doc-mode to a complete composite", r.code === 0 && r.json?.docMode === "designer" && r.json?.documented === 1 && r.json?.drilldowns?.budgetExhausted === false, r);
   const docText = readFileSync(join(CORPUS_OUT, `${DD.templateId}.md`), "utf8");
   const fence = docText.split("```json")[1]?.split("```")[0] ?? "";
@@ -1457,7 +1523,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     const domain = `data-designer-corpus-r${n}`;
     manifest("upsert-batch", ["--file", corpusList, "--domain", domain, "--id-field", "templateId", "--name-field", "name"]);
     const out = join(ROOT, "acme-sbx", domain);
-    const rr = batch(["--domain", domain, "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", "gs-admin --json dd t describe --template-id {id}"], { FAKE_DD_OVERRIDE: sparsePath, FAKE_DD_REFUSAL: template });
+    const rr = batchFull(["--domain", domain, "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", "gs-admin --json dd t describe --template-id {id}"], { FAKE_DD_OVERRIDE: sparsePath, FAKE_DD_REFUSAL: template });
     let f = null;
     try { f = JSON.parse(readFileSync(join(out, `${DD.templateId}.md`), "utf8").split("```json")[1].split("```")[0]).data._kb.fields[goneTask][goneLabel]; } catch { /* asserted below */ }
     check(`F-593 corpus fake (${cli}): the tracer's fake CLI prints this wording for a field it lacks, and the real doc-mode records the gap PERMANENT with the entry documented`,
@@ -1484,7 +1550,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
   const kbOf = (out) => { try { return JSON.parse(readFileSync(join(out, `${DSN.configId}.md`), "utf8").split("```json")[1].split("```")[0]).data; } catch { return null; } };
   register("zz-designs");
   const OUT_D = join(ROOT, "acme-sbx", "zz-designs");
-  const r = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD]);
+  const r = batchFull(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD]);
   const taskN = Object.keys(DSN.tasks).length;
   const fieldN = Object.values(DSN.fields).reduce((a, m) => a + Object.keys(m).length, 0);
   check("CP-7 mode: a describe that resolves to `data-designer designs describe` gets the designer doc-mode by default (no --doc-mode, a domain of another name) and documents the design in one pass",
@@ -1511,7 +1577,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     const domain = `zz-designs-ib-${name}`;
     register(domain);
     const out = join(ROOT, "acme-sbx", domain);
-    const rr = batch(["--domain", domain, "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", CMD, ...extra], env);
+    const rr = batchFull(["--domain", domain, "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", CMD, ...extra], env);
     return { rr, out, domain, kb: kbOf(out)?._kb ?? null, text: existsSync(join(out, `${DSN.configId}.md`)) ? readFileSync(join(out, `${DSN.configId}.md`), "utf8") : "" };
   };
   {
@@ -1531,7 +1597,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
           new RegExp(`^1 of ${taskN + fieldN + 1} drilldown\\(s\\) failed \\(retryable\\); doc kept`).test(entry.error ?? "") && /dependency check failed \(retried next run\)/.test(f.text) && /INCOMPLETE/.test(f.text),
         { summary: f.rr.json, inbound: f.kb?.inbound, entry });
       // …and the next run asks again and completes, re-spending nothing else.
-      const again2 = batch(["--domain", f.domain, "--out-dir", f.out, "--bin", FAKE_DD_CLI, "--command", CMD]);
+      const again2 = batchFull(["--domain", f.domain, "--out-dir", f.out, "--bin", FAKE_DD_CLI, "--command", CMD]);
       check(`CP-7 e inbound (${name}): the next run retries ONLY the dependency check (one design describe, one check, no task or field call) and the entry documents`,
         again2.json?.documented === 1 && again2.json?.drilldowns?.spawns?.describe === 1 && again2.json?.drilldowns?.spawns?.inbound === 1 && again2.json?.drilldowns?.spawns?.task === 0 && again2.json?.drilldowns?.spawns?.field === 0 && kbOf(f.out)?._kb?.inbound?.status === "ok", again2.json ?? again2.stderr);
     }
@@ -1552,7 +1618,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
         cut.kb?.inbound?.status === "ok" && Object.values(cut.kb.tasks).every((t) => t.status === "pending"), { summary: cut.rr.json, tasks: cut.kb?.tasks });
     // …and resuming that UNFINISHED design keeps the answer it already has:
     // no second check, even though the tenant would now answer differently.
-    const resumed = batch(["--domain", cut.domain, "--out-dir", cut.out, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_DEPS: "none" });
+    const resumed = batchFull(["--domain", cut.domain, "--out-dir", cut.out, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_DEPS: "none" });
     check("CP-7 e re-ask (control): a run RESUMING a budget-cut design does not ask the check again — 0 dependency calls, the stored 2 dependents kept, the tasks and fields finished, the entry documented",
       resumed.json?.documented === 1 && resumed.json?.drilldowns?.resumedEntries === 1 && resumed.json?.drilldowns?.spawns?.inbound === 0 && resumed.json?.drilldowns?.spawns?.task === taskN && kbOf(cut.out)?._kb?.inbound?.dependents?.length === 2,
       { summary: resumed.json, inbound: kbOf(cut.out)?._kb?.inbound });
@@ -1585,7 +1651,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
   // holds for designs): the modified keys are dropped, "?" and `_index` are
   // hashed. An unchanged design is skipped on the next --if-changed run.
   manifest("mark", ["--key", `zz-designs/${DSN.configId}`, "--status", "stale"]);
-  const again = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD, "--if-changed"]);
+  const again = batchFull(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD, "--if-changed"]);
   check("CP-7 fingerprint: an unchanged design with a complete composite is skipped by --if-changed (one design-level spawn, no drilldown re-spent)",
     again.json?.skippedUnchanged === 1 && again.json?.documented === 0 && again.json?.drilldowns?.spawns?.task === 0 && again.json?.drilldowns?.spawns?.field === 0, again.json ?? again.stderr);
   // …but a complete composite with NO dependency check on file (a design doc
@@ -1599,7 +1665,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     delete fenced.data._kb.inbound;
     writeFileSync(p, `${head}\`\`\`json\n${JSON.stringify(fenced, null, 2)}\n\`\`\`${rest.split("```").slice(1).join("```")}`);
     manifest("mark", ["--key", `zz-designs/${DSN.configId}`, "--status", "stale"]);
-    const owed = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD, "--if-changed"]);
+    const owed = batchFull(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD, "--if-changed"]);
     check("CP-7 e fingerprint: an unchanged design whose doc carries no dependency check is NOT skipped by --if-changed — the run makes the one owed call (no task or field re-spent) and the doc then carries the answer",
       owed.json?.skippedUnchanged === 0 && owed.json?.documented === 1 && owed.json?.drilldowns?.spawns?.inbound === 1 && owed.json?.drilldowns?.spawns?.task === 0 && owed.json?.drilldowns?.spawns?.field === 0 && kbOf(OUT_D)?._kb?.inbound?.status === "ok",
       owed.json ?? owed.stderr);
@@ -1610,7 +1676,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
   {
     manifest("mark", ["--key", `zz-designs/${DSN.configId}`, "--status", "stale"]);
     const before = kbOf(OUT_D)?._kb?.inbound;
-    const re = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_DEPS: "none" });
+    const re = batchFull(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_DEPS: "none" });
     const after = kbOf(OUT_D)?._kb?.inbound;
     check("CP-7 e re-ask: re-documenting a complete, unchanged design without --if-changed makes one design describe and ONE dependency check, no task or field call, and the doc carries the NEW answer (2 dependents before, none now)",
       re.json?.documented === 1 && re.json?.drilldowns?.resumedEntries === 1 && re.json?.drilldowns?.spawns?.inbound === 1 && re.json?.drilldowns?.spawns?.task === 0 && re.json?.drilldowns?.spawns?.field === 0 &&
@@ -1623,7 +1689,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     const statusOf = () => JSON.parse(readFileSync(M, "utf8")).inventory[`zz-designs/${DSN.configId}`]?.status;
     const held = kbOf(OUT_D)?._kb?.inbound; // the `none` answer of the re-ask above
     stale();
-    const failed = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_DEPS: "fail" });
+    const failed = batchFull(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_DEPS: "fail" });
     const afterFail = kbOf(OUT_D)?._kb?.inbound;
     const lineFail = readFileSync(join(OUT_D, `${DSN.configId}.md`), "utf8").split("\n")[2];
     check("CP-7 e re-check (fails): the answer on file is KEPT with its own date, the failed attempt is noted beside it (record, provenance line, a run counter of its own), and the entry stays documented — never a stored answer replaced by `failed`",
@@ -1632,11 +1698,11 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
         /0 dependent\(s\) as of .* \(a re-check on \d{4}-\d\d-\d\dT[^ ]* failed; this earlier answer is kept\)/.test(lineFail) && !/INCOMPLETE/.test(lineFail) && statusOf() === "documented",
       { summary: failed.json, afterFail, lineFail });
     stale();
-    const dead = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_DEPS: "auth" });
+    const dead = batchFull(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_DEPS: "auth" });
     const afterDead = kbOf(OUT_D)?._kb?.inbound;
     check("CP-7 e re-check (token): the token dying on a re-check aborts the run as auth with the answer on file untouched (same date, same rows, still ok) and the entry left as it was",
       dead.json?.aborted?.reason === "auth" && dead.json?.documented === 0 && afterDead?.status === "ok" && afterDead.capturedAt === held?.capturedAt && statusOf() === "stale", { summary: dead.json, afterDead });
-    const healed = batch(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD]);
+    const healed = batchFull(["--domain", "zz-designs", "--out-dir", OUT_D, "--bin", FAKE_DD_CLI, "--command", CMD]);
     const afterHeal = kbOf(OUT_D)?._kb?.inbound;
     check("CP-7 e re-check (answers again): the next answer replaces the record whole — new date, 2 dependents, the failed-attempt note gone",
       healed.json?.documented === 1 && afterHeal?.status === "ok" && afterHeal.dependents.length === 2 && afterHeal.capturedAt !== held?.capturedAt && afterHeal.recheckFailed === undefined, { afterHeal });
@@ -1647,14 +1713,26 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     const log = join(ROOT, "dsn-argv.log");
     register("zz-designs-argv");
     const out = join(ROOT, "acme-sbx", "zz-designs-argv");
-    const rr = batch(["--domain", "zz-designs-argv", "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", "gs-admin --json --base-url https://acme--sbx.gainsightcloud.com dd d describe --config-id {id}"], { FAKE_DD_LOG: log });
+    const rr = batchFull(["--domain", "zz-designs-argv", "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", "gs-admin --json --skip-version-check dd d describe --config-id {id}"], { FAKE_DD_LOG: log });
     const calls = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : [];
     const deps = calls.filter((c) => c.includes("dependencies"));
-    check("CP-7 e argv: the dependency call is exactly the command's leading global flags (--json and a one-off --base-url with its value), the catalog path, --config-id and the design's id — one call, and every describe call carries the same globals",
+    check("CP-7 e argv: the dependency call is exactly the command's leading global flags (--json and another global the gate admits), the catalog path, --config-id and the design's id — one call, and every describe call carries the same globals",
       rr.json?.documented === 1 && deps.length === 1 &&
-        isDeepStrictEqual(deps[0], ["--json", "--base-url", "https://acme--sbx.gainsightcloud.com", "data-designer", "designs", "dependencies", "--config-id", DSN.configId]) &&
-        calls.filter((c) => !c.includes("dependencies")).every((c) => c[0] === "--json" && c[1] === "--base-url" && c[2] === "https://acme--sbx.gainsightcloud.com"),
+        isDeepStrictEqual(deps[0], ["--json", "--skip-version-check", "data-designer", "designs", "dependencies", "--config-id", DSN.configId]) &&
+        calls.filter((c) => !c.includes("dependencies")).every((c) => c[0] === "--json" && c[1] === "--skip-version-check"),
       { deps, summary: rr.json ?? rr.stderr });
+    // Bus F-641 (owner ruling R26): a describe command carrying a flag that changes the tenant is refused by the gate,
+    // given or recorded, in either spelling, before anything is selected, called or marked.
+    for (const [label, command] of [
+      ["given, separate value", "gs-admin --json --base-url https://acme--other.gainsightcloud.com dd d describe --config-id {id}"],
+      ["given, glued value", "gs-admin --json --base-url=https://acme--other.gainsightcloud.com dd d describe --config-id {id}"],
+      ["given, after the path", "gs-admin --json dd d describe --config-id {id} --base-url https://acme--other.gainsightcloud.com"],
+    ]) {
+      const log2 = join(ROOT, `dsn-host-${label.replace(/\W+/g, "-")}.log`);
+      const refused = batchFull(["--domain", "zz-designs-argv", "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", command, "--statuses", "documented"], { FAKE_DD_LOG: log2 });
+      check(`F-641 a describe command that changes the tenant (--base-url, ${label}) is refused by the gate before any call`,
+        refused.code === 1 && /carries --base-url, which changes the tenant the CLI talks to — refusing/.test(refused.stderr) && !existsSync(log2), refused.stderr);
+    }
   }
   // The budget boundaries around the check need a SECOND design in the batch
   // (one design always has a call left after its describe).
@@ -1669,7 +1747,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     reg2("zz-two-fresh");
     const outF = join(ROOT, "acme-sbx", "zz-two-fresh");
     const log2 = join(ROOT, "dsn-two-argv.log");
-    const fresh = batch(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", String(perDesign + 1)], { ...ANY, FAKE_DD_LOG: log2 });
+    const fresh = batchFull(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", String(perDesign + 1)], { ...ANY, FAKE_DD_LOG: log2 });
     // The manifest ids here (dsn-a, dsn-b) differ from the id the describe
     // payload states (the corpus's dsn-1): the check must ask about the design
     // the payload names.
@@ -1679,17 +1757,17 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     check("CP-7 e budget (fresh): a budget that ends on the second design's describe does NOT spend the check — one check in the run, the second doc says the check is not yet run, the entry is cut off (not marked), and the budget never goes negative",
       fresh.json?.documented === 1 && fresh.json?.drilldowns?.budgetExhausted === true && fresh.json?.drilldowns?.spawnsUsed === perDesign + 1 && fresh.json?.drilldowns?.spawns?.inbound === 1 &&
         fresh.json?.drilldowns?.entries?.cutOff === 1 && kb2(outF, "dsn-b")?.inbound?.status === "pending", { summary: fresh.json, b: kb2(outF, "dsn-b")?.inbound });
-    const fresh2 = batch(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", "40"], ANY);
+    const fresh2 = batchFull(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", "40"], ANY);
     // re-check: both complete, re-entered with a budget of 3
     for (const id of ["dsn-a", "dsn-b"]) manifest("mark", ["--key", `zz-two-fresh/${id}`, "--status", "stale"]);
     const heldB = kb2(outF, "dsn-b")?.inbound;
-    const re3 = batch(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", "3"], { ...ANY, FAKE_DD_DEPS: "none" });
+    const re3 = batchFull(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", "3"], { ...ANY, FAKE_DD_DEPS: "none" });
     const invNow = JSON.parse(readFileSync(M, "utf8")).inventory;
     check("CP-7 e budget (re-check): a re-check owed with no call left is a budget cut, not a skipped re-check — the first design is re-asked and documented, the second is left stale with its stored answer intact, and the run says the budget ran out",
       fresh2.json?.documented === 1 && heldB?.status === "ok" && re3.json?.documented === 1 && re3.json?.drilldowns?.budgetExhausted === true && re3.json?.drilldowns?.spawns?.inbound === 1 && re3.json?.drilldowns?.spawnsUsed === 3 &&
         invNow["zz-two-fresh/dsn-a"]?.status === "documented" && invNow["zz-two-fresh/dsn-b"]?.status === "stale" &&
         kb2(outF, "dsn-a")?.inbound?.dependents?.length === 0 && isDeepStrictEqual(kb2(outF, "dsn-b")?.inbound, heldB), { summary: re3.json, a: kb2(outF, "dsn-a")?.inbound, b: kb2(outF, "dsn-b")?.inbound });
-    const re4 = batch(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", "3"], { ...ANY, FAKE_DD_DEPS: "none" });
+    const re4 = batchFull(["--domain", "zz-two-fresh", "--out-dir", outF, "--bin", FAKE_DD_CLI, "--command", CMD, "--spawn-budget", "3"], { ...ANY, FAKE_DD_DEPS: "none" });
     check("CP-7 e budget (re-check): the next run re-enters the second design and asks", re4.json?.documented === 1 && re4.json?.drilldowns?.spawns?.inbound === 1 && kb2(outF, "dsn-b")?.inbound?.dependents?.length === 0, re4.json);
   }
   // The flag gate reads THIS command's catalog row, not the template's.
@@ -1699,7 +1777,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
   cat.commands.find((c) => c.path === "data-designer designs describe").flags = [{ flag: "--config-id" }, { flag: "--task-id" }];
   writeFileSync(catPath, JSON.stringify(cat));
   register("zz-designs-gate");
-  const gated = batch(["--domain", "zz-designs-gate", "--out-dir", join(ROOT, "acme-sbx", "zz-designs-gate"), "--bin", FAKE_DD_CLI, "--command", CMD]);
+  const gated = batchFull(["--domain", "zz-designs-gate", "--out-dir", join(ROOT, "acme-sbx", "zz-designs-gate"), "--bin", FAKE_DD_CLI, "--command", CMD]);
   writeFileSync(catPath, catBackup);
   check("CP-7 gate: the drilldown flags are verified against the DESIGNS describe's own catalog row — without --field it refuses before any spawn, naming the command",
     gated.code === 1 && /designer doc-mode needs the resolved command \(data-designer designs describe\) to declare --field/.test(gated.stderr) && !existsSync(join(ROOT, "acme-sbx", "zz-designs-gate", `${DSN.configId}.md`)), gated.stderr);
@@ -1716,7 +1794,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     const domain = `zz-designs-${name}`;
     register(domain);
     const out = join(ROOT, "acme-sbx", domain);
-    const rr = batch(["--domain", domain, "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_OVERRIDE: sparsePath, FAKE_DD_REFUSAL: template });
+    const rr = batchFull(["--domain", domain, "--out-dir", out, "--bin", FAKE_DD_CLI, "--command", CMD], { FAKE_DD_OVERRIDE: sparsePath, FAKE_DD_REFUSAL: template });
     const f = kbOf(out)?._kb?.fields?.[goneTask]?.[goneLabel] ?? null;
     check(permanent
       ? "CP-7 split: on a design, the CLI's not-found sentence (1.0.14 and later) for a listed field is a PERMANENT gap and the entry is documented"
@@ -1833,8 +1911,8 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     check(`D-1 differential (${md.label}): the manifest entries are equal across routes — status, depth, doc_path, fingerprint`, p.entries === s.entries && /"fingerprint":"[0-9a-f]{40}"/.test(p.entries), { process: p.entries, spawn: s.entries });
     check(`D-1 differential (${md.label}): the summaries are equal across routes apart from cliRoute`, p.summary === s.summary, { process: p.summary, spawn: s.summary });
     check(`D-1 summary (${md.label}): cliRoute names what was asked for and what ran, with the calls per route and the server starts (the first call counts once on each route)`,
-      isDeepStrictEqual(p.cliRoute, { requested: "process", ran: "process", fellBack: false, fallbackWhy: null, calls: { spawn: 1, process: md.calls }, processStarts: 1 }) &&
-        isDeepStrictEqual(s.cliRoute, { requested: "spawn", ran: "spawn", fellBack: false, fallbackWhy: null, calls: { spawn: md.calls, process: 0 }, processStarts: 0 }),
+      isDeepStrictEqual(p.cliRoute, { requested: "process", ran: "process", fellBack: false, fallbackWhy: null, calls: { spawn: 1, process: md.calls }, processStarts: 1, overlap: 1, resent: 0 }) &&
+        isDeepStrictEqual(s.cliRoute, { requested: "spawn", ran: "spawn", fellBack: false, fallbackWhy: null, calls: { spawn: md.calls, process: 0 }, processStarts: 0, overlap: 1, resent: 0 }),
       { process: p.cliRoute, spawn: s.cliRoute });
   }
   // The one thing that differs by route in what a run WRITES: the lead of a
@@ -1971,7 +2049,7 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     const noneP = routed("process", M3, describeArgs(M3, "switch", DESCRIBE, ["--limit", "0"]));
     const noneS = routed("spawn", M3, describeArgs(M3, "switch", DESCRIBE, ["--limit", "0"]));
     check("D-1 summary: a run that makes no call starts nothing and names no route that ran on the process route (ran null); the spawn switch is its own answer",
-      noneP.code === 0 && noneP.lines.length === 0 && isDeepStrictEqual(noneP.json?.cliRoute, { requested: "process", ran: null, fellBack: false, fallbackWhy: null, calls: { spawn: 0, process: 0 }, processStarts: 0 }) &&
+      noneP.code === 0 && noneP.lines.length === 0 && isDeepStrictEqual(noneP.json?.cliRoute, { requested: "process", ran: null, fellBack: false, fallbackWhy: null, calls: { spawn: 0, process: 0 }, processStarts: 0, overlap: 1, resent: 0 }) &&
         noneS.json?.cliRoute?.requested === "spawn" && noneS.json?.cliRoute?.ran === "spawn",
       { process: noneP.json ?? noneP.stderr, spawn: noneS.json ?? noneS.stderr });
   }
@@ -2011,6 +2089,152 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
     const resumed = routed("process", M3, describeArgs(M3, "killed", DESCRIBE));
     check("D-3 mid-run kill: the next run resumes — the three untried entries document and the domain is whole",
       resumed.code === 0 && resumed.json?.documented === 3 && resumed.json?.failed === 0 && isDeepStrictEqual(statusCounts(M3, "killed"), { documented: 6 }), resumed.json ?? resumed.stderr);
+  }
+
+  // ── D-4 · calls in flight (owner rulings R16, R25; bus F-624 part 1) ───────
+  // Several describes, or several drilldowns of one design, in flight on the
+  // ONE process. What must not move: the docs, the manifest entries and the
+  // summary (apart from cliRoute) equal a one-at-a-time run's; docs and marks
+  // agree at every moment (written in batch order, one entry at a time); a stop
+  // marks exactly what a one-at-a-time run marks. What may: how many calls a
+  // stop leaves unanswered (they were asked ahead; nothing is marked for them).
+  const OV_ENV = "GS_SUPERADMIN_DESCRIBE_OVERLAP";
+  /** The most tool calls the fake's server held at once, read from its own log (needs FAKE_MCP_DELAY_MS). */
+  const mostInFlight = (lines) => {
+    let now = 0, most = 0;
+    for (const l of lines) {
+      if (l.startsWith("mcp-call\t")) most = Math.max(most, ++now);
+      else if (l.startsWith("mcp-done\t")) now--;
+    }
+    return most;
+  };
+  // A design wide enough to overlap: three tasks of three fields each (one with a known suffix).
+  const wideTask = (t) => ({ _taskShowFields: [{ _index: 1, _field: `Amount ${t} (SUM)`, _type: "NUMBER", _calc: "-" }, { _index: 2, _field: `Name ${t}`, _type: "STRING", _calc: "-" }, { _index: 3, _field: `Owner ${t}`, _type: "STRING", _calc: "-" }] });
+  const wideFields = (t) => ({ [`Amount ${t}`]: detailRows({ "Display Name": `Amount ${t}`, "Field Name": `Amount_${t}__gc` }), [`Name ${t}`]: detailRows({ "Display Name": `Name ${t}`, "Field Name": `Name_${t}` }), [`Owner ${t}`]: detailRows({ "Display Name": `Owner ${t}`, "Field Name": `Owner_${t}` }) });
+  const DD_WIDE = join(ROOT, "routes-dd-wide.json");
+  writeFileSync(DD_WIDE, JSON.stringify({ templates: {
+    "dsw-1": {
+      name: "Acme Wide",
+      tasks: ["t1", "t2", "t3"].map((t, i) => ({ taskId: t, taskName: `Task ${i + 1}`, taskType: "mdaExtract", _parents: "", _object: "company", _connType: "MDA", _fieldCount: 3, _filterCount: 0, _groupByCount: 0 })),
+      details: { t1: wideTask("A"), t2: wideTask("B"), t3: wideTask("C") },
+      fields: { t1: wideFields("A"), t2: wideFields("B"), t3: wideFields("C") },
+    },
+  } }));
+  const DD_D = "gs-admin --json dd d describe --config-id {id}";
+  const OV_MODES = [
+    { label: "raw, twelve rules", domain: "rules-engine-rules", idField: "ruleId", rows: rules(12, "ovr"), command: DESCRIBE, fx: DD_FX },
+    { label: "template", domain: "journey-email-templates", idField: "templateId", nameField: "title", rows: Array.from({ length: 6 }, (_, i) => ({ templateId: `tpl-${i + 1}`, title: `Template tpl-${i + 1}` })), command: TPL_DESCRIBE, fx: DD_FX },
+    { label: "program", domain: "journey", idField: "programId", rows: [{ programId: "prog-1", name: "Onboarding Journey" }, { programId: "prog-2", name: "Renewal Journey" }], command: PROG_DESCRIBE, fx: DD_FX },
+    { label: "designer, a design of three tasks and nine fields", domain: "data-designs", idField: "configId", rows: [{ configId: "dsw-1", name: "Acme Wide" }], command: DD_D, fx: DD_WIDE },
+  ];
+  for (const md of OV_MODES) {
+    const shot = {};
+    for (const n of ["1", "4", "8"]) {
+      const ws = `routes-ov-${n}`;
+      const m = workspace(ws);
+      register(m, md.domain, md.idField, md.rows, md.nameField);
+      // Each answer outlasts a manifest mark (about 0.1 s), so the window refills before the calls in it land.
+      // With calls in flight the answers land OUT of order (FAKE_MCP_SKEW), as a real server's do: what is written
+      // must not depend on it (first light, 2026-12-19: design composites differed in key order before the fix).
+      const r = routed("process", m, describeArgs(m, md.domain, md.command), { FAKE_DD: md.fx, [OV_ENV]: n, FAKE_MCP_DELAY_MS: "300", FAKE_MCP_SKEW: n === "1" ? "0" : "1" });
+      const { cliRoute, ...summary } = r.json ?? {};
+      const out = outOf(m, md.domain);
+      const docs = Object.fromEntries((existsSync(out) ? readdirSync(out).filter((f) => f.endsWith(".md")).sort() : []).map((f) => [f, readFileSync(join(out, f), "utf8")]));
+      shot[n] = { r, cliRoute, most: mostInFlight(r.lines), summary: settle(JSON.stringify(summary), ws), docs: settle(JSON.stringify(docs), ws), entries: settle(JSON.stringify(entriesOf(m, md.domain)), ws), docCount: Object.keys(docs).length };
+    }
+    const [one, four, eight] = [shot["1"], shot["4"], shot["8"]];
+    check(`D-4 overlap (${md.label}): the run documents the whole batch at 1, 4 and 8 in flight, on the process route, one server start each`,
+      [one, four, eight].every((s) => s.r.code === 0 && s.r.json?.documented === md.rows.length && s.docCount === md.rows.length && s.cliRoute?.ran === "process" && s.cliRoute?.processStarts === 1),
+      { one: one.r.json ?? one.r.stderr, four: four.r.json ?? four.r.stderr });
+    check(`D-4 overlap (${md.label}): the docs, the manifest entries and the summary (cliRoute aside) are EQUAL to the one-at-a-time run's at 4 and at 8`,
+      four.docs === one.docs && eight.docs === one.docs && four.entries === one.entries && eight.entries === one.entries && four.summary === one.summary && eight.summary === one.summary,
+      { one: one.summary, four: four.summary, eight: eight.summary });
+    const calls = one.r.count("mcp-call");
+    const cap = (n) => Math.min(n, calls - 1); // the first tool call is the lone comparison
+    // The upper bound is exact; the lower one is "the calls did overlap" (how many land together is the clock's).
+    const overlapped = (most, n) => most <= cap(n) && (cap(n) === 1 ? most === 1 : most >= 2);
+    check(`D-4 overlap (${md.label}): the server held at most the number asked for (1, then ${cap(4)} and ${cap(8)} of this batch's calls) and more than one when it could — and cliRoute names it`,
+      one.most === 1 && overlapped(four.most, 4) && overlapped(eight.most, 8) && one.cliRoute?.overlap === 1 && four.cliRoute?.overlap === 4 && eight.cliRoute?.overlap === 8 &&
+        four.r.count("mcp-call") === calls && eight.r.count("mcp-call") === calls,
+      { most: [one.most, four.most, eight.most], calls });
+  }
+  {
+    // A stop at 4 in flight marks exactly what a one-at-a-time run marks.
+    const m = workspace("routes-ov-stops");
+    register(m, "ov-five", "ruleId", rules(8));
+    const five = routed("process", m, describeArgs(m, "ov-five", DESCRIBE), { ...spawnLog(), FAKE_FAIL_PATTERN: "SFFFFF", [OV_ENV]: "4" });
+    check("D-4 consecutive failures at 4 in flight: the run stops after the sixth entry with the same marks a one-at-a-time run writes — the calls asked ahead are left unread and mark nothing",
+      five.json?.aborted?.reason === "consecutive-failures" && five.json?.aborted?.after === 6 && five.json?.failed === 5 && five.json?.documented === 1 &&
+        isDeepStrictEqual(statusCounts(m, "ov-five"), { documented: 1, failed: 5, pending: 2 }),
+      { summary: five.json ?? five.stderr, lines: five.lines });
+    register(m, "ov-auth", "ruleId", rules(6));
+    const auth = routed("process", m, describeArgs(m, "ov-auth", DESCRIBE), { ...spawnLog(), FAKE_AUTH_AFTER: "1", FAKE_AUTH_LITERAL: "1", [OV_ENV]: "4" });
+    check("D-4 auth at 4 in flight: the re-login sentence aborts the run as auth with nothing marked for the entry in flight or any after it",
+      auth.json?.aborted?.reason === "auth" && auth.json?.aborted?.after === 2 && auth.json?.failed === 0 && isDeepStrictEqual(statusCounts(m, "ov-auth"), { documented: 1, pending: 5 }),
+      { summary: auth.json ?? auth.stderr, lines: auth.lines });
+    register(m, "ov-bad", "ruleId", rules(2));
+    const bad = routed("process", m, describeArgs(m, "ov-bad", DESCRIBE), { [OV_ENV]: "9" });
+    check("D-4 setting: a GS_SUPERADMIN_DESCRIBE_OVERLAP outside 1 to 8 is refused by name before anything is selected, called or marked",
+      bad.code === 1 && /GS_SUPERADMIN_DESCRIBE_OVERLAP must be a whole number from 1 to 8/.test(bad.stderr) && bad.lines.length === 0 && isDeepStrictEqual(statusCounts(m, "ov-bad"), { pending: 2 }), bad);
+    register(m, "ov-spawn", "ruleId", rules(4));
+    const sp = routed("spawn", m, describeArgs(m, "ov-spawn", DESCRIBE), { [OV_ENV]: "8" });
+    check("D-4 the spawn route asks for nothing ahead whatever the setting says: one CLI start at a time, cliRoute.overlap 1",
+      sp.json?.documented === 4 && sp.count("spawn") === 4 && sp.json?.cliRoute?.overlap === 1, { summary: sp.json ?? sp.stderr, lines: sp.lines });
+    // …and a stop there costs exactly the CLI starts a one-at-a-time run makes (nothing was started ahead of the stop).
+    register(m, "ov-spawn-five", "ruleId", rules(8));
+    const spFive = routed("spawn", m, describeArgs(m, "ov-spawn-five", DESCRIBE), { ...spawnLog(), FAKE_FAIL_PATTERN: "SFFFFF", [OV_ENV]: "8" });
+    check("D-4 the spawn route at a setting of 8: five failures in a row stop the run after the sixth entry with exactly six CLI starts — none made ahead of the stop",
+      spFive.json?.aborted?.reason === "consecutive-failures" && spFive.json?.aborted?.after === 6 && spFive.count("spawn") === 6 && isDeepStrictEqual(statusCounts(m, "ov-spawn-five"), { documented: 1, failed: 5, pending: 2 }),
+      { summary: spFive.json ?? spFive.stderr, lines: spFive.lines });
+  }
+  {
+    // A designer budget cut at 4 in flight: the budget is never overspent, the
+    // doc on disk says INCOMPLETE, and resuming completes the SAME composite a
+    // one-at-a-time run writes.
+    const one = workspace("routes-ov-budget-1");
+    register(one, "data-designs", "configId", [{ configId: "dsw-1", name: "Acme Wide" }]);
+    routed("process", one, describeArgs(one, "data-designs", DD_D), { FAKE_DD: DD_WIDE, [OV_ENV]: "1" });
+    const m = workspace("routes-ov-budget-4");
+    register(m, "data-designs", "configId", [{ configId: "dsw-1", name: "Acme Wide" }]);
+    const cut = routed("process", m, describeArgs(m, "data-designs", DD_D, ["--spawn-budget", "6"]), { FAKE_DD: DD_WIDE, [OV_ENV]: "4", FAKE_MCP_DELAY_MS: "40" });
+    const docAt = (w) => readFileSync(join(outOf(w, "data-designs"), "dsw-1.md"), "utf8");
+    const partial = docAt(m);
+    let rounds = 0;
+    let more = cut;
+    while (more.json?.moreRemaining && rounds++ < 6) more = routed("process", m, describeArgs(m, "data-designs", DD_D, ["--spawn-budget", "6"]), { FAKE_DD: DD_WIDE, [OV_ENV]: "4", FAKE_MCP_DELAY_MS: "40" });
+    const settleDoc = (t, ws) => settle(t, ws).replace(/captured \S+/g, "captured <when>").replace(/"capturedAt": "[^"]*"/g, '"capturedAt": "<when>"');
+    check("D-4 designer budget at 4 in flight: the run never spends past its budget, and the doc on disk says INCOMPLETE",
+      cut.json?.drilldowns?.spawnsUsed <= 6 && cut.json?.drilldowns?.budgetExhausted === true && /INCOMPLETE/.test(partial), { drilldowns: cut.json?.drilldowns });
+    check("D-4 designer budget at 4 in flight: resuming completes the entry, and the composite is the one a one-at-a-time run writes in one go",
+      isDeepStrictEqual(statusCounts(m, "data-designs"), { documented: 1 }) && settleDoc(docAt(m), "routes-ov-budget-4") === settleDoc(docAt(one), "routes-ov-budget-1"),
+      { rounds, last: more.json ?? more.stderr });
+  }
+  {
+    // Killed with several describes in flight: the docs on disk are exactly the
+    // documented marks, and they are a PREFIX of the batch (written in order).
+    // Ids that sort as they count: the batch is selected in key order.
+    const killRows = Array.from({ length: 10 }, (_, i) => ({ ruleId: `ovk-${String(i + 1).padStart(2, "0")}`, name: `Rule ${i + 1}` }));
+    register(M3, "ov-killed", "ruleId", killRows);
+    const log = join(ROOT, "routes-ov-killed.log");
+    const out = outOf(M3, "ov-killed");
+    const child = spawn(process.execPath, [BATCH, "--manifest", M3, "--bin", FAKE, ...describeArgs(M3, "ov-killed", DESCRIBE, ["--timeout-ms", "60000"])],
+      { stdio: "ignore", env: { ...process.env, FAKE_CATALOG: CATALOG_PATH, [ROUTE_ENV]: "process", FAKE_ROUTE_LOG: log, FAKE_MCP_HANG: "5", [OV_ENV]: "4" } });
+    const exited = new Promise((done) => child.once("exit", (code, signal) => done({ code, signal })));
+    const toolCalls = () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("mcp-call\t")).length : 0);
+    for (let i = 0; i < 300 && toolCalls() < 8; i++) await sleep(100);
+    await sleep(300);
+    const reached = toolCalls();
+    child.kill("SIGKILL");
+    await exited;
+    const order = killRows.map((x) => `ov-killed/${x.ruleId}`);
+    const entries = entriesOf(M3, "ov-killed");
+    const documented = order.filter((k) => entries[k]?.status === "documented");
+    const onDisk = existsSync(out) ? readdirSync(out).filter((f) => f.endsWith(".md")) : [];
+    // Tool call 1 is the first call's comparison, so tool call 5 (the one that hangs) is the fifth entry: four
+    // entries are written before it, and the calls asked for after it (several, answered) write nothing.
+    check("D-4 mid-run kill at 4 in flight: the docs on disk are exactly the documented marks, every one a file, and they are the FIRST entries of the batch in order — nothing written past the call that hung, though later calls were answered",
+      reached >= 8 && documented.length === 4 && onDisk.length === 4 && isDeepStrictEqual(documented, order.slice(0, 4)) && documented.every((k) => existsSync(entries[k].doc_path)),
+      { reached, documented, onDisk });
   }
 }
 

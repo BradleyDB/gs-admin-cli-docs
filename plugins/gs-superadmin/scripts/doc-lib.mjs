@@ -143,10 +143,10 @@
  *             fieldListUnparsed?: string}>} tasks   keyed taskId ("pending" =
  *                                          the invocation's spawn budget ran out
  *                                          before this item — resumes next run)
- * @property {Object<string, Object<string, {status: "pending"|"ok"|"failed",
+ * @property {Object<string, Object<string, {status: "pending"|"ok"|"failed"|"derived",
  *             error?: string, suffix?: string, duplicates?: number,
  *             permanent?: true, spelling?: string,
- *             source: "show"|"join"|"union"}>>} fields   keyed taskId, then the
+ *             source: "show"|"join"|"union", from?: string}>>} fields   keyed taskId, then the
  *                                          SUFFIX-STRIPPED label; `duplicates`
  *                                          counts FURTHER rows with the same
  *                                          label (case-insensitive) on the task —
@@ -157,7 +157,15 @@
  *                                          = the CLI refused EVERY spelling with
  *                                          its not-found sentence — a recorded gap
  *                                          that never blocks the entry and is not
- *                                          retried until the template changes
+ *                                          retried until the template changes;
+ *                                          `derived` (a MERGE task's field, not
+ *                                          asked: owner rulings R17 and R24 of the
+ *                                          one-process-describe program) = a merge
+ *                                          only keeps fields of its source tasks, so
+ *                                          the reader takes the field from the
+ *                                          source task `from` names (a join's
+ *                                          `Fields (<from>)` row); a done item, the
+ *                                          merge's own new output name not captured
  * @property {Object<string, DesignerTaskDetail>} taskDetails   keyed taskId — the
  *                                          drilldown's `_task*` tables verbatim
  * @property {Object<string, Object<string, Array<{_key: string, _value: string}>>>} fieldDetails
@@ -993,13 +1001,14 @@ export const DESIGNER_TASK_TABLES = Object.freeze([
 // Name, ARR (2)" while the count check still passed).
 /**
  * @param {?DesignerTaskDetail} detail  the drilldown's `_task*` tables
- * @returns {{labels: Array<{label: string, suffix: ?string, source: "show"|"join"|"union"}>,
+ * @returns {{labels: Array<{label: string, suffix: ?string, source: "show"|"join"|"union", from?: string}>,
  *            unparsed: Array<{key: string, reason: string}>}}
+ *   `from`, on a join's labels only: the source task id its `Fields (<id>)` row names
  */
 export function designerTaskFieldLabels(detail) {
   const d = /** @type {Record<string, *>} */ (detail && typeof detail === "object" ? detail : {});
   const arr = (k) => (Array.isArray(d[k]) ? d[k] : []);
-  /** @type {Array<{label: string, suffix: ?string, source: "show"|"join"|"union"}>} */
+  /** @type {Array<{label: string, suffix: ?string, source: "show"|"join"|"union", from?: string}>} */
   const labels = [];
   /** @type {Array<{key: string, reason: string}>} */
   const unparsed = [];
@@ -1028,7 +1037,8 @@ export function designerTaskFieldLabels(detail) {
       });
       continue;
     }
-    for (const f of candidates[0]) labels.push({ ...splitDesignerFieldLabel(f), source: "join" });
+    const from = /^Fields \((.+)\)$/.exec(r._key)?.[1] ?? "";
+    for (const f of candidates[0]) labels.push({ ...splitDesignerFieldLabel(f), source: "join", from });
   }
   for (const k of ["_taskUnionMerged", "_taskUnionOther"])
     for (const r of arr(k)) {
@@ -1052,7 +1062,7 @@ export function designerDrilldownStats(kb) {
   const fields = Object.values(kb.fields ?? {}).flatMap((m) => Object.values(m ?? {}));
   const s = {
     tasksTotal: tasks.length, tasksOk: 0, tasksFailed: 0, tasksPending: 0,
-    fieldsTotal: fields.length, fieldsOk: 0, fieldsFailed: 0, fieldsPermanentlyFailed: 0, fieldsPending: 0,
+    fieldsTotal: fields.length, fieldsOk: 0, fieldsFailed: 0, fieldsPermanentlyFailed: 0, fieldsPending: 0, fieldsDerived: 0,
     duplicateLabels: 0, unparsedFieldLists: 0, complete: false,
     // The design's dependency check (Data Designs only): "none" when the
     // composite carries no `inbound` record — a template's never does.
@@ -1069,6 +1079,7 @@ export function designerDrilldownStats(kb) {
     if (f.status === "ok") s.fieldsOk++;
     else if (f.status === "failed") { if (f.permanent === true) s.fieldsPermanentlyFailed++; else s.fieldsFailed++; }
     else if (f.status === "pending") s.fieldsPending++;
+    else if (f.status === "derived") s.fieldsDerived++; // done: taken from its source task by the reader (R17, R24)
     if (typeof f.duplicates === "number") s.duplicateLabels += f.duplicates;
   }
   s.complete = s.tasksPending === 0 && s.tasksFailed === 0 && s.fieldsPending === 0 && s.fieldsFailed === 0 && s.inbound !== "pending" && s.inbound !== "failed";
@@ -1094,6 +1105,7 @@ export function renderDesignerDoc({ name, key, id, payload, envelope, kb, captur
   const s = designerDrilldownStats(kb);
   const outcome =
     `${s.tasksOk}/${s.tasksTotal} task(s), ${s.fieldsOk}/${s.fieldsTotal} field(s) drilled` +
+    (s.fieldsDerived ? `, ${s.fieldsDerived} merge-task field(s) taken from their source tasks (not asked one by one; a merge's own new output names are not captured — re-document with --merge-fields full for them)` : "") +
     (s.tasksFailed + s.fieldsFailed ? `, ${s.tasksFailed + s.fieldsFailed} failed (retried next run)` : "") +
     (s.fieldsPermanentlyFailed ? `, ${s.fieldsPermanentlyFailed} field(s) unresolvable by the CLI (recorded gap)` : "") +
     (s.duplicateLabels ? `, ${s.duplicateLabels} duplicate label(s)` : "") +
@@ -1124,6 +1136,8 @@ export function renderDesignerDoc({ name, key, id, payload, envelope, kb, captur
 // start over, never reach the writer's loops and throw; W9 review round).
 // Null-never-throw, like parseDocJson.
 const STATUSES = new Set(["pending", "ok", "failed"]);
+// A field may also read `derived` (a merge task's field, not asked: R17, R24); a task or the inbound record never does.
+const FIELD_STATUSES = new Set([...STATUSES, "derived"]);
 const isRec = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 /** @param {*} core  @returns {?({kb: KbDesignerComposite} & ReturnType<typeof designerDrilldownStats>)} */
 export function designerDocProgress(core) {
@@ -1133,7 +1147,7 @@ export function designerDocProgress(core) {
   for (const t of Object.values(kb.tasks)) if (!isRec(t) || !STATUSES.has(t.status)) return null;
   for (const m of Object.values(kb.fields)) {
     if (!isRec(m)) return null;
-    for (const f of Object.values(m)) if (!isRec(f) || !STATUSES.has(f.status)) return null;
+    for (const f of Object.values(m)) if (!isRec(f) || !FIELD_STATUSES.has(f.status) || (f.status === "derived" && (typeof f.from !== "string" || !f.from))) return null;
   }
   for (const d of Object.values(kb.taskDetails)) if (!isRec(d)) return null;
   for (const m of Object.values(kb.fieldDetails)) {
@@ -2399,13 +2413,36 @@ const GATE_WRITE_METHODS = new Set(["PUT", "DELETE", "PATCH"]);
 // catalog, so no path string can be forged into it. An entry is added only
 // when the gate ran to its end with no refusal — a `fail` that returns
 // (a collecting caller) admits nothing.
+// ONE set per process, so one gate POLICY per process (bus F-634 item 5, dropped by the owner's ruling 2026-12-19:
+// every script gates its own command line under one policy, so nothing reaches it): a script that ever holds two
+// gates with different rules in one process must key this set by the policy that admitted the entry.
 /** @type {WeakSet<object>} */
 const GATE_ADMITTED = new WeakSet();
-export function assertReadOnlyCommand({ matched, rest, hooksDir, fail: failRaw, printable, isRead, shapeNoun, runsNoun }) {
+// The CLI's global flags that change WHERE it talks (owner ruling R26 of the one-process-describe program; bus
+// F-641). A command these scripts run comes from a workspace file or a skill's fence, and a workspace file is
+// untrusted input (tenet 4): one that pointed a describe at another host is refused here, whatever else it says.
+// Read from the CLI at 1.0.14 (`commands/base.js` globalFlags: `--base-url` is the only one; `--fields`, `--format`
+// and `--skip-version-check` change what it prints or checks, not where it sends). Re-read at each CLI adoption.
+export const HOST_GLOBAL_FLAGS = Object.freeze(["--base-url"]);
+/**
+ * @param {{matched: *, rest: string[], argv: string[], hooksDir: string, fail: (msg: string) => *, printable: (s: string, n: number) => string,
+ *   isRead: (verb: string | undefined, cmd: *) => boolean, shapeNoun: string, runsNoun: string}} args
+ *   argv: the WHOLE command after the program word, global flags included (rest starts at the command path)
+ */
+export function assertReadOnlyCommand({ matched, rest, argv, hooksDir, fail: failRaw, printable, isRead, shapeNoun, runsNoun }) {
   let refused = false;
   /** @type {(msg: string) => *} */
   const fail = (msg) => { refused = true; return failRaw(msg); };
   const name = () => printable(matched?.path ?? rest.join(" "), 60);
+  const host = (Array.isArray(argv) ? argv : []).find((t) => typeof t === "string" && HOST_GLOBAL_FLAGS.some((f) => t === f || t.startsWith(`${f}=`)));
+  if (host !== undefined || !Array.isArray(argv)) {
+    fail(
+      !Array.isArray(argv)
+        ? "the read-only gate was not handed the whole command (a caller bug) — refusing (fail-closed)"
+        : `command "${printable(rest.join(" "), 60)}" carries ${printable((host ?? "").split("=")[0], 20)}, which changes the tenant the CLI talks to — ` +
+            `refusing: these scripts describe the tenant the CLI is logged in to. Log in to the other tenant (gs-admin login), or run the command directly, where the mutation guard can arbitrate.`
+    );
+  }
   if (!matched) {
     fail(
       `command "${printable(rest.join(" "), 60)}" is not in the catalog — refusing (fail-closed). ` +
@@ -2550,10 +2587,12 @@ export function resolveCliArgv({ binOpt, fail }) {
 //     in the run (a command with no tool) waits for every call in flight and
 //     runs alone.
 //   - One call at a time on the long-lived process, unless the caller asks for
-//     more (`concurrency`, at most CLI_OVERLAP_MAX). describe-batch asks for
-//     none. The engagement pull asks for resolveCliOverlap's number: several
-//     report runs in flight on the ONE process (measured 2026-12-12: every
-//     answer equal to the spawn's, and the server queues past a few).
+//     more (`concurrency`, at most TRANSPORT_OVERLAP_MAX). The engagement pull
+//     asks for resolveCliOverlap's number: several report runs in flight on the
+//     ONE process (measured 2026-12-12: every answer equal to the spawn's, and
+//     the server queues past a few). describe-batch asks for
+//     resolveDescribeOverlap's: several describes or Data Design drilldowns in
+//     flight (measured the same day: every answer equal, scaling to 8).
 //
 // The route is decided per COMMAND, from the catalog (tenet 6 — no command
 // list): the process route needs a tool for the command, every flag present
@@ -2567,7 +2606,8 @@ export function resolveCliArgv({ binOpt, fail }) {
 //
 // The route is decided per RUN by the first call that can use the process
 // route: it is made as an ordinary spawn (which also keeps the CLI's
-// outdated-version block in force — in --mcp mode that check only warns),
+// outdated-version block in force — in --mcp mode that check only warns; the
+// starts after one that ran past the check skip it, R18, below),
 // then made again through the process, and the two answers are compared after
 // dropping per-call fields (canonicalFingerprint, the same definition
 // --if-changed uses — so a rule's two run dates are left out here too, F-614:
@@ -2619,6 +2659,11 @@ export function resolveCliArgv({ binOpt, fail }) {
 // back without a plugin release and without editing a skill: set it in the
 // shell, or in the workspace's `.claude/settings.json` `env` block.
 export const CLI_ROUTE_ENV = "GS_SUPERADMIN_CLI_ROUTE";
+// The CLI's own switch for its start-up version check (read by both modes at CLI 1.0.14): makeCliTransport sets it
+// on repeat starts only (R18; "The CLI's version check on REPEAT starts only" there).
+export const SKIP_VERSION_CHECK_ENV = "GS_SKIP_VERSION_CHECK";
+// The most milliseconds a Node timer holds; a larger timeout fires at once (bus F-634 item 3).
+const MAX_TIMER_MS = 2 ** 31 - 1;
 /** @typedef {"process"|"spawn"} CliRoute */
 /** @type {ReadonlyArray<CliRoute>} */
 export const CLI_ROUTES = Object.freeze(["process", "spawn"]);
@@ -2653,21 +2698,63 @@ export function resolveCliRoute({ env = process.env, fail }) {
 // 125 s, 111 s and 97 s. Every fact was equal on all five except the health
 // samples (pages of a tenant's newest failures), which differed as much
 // between two pulls made the same way. No call failed or was sent again. Read by
-// the pull alone: describe-batch does not overlap and does not read it.
+// the pull alone; describe-batch reads its own setting, below.
 export const CLI_OVERLAP_ENV = "GS_SUPERADMIN_CLI_OVERLAP";
 export const CLI_OVERLAP_MAX = 4;
 export const CLI_OVERLAP_DEFAULT = 4;
+// How many describes and Data Design calls describe-batch holds in flight on
+// the long-lived process: a setting of its OWN, set the same way, separate from
+// the pull's (owner ruling R25 of the one-process-describe program,
+// 2026-12-19: describes and designer drilldowns were measured scaling to 8 on
+// one sandbox, where report runs queue past 4, and lowering the pull's setting
+// for its server timeouts must not slow describes). 1 is one call at a time.
+// The default, 4, is the owner's ruling R27 (2026-12-19) on a production run at
+// CLI 1.0.14: 500 rules in 134 s one at a time, 56 s at 4, 55 s at 8 (marks
+// identical); 8 gained only on Data Designs (sandbox: 67 s at 4, 50 s at 8).
+export const DESCRIBE_OVERLAP_ENV = "GS_SUPERADMIN_DESCRIBE_OVERLAP";
+export const DESCRIBE_OVERLAP_MAX = 8;
+export const DESCRIBE_OVERLAP_DEFAULT = 4;
+// The most calls the transport itself lets a caller hold in flight: the larger
+// of the two settings' caps (each setting refuses past its own).
+export const TRANSPORT_OVERLAP_MAX = Math.max(CLI_OVERLAP_MAX, DESCRIBE_OVERLAP_MAX);
+/**
+ * One reading for both settings: unset or empty is the default; a whole number
+ * from 1 to the cap is itself; anything else is refused by name, never clamped.
+ * @param {{env: NodeJS.ProcessEnv, fail: FailFn, name: string, max: number, dflt: number}} args
+ * @returns {number}
+ */
+function resolveOverlapSetting({ env, fail, name, max, dflt }) {
+  const raw = String(env[name] ?? "").trim();
+  if (raw === "") return dflt;
+  const n = /^\d{1,3}$/.test(raw) ? Number(raw) : NaN;
+  if (n >= 1 && n <= max) return n;
+  return fail(`${name} must be a whole number from 1 to ${max} (1 is one call at a time) — unset it for the default (${dflt})`);
+}
 /**
  * @param {{env?: NodeJS.ProcessEnv, fail: FailFn}} args
  * @returns {number} 1 to CLI_OVERLAP_MAX
  */
 export function resolveCliOverlap({ env = process.env, fail }) {
-  const raw = String(env[CLI_OVERLAP_ENV] ?? "").trim();
-  if (raw === "") return CLI_OVERLAP_DEFAULT;
-  const n = /^\d{1,3}$/.test(raw) ? Number(raw) : NaN;
-  if (n >= 1 && n <= CLI_OVERLAP_MAX) return n;
-  return fail(`${CLI_OVERLAP_ENV} must be a whole number from 1 to ${CLI_OVERLAP_MAX} (1 is one call at a time) — unset it for the default (${CLI_OVERLAP_DEFAULT})`);
+  return resolveOverlapSetting({ env, fail, name: CLI_OVERLAP_ENV, max: CLI_OVERLAP_MAX, dflt: CLI_OVERLAP_DEFAULT });
 }
+/**
+ * @param {{env?: NodeJS.ProcessEnv, fail: FailFn}} args
+ * @returns {number} 1 to DESCRIBE_OVERLAP_MAX
+ */
+export function resolveDescribeOverlap({ env = process.env, fail }) {
+  return resolveOverlapSetting({ env, fail, name: DESCRIBE_OVERLAP_ENV, max: DESCRIBE_OVERLAP_MAX, dflt: DESCRIBE_OVERLAP_DEFAULT });
+}
+/**
+ * How much faster describe-batch runs top-level describes with `n` in flight than one at a time, for a plan that
+ * prices them (the dashboard's re-documentation and template gap-fill). Measured at CLI 1.0.14 at 1, 4 and 8:
+ * production rules 2.41 times at 4 and 2.42 at 8, sandbox reports 1.88 at 4 and 1.90 at 8; priced at their geometric
+ * mean (2.13 from 4 on). 2 and 3 were not measured: a straight line from 1 to 4, said so.
+ * @param {number} n @returns {number}
+ */
+export const describeSpeedup = (n) => {
+  const k = Math.min(Math.max(1, Math.floor(Number(n) || 1)), DESCRIBE_OVERLAP_MAX);
+  return k >= 4 ? 2.13 : Math.round((1 + ((k - 1) * 1.13) / 3) * 100) / 100;
+};
 
 /**
  * What a transport call returns (frozen contract C-1): the first four fields
@@ -2810,10 +2897,16 @@ export function makeCliCallPlanner(catalog) {
       if (f.type === "boolean") {
         if (inline !== undefined) return viaSpawn(`${f.flag} is a boolean given a value`);
         // A default-true boolean is spelled `--no-<name>` on the CLI, and that
-        // spelling is its NEGATION (oclif `allowNo`, read in the package's
-        // oclif-flags.js at 1.0.14): the tool takes <name>: false. Every other
+        // spelling MEANS its negation: the tool takes <name>: false. Every other
         // boolean on the line is true. (`jo p describe --no-cache` is the one
         // a skill passes: sent as true it would read the local cache.)
+        // The routes DIFFER on these (bus F-632): at 1.0.14 the CLI's own flag
+        // layer drops every `--no-` flag on a command line (it defines the
+        // flag as `no-<name>` and reads it back as `<name>`), so a spawn keeps
+        // the handler's default — a describe reads the local working copy, the
+        // process route the backend. They differ only for a program with a
+        // local cache. build/flag-layer-judge.mjs pins which flags the layer
+        // drops at each CLI adoption; MAINTAINERS says what to do when it moves.
         const negation = f.default === true && /^--no-/.test(String(f.flag));
         args[f.name] = !negation;
         i++;
@@ -2882,7 +2975,7 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
   /** @type {string[] | null} */
   let resolvedArgv = null;
   const resolveArgv = () => (resolvedArgv ??= typeof cliArgv === "function" ? cliArgv() : cliArgv);
-  const limit = Number.isInteger(concurrency) && concurrency >= 1 ? Math.min(concurrency, CLI_OVERLAP_MAX) : 1;
+  const limit = Number.isInteger(concurrency) && concurrency >= 1 ? Math.min(concurrency, TRANSPORT_OVERLAP_MAX) : 1;
   let resent = 0;
   /** @type {?CliRoute} */
   let decided = route === "spawn" ? "spawn" : null;
@@ -2923,16 +3016,33 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
     if (c.dead !== null) { settle({ dead: c.dead, collateral: true }); return; }
     const id = c.nextId++;
     // This timer is the one ref'd handle while a call is in flight.
-    const timer = setTimeout(() => { c.pending.delete(id); onTimeout?.(); settle({ timedOut: true }); }, timeoutMs);
+    // Clamped to the most a timer holds (bus F-634 item 3): past 2^31-1 ms Node fires it at once, so every call
+    // timed out on arrival and the run fell back with a reason that hid the cause.
+    const timer = setTimeout(() => { c.pending.delete(id); onTimeout?.(); settle({ timedOut: true }); }, Math.min(timeoutMs, MAX_TIMER_MS));
     c.pending.set(id, (msg) => { clearTimeout(timer); settle(msg); });
     try { c.child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n"); } catch { /* the close event settles it */ }
   });
+
+  // The CLI's version check on REPEAT starts only (owner ruling R18 of the one-process-describe program; bus F-624
+  // part 3). On every start the CLI fetches the region's deployed version (about 0.35 s) and refuses to run when it is
+  // older — the one thing that stops an outdated CLI, and the plugin has no floor of its own. So the check runs on
+  // every start UNTIL one spawn has run past it (exited 0: that CLI is current enough), and is skipped on the starts
+  // after that, spawns and long-lived processes alike, through GS_SKIP_VERSION_CHECK=1 — the one spelling both modes
+  // read at CLI 1.0.14 (`commands/base.js`, `commands/index.js`); the flag `--skip-version-check` is read by a
+  // spawn only, and leaving the argv as the gate saw it keeps the planner's one-global rule. A first call refused
+  // by the check itself (or failing for any other reason) proves nothing, so the next start checks again. A value
+  // the user set is never overridden. In --mcp mode the check only warns, so a skipped one costs no protection there.
+  let versionChecked = false;
+  const startEnv = () => {
+    const base = env ?? process.env;
+    return versionChecked && base[SKIP_VERSION_CHECK_ENV] === undefined ? { ...base, [SKIP_VERSION_CHECK_ENV]: "1" } : base;
+  };
 
   /** @returns {StdioClient} */
   const startClient = () => {
     processStarts++;
     const a = resolveArgv();
-    const child = spawn(a[0], [...a.slice(1), "--mcp"], { env: env ?? process.env, windowsHide: true });
+    const child = spawn(a[0], [...a.slice(1), "--mcp"], { env: startEnv(), windowsHide: true });
     // An untested belt: the server leaves when its stdin closes, which a
     // caller's exit or hard kill brings about on its own (held by the suites
     // against the fake, and seen on the real CLI at 1.0.14: gone within half a
@@ -2971,7 +3081,10 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
         if (!line) continue;
         let msg;
         try { msg = JSON.parse(line); } catch { continue; } // not a protocol line
-        const settle = msg && typeof msg.id === "number" ? c.pending.get(msg.id) : undefined;
+        // Only a RESPONSE settles a call (bus F-634 item 2): no `method`, and a `result` or an `error`. A request or a
+        // notification the server sent with a number that happens to match is not an answer (none is sent at 1.0.14).
+        const isResponse = !!msg && typeof msg === "object" && !("method" in msg) && ("result" in msg || "error" in msg);
+        const settle = isResponse && typeof msg.id === "number" ? c.pending.get(msg.id) : undefined;
         if (settle) { c.pending.delete(msg.id); settle(msg); }
       }
     });
@@ -2993,10 +3106,10 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
   };
 
   /**
-   * @param {Extract<CliCallPlan, {kind: "process"}>} p @param {number} timeoutMs
+   * @param {Extract<CliCallPlan, {kind: "process"}>} p @param {number} timeoutMs @param {string[]} argv  the same call as a command line
    * @returns {Promise<CliTransportResult>}
    */
-  const processCall = async (p, timeoutMs) => {
+  const processCall = async (p, timeoutMs, argv) => {
     const t0 = Date.now();
     calls.process++;
     /** @param {string} why @param {string} stderr @param {boolean} [timedOut] @returns {CliTransportResult} */
@@ -3018,12 +3131,20 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
       m = await rpc(c, "tools/call", { name: p.tool, arguments: p.args }, timeoutMs, () => c.end(`timed out after ${timeoutMs}ms`, true));
       if (m.timedOut) return failed(`timed out after ${timeoutMs}ms`, "", true);
       if (!m.dead) { c.answered = true; break; }
-      if (m.collateral && !sentAgain) { resent++; continue; }
+      // A closing transport starts no fresh process to send a call again (a stop,
+      // then close(), is under way): the call comes back as the death it met.
+      if (m.collateral && !sentAgain && !closed) { resent++; continue; }
       // Sent again once already, and the process was ended under it by another
       // call's timeout a second time: it comes back as a timeout, which every
       // caller has a rule for (one more try, then a smaller question), never
       // as a failure of its own with nothing said.
       if (m.collateral && m.byTimeout) return failed(m.dead, "", true);
+      // Sent again once already, and the process DIED under it a second time
+      // with others in flight: one of them may be crashing every server it
+      // reaches, and failing them all would fail its neighbours with it (review,
+      // 2026-12-19). So this call runs once more as a CLI start of its own: the
+      // one that crashes fails there with its own text, the rest are answered.
+      if (m.collateral && !closed) { resent++; return spawnCall(argv, timeoutMs); }
       // A process that had answered nothing yet is still at its start: what it
       // wrote is this call's text, as a failed handshake's is (a server that
       // exits on its first call with the re-login sentence is a dead token).
@@ -3053,10 +3174,11 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
     const a = resolveArgv(); // before the clock: finding the CLI is no part of this call's length (F-630)
     const t0 = Date.now();
     calls.spawn++;
-    const res = spawnSync(a[0], [...a.slice(1), ...argv], { encoding: "utf8", timeout: timeoutMs, maxBuffer: spawnMaxBuffer, env: env ?? process.env });
+    const res = spawnSync(a[0], [...a.slice(1), ...argv], { encoding: "utf8", timeout: Math.min(timeoutMs, MAX_TIMER_MS), maxBuffer: spawnMaxBuffer, env: startEnv() });
     const timedOut = /** @type {NodeJS.ErrnoException | undefined} */ (res.error)?.code === "ETIMEDOUT";
     const stdout = res.stdout ?? "";
     const stderr = res.stderr ?? "";
+    if (!res.error && res.status === 0) versionChecked = true; // this CLI ran past its version check
     if (res.error || res.status !== 0) {
       const why = res.error
         ? timedOut ? `timed out after ${timeoutMs}ms` : res.error.message
@@ -3124,11 +3246,11 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
       if (closed) return refusal("refused: the CLI transport is closed");
       if (p.kind === "refused") return refusal(p.why);
       if (decided === "spawn" || p.kind === "spawn") return spawnCall(argv, timeoutMs);
-      if (decided === "process") return await processCall(p, timeoutMs);
+      if (decided === "process") return await processCall(p, timeoutMs, argv);
       // The run's first call that can use the process route decides it.
       const viaSpawn = spawnCall(argv, timeoutMs);
       if (!viaSpawn.ok) return viaSpawn;
-      const difference = firstCallDifference(viaSpawn, await processCall(p, timeoutMs));
+      const difference = firstCallDifference(viaSpawn, await processCall(p, timeoutMs, argv));
       if (difference === null) decided = "process";
       else {
         decided = "spawn";

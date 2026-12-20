@@ -626,14 +626,14 @@ command). Applies to `--deep` runs too.**
 **Batch execution — use the sanctioned script.** The describe→doc→mark loop is
 deterministic work; run it through `describe-batch.mjs` rather than improvising an
 orchestrator or hand-chaining every call. It selects the batch (same `next` semantics
-as above), runs the describes **sequentially** through ONE long-lived CLI process it
-starts itself, so a describe after the run's first costs no CLI start (never run two
-batches at once: on CLI 1.0.9 and earlier parallel `gs-admin` calls can trip the
-token-refresh race under "Known CLI issues", and on 1.0.14 `gs-admin` processes started
-at the same time lose the stored token — some fail with "No stored token found" while
-it is valid), writes one structured doc per
-asset, and marks each entry as its doc lands, so an interruption never loses more
-than one asset:
+as above), runs the describes through ONE long-lived CLI process it starts itself,
+several calls in flight on it (below), so a describe after the run's first costs no CLI
+start (never run two batches at once: on CLI 1.0.9 and earlier parallel `gs-admin`
+calls can trip the token-refresh race under "Known CLI issues", and on 1.0.14
+`gs-admin` processes started at the same time lose the stored token — some fail with
+"No stored token found" while it is valid), writes one structured doc per asset, and
+marks each entry as its doc lands, in batch order, so the docs on disk always equal
+the documented marks and an interruption loses only the calls in flight:
 ```
 node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <domain> --command "gs-admin --json <ns> <describe-cmd> --id {id}" --out-dir <slug>/<domain> --limit <chunk>
 ```
@@ -672,11 +672,17 @@ sandbox: 1.47–1.59 s per asset over the first 100 assets of five domains). The
 `GS_SUPERADMIN_CLI_ROUTE=spawn` (`requested: "spawn"`), which is the rollback if the
 long-lived process ever misbehaves after a CLI upgrade, and on a run whose summary
 reads `ran: null` after making calls: its describe command is one the long-lived
-process cannot carry (a one-off `--base-url`, a list-valued flag), so every call was a
-CLI start by plan. A fallback is only known once a
-summary prints, and 100 describes at the slower pace outrun the shell timeout: if an
-invocation is cut off with no summary, nothing is lost (each asset was marked as its doc
-landed) — re-invoke at ~25 and read `cliRoute` there.
+process cannot carry (a list-valued flag, a value that starts with a dash), so every call
+was a CLI start by plan. (A describe command that carries `--base-url` is refused
+outright: these scripts describe the tenant the CLI is logged in to.) A fallback is only
+known once a summary prints, and 100 describes at the slower pace outrun the shell
+timeout: if an invocation is cut off with no summary, nothing is lost — the docs on disk
+always equal the documented marks, and only the calls that were in flight are asked
+again — so re-invoke at ~25 and read `cliRoute` there. On the long-lived process the
+script holds several calls in flight (`cliRoute.overlap`; the workspace setting
+`GS_SUPERADMIN_DESCRIBE_OVERLAP`, 1 to 8, default 4; 1 is one at a time, the first thing
+to try if a tenant's server struggles), and still writes and marks one asset at a time,
+in order.
 `data-designer` runs **1–2** templates because each costs 1 + tasks + fields calls
 under the script's own per-invocation call budget (`--spawn-budget`) — sizing rationale in the
 domain reference; for a bigger chunk raise that one call's timeout parameter,

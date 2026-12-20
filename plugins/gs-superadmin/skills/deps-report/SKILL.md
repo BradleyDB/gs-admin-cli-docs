@@ -173,6 +173,16 @@ node .gs-superadmin/plugin/scripts/tenant-deps.mjs --kb <slug> --terms-file .gs-
   a failed or not-yet-run drilldown (re-invoke the batch), a duplicate label, an unparsed
   join field list, a label-only column — and a label spelling still matches those rows;
   relay the reason, never a bare count.
+- A merge task's fields are, by default, not asked one by one: each row is taken from the
+  task the merge keeps the field from, and says so (`taken from task <id>`). The caveat
+  counts those rows among the ones the report shows, says the dependencies are still
+  right and what a row can lack (the name the merge gives a field), and prints the two
+  commands that re-run in full exactly the designs those rows sit in, over a work list
+  written beside the report (`-merge-<domain>.json`); designs the question did not match
+  are left alone.
+  Relay it whenever the user's question turns on a design's own output names; if they
+  need them, offer to run those two commands (setup's `references/document-domain-notes.md`,
+  "Merge tasks", is the canon).
 
 ### 4 — Workbook (only with `--xlsx`)
 

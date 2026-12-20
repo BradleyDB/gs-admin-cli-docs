@@ -2373,6 +2373,16 @@ check(
   t.decision === "ask" && !t.reason.includes("operand position"),
   t.raw
 );
+// Bus F-640: a braced FIRST word at command position is a real call — the ask says a brace expression, never
+// "may be inert"; the same text in operand position (an argument of another command) keeps the operand caveat.
+for (const line of ["gs-admin {j..j}o p save", "gs-admin {jo,} p save"]) {
+  t = runHook(opWs3, line, freshSid());
+  check(`F-640 a braced first word at command position asks WITHOUT the operand caveat: ${JSON.stringify(line)}`,
+    t.decision === "ask" && t.reason.includes("a brace expression") && !t.reason.includes("operand position"), t.raw);
+}
+t = runHook(opWs3, "echo gs-admin {j..j}o p save", freshSid());
+check("F-640 the same braced call as another command's argument keeps the operand caveat",
+  t.decision === "ask" && t.reason.includes("a brace expression") && t.reason.includes("operand position"), t.raw);
 t = runHook(opWs3, 'echo \\"note\ngs-admin jo p save', freshSid());
 check(
   "segment: quote-blind line-2 mutation keeps the blind caveat, not the operand one",

@@ -584,7 +584,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   makeCliHelpers, findWorkspaceDir, findWorkspaceCatalog, makeCommandResolver, assertReadOnlyCommand,
-  resolveCliArgv, resolveCliRoute, resolveCliOverlap, makeCliTransport, isAuthDeath, readJsonFile, writeFileAtomicSync, writeBookkeepingSync, removeFileSync, acquireFileLock, sayLineSync, isMainModule, stripBom, cmpKey, termKey,
+  resolveCliArgv, resolveCliRoute, resolveCliOverlap, resolveDescribeOverlap, describeSpeedup, DESCRIBE_OVERLAP_DEFAULT, makeCliTransport, isAuthDeath, readJsonFile, writeFileAtomicSync, writeBookkeepingSync, removeFileSync, acquireFileLock, sayLineSync, isMainModule, stripBom, cmpKey, termKey,
   readKbIdentity,
 } from "./doc-lib.mjs";
 import { printable } from "./journal-lib.mjs";
@@ -1459,7 +1459,7 @@ export function makeGate({ catalog, hooksDir, readPaths = ENGAGEMENT_READ_PATHS,
     const { cmd, rest } = resolver.resolveTokens(argv);
     try {
       assertReadOnlyCommand({
-        matched: cmd, rest, hooksDir, printable,
+        matched: cmd, rest, argv, hooksDir, printable,
         fail: (msg) => { throw new EngagementRefusal(msg); },
         isRead: (_verb, matched) => readPaths.has(matched?.path),
         shapeNoun,
@@ -1505,6 +1505,23 @@ export function pullTransport({ cliArgv, catalog, route, overlap, env }) {
 }
 /** The pull's transport as a script's main makes it: the route switch and the overlap setting read from the environment. @param {{cliArgv: string[] | (() => string[]), catalog: *, fail: import("./doc-lib.mjs").FailFn, env?: NodeJS.ProcessEnv}} args */
 export const pullTransportFromEnv = ({ cliArgv, catalog, fail, env = process.env }) => pullTransport({ cliArgv, catalog, env, route: resolveCliRoute({ env, fail }), overlap: resolveCliOverlap({ env, fail }) });
+/**
+ * The two settings a pull reads (the route switch and the overlap), refused by name BEFORE anything is written (bus
+ * F-628: a refused value used to leave a run directory holding only run.json behind, and in a dashboard refresh it
+ * came after the locks and the save). Every path that prepares a run calls this first; pullTransportFromEnv reads the
+ * same values again when the transport is made.
+ * @param {{fail: import("./doc-lib.mjs").FailFn, env?: NodeJS.ProcessEnv}} args
+ */
+export const checkPullSettings = ({ fail, env = process.env }) => { resolveCliRoute({ env, fail }); resolveCliOverlap({ env, fail }); };
+/**
+ * describe-batch's in-flight setting as a PRICE reads it (the re-documentation and template gap-fill a plan
+ * proposes): a value describe-batch would refuse prices at the default — the dashboard refuses it up front, before
+ * any plan, and describe-batch itself refuses it when run.
+ * @returns {number}
+ */
+const describeOverlapForPricing = () => {
+  try { return resolveDescribeOverlap({ fail: (m) => { throw new Error(m); } }); } catch { return DESCRIBE_OVERLAP_DEFAULT; }
+};
 
 /**
  * One synchronous CLI start per call, argv array, no shell: for a caller's single read outside a pull (the
@@ -2322,12 +2339,28 @@ function otherBounceCountsOverWindow(units, selected, refresh, previous) {
 const previousSampledPrograms = (previous, part) => new Set(previous?.meta?.health?.samples?.[part]?.programs ?? (previous?.facts?.health?.failureSamples ?? []).filter((r) => r.part === part).map((r) => r.programId));
 
 /** What a call of a family no table names is priced at, wherever a price is summed. */
-const UNPRICED_FAMILY_SECONDS = 7;
-// Seconds per call, by family: medians measured on CLI 1.0.10, rounded up. An
-// estimate, printed as one; the token check before each call is what decides.
-// health-bounce-cat: measured at V2 (F-504) — about 2.5 s a call over a 55-category file (330 calls), against the
-// 7 s default that priced the run twice too high and turned token.fits false long before the pull would fail.
-export const CALL_SECONDS = { whoami: 1, programs: 2, schema: 2, describe: 3, template: 3, "template-months": 4, "uniques-month": 13, "uniques-window": 23, "account-names": 4, "health-states": 16, "health-reasons-total": 9, "health-entry-window": 6, "health-reasons-sample": 12, "health-bounce-sample": 8, "health-bounce-cat": 3, "health-admissions": 16, "health-step-total": 10, "health-step-cat": 10, "health-step-state": 10 };
+export const UNPRICED_FAMILY_SECONDS = 3.6;
+// Seconds per call, by family, ONE CALL AT A TIME — what a first pull on a knowledge base prices from (every later one
+// reads the pace it measured). Re-fitted per family (bus F-627, owner ruling R30 of the one-process-describe program,
+// 2026-12-19) from what two tenants measured at CLI 1.0.14: a production dashboard's pull at 4 in flight (each call's
+// own length, divided by 1.16 — the stretch 4 calls side by side put on it, 4 over the measured speedup of 3.45) and a
+// sandbox report pulled one at a time (2026-11-29); where both measured a family, their geometric mean; then every
+// report-run family raised by a fifth (the unpriced default too). The raise is the live check's (the same production
+// pull at 1 to 4, twice an hour apart): the tenant's pace moved by about a fifth within the hour (307 then 342 s at 1,
+// 162 then 218 s at 2), the unraised fit read the slow hour 1.4 to 1.75 times short, and raised, every first line of
+// both hours lands within 1.5 times. The 1.0.10 medians these replace priced a first production pull 2.8 times long one at a time (the health families at 4 to 20
+// times their measured length, `uniques-window` at 3, every unpriced family at 7 s against 0.5 to 4.4). Families
+// neither tenant measured keep their earlier figure (`health-entry-window`, `health-reasons-total`, the describes).
+// health-bounce-cat: 2.5 s at V2 (F-504, a 55-category file) and 0.75 on production: their mean. An estimate, printed
+// as one; the token check before each call is what decides.
+export const CALL_SECONDS = {
+  whoami: 1, programs: 2, schema: 2, describe: 3, template: 3, "template-months": 7.8, totals: 12, "count-clicks": 5.4, "count-bounces": 6,
+  "uniques-month": 18, "uniques-window": 7.8, account: 4.6, "account-nolink": 0.7, "account-names": 1.2, classes: 2,
+  "click-attr": 2.3, "click-attr-nolink": 1.6, "click-json": 4.4,
+  "resp-month": 2.9, "resp-participants": 7.3, "resp-test": 1.7, "resp-total": 3.6, "resp-unattributed": 1.3,
+  "health-states": 4.8, "health-reasons-total": 9, "health-entry-window": 6, "health-reasons-sample": 0.8, "health-bounce-sample": 4.4, "health-bounce-total": 1.7,
+  "health-bounce-cat": 1.7, "health-admissions": 0.7, "health-days": 5.5, "health-sources": 0.6, "health-step-total": 2.3, "health-step-cat": 2.8, "health-step-state": 2,
+};
 // Rows per program-month a bounce-count unit is expected to hold (templates × bounce types), never more than the bounces.
 const BOUNCE_ROWS_PER_MONTH = 6;
 const monthsOf = (u) => (u.window ? monthsBetween(u.window.start.slice(0, 7), addDays(u.window.end, -1).slice(0, 7)) : []);
@@ -2429,22 +2462,30 @@ const ONE_AT_A_TIME_FAMILIES = new Set(["sent-since", "account-lookup", "account
 /**
  * A table of seconds per call measured (or fitted) ONE CALL AT A TIME, as the price of a pull that holds `n` calls
  * in flight: what one more call of a family adds to the pull's length. The families the pull asks for side by side
- * are divided by `n`; the token read, the program list, the schemas and the describes, which always run one after
- * another, keep their own length. A first-order price: measured 2026-12-13 on two tenants, a pull at 2, 3 and 4 in
- * flight took 0.52, 0.37 and 0.29 of its one-at-a-time length on one, 0.54, 0.48 and 0.42 on the other. It prices the
- * plan and the families a run has not seen yet; the progress line takes over each family's price from the run's own
- * measurement, and the pull after it is priced from what this one measured at `n`.
+ * are divided by how much FASTER a pull runs at `n` (PULL_SPEEDUP), not by `n`: calls side by side share the server,
+ * so a pull at 4 runs 2.4 to 3.5 times faster, never 4 (bus F-627, owner ruling R30). The token read, the program
+ * list, the schemas and the describes, which always run one after another, keep their own length. It prices the plan
+ * and the families a run has not seen yet; the progress line takes over each family's price from the run's own
+ * measurement, and the pull after it is priced from what this one measured.
  * @param {Object<string, number>} table callSecondsTable's @param {number} n calls in flight (1: the table as it is)
  * @returns {Object<string, number>}
  */
 export const sharedSecondsTable = (table, n) => {
   if (!(n > 1)) return table;
+  const by = pullSpeedup(n);
   // A family the table does not name is priced at UNPRICED_FAMILY_SECONDS wherever a price is summed: it is named
   // here, so that price is shared like the rest.
   const all = { ...Object.fromEntries(Object.keys(FAMILIES).map((f) => [f, UNPRICED_FAMILY_SECONDS])), ...table };
   // To the millisecond: a price, not a measurement, and the table is printed in every plan's summary.
-  return Object.fromEntries(Object.entries(all).map(([f, s]) => [f, f in FAMILIES && !ONE_AT_A_TIME_FAMILIES.has(f) ? Math.round((s / n) * 1000) / 1000 : s]));
+  return Object.fromEntries(Object.entries(all).map(([f, s]) => [f, f in FAMILIES && !ONE_AT_A_TIME_FAMILIES.has(f) ? Math.round((s / by) * 1000) / 1000 : s]));
 };
+// How much faster a pull runs with `n` calls in flight than one at a time, as two tenants measured it at CLI 1.0.14
+// (the same 12-month pull with health, 2026-12-13 and 2026-12-19): production 1.92, 2.70 and 3.45 times at 2, 3 and
+// 4; a sandbox 1.85, 2.08 and 2.38. Priced at their geometric mean, so neither tenant's estimate is off by more than
+// about a fifth from this part alone.
+const PULL_SPEEDUP = Object.freeze({ 1: 1, 2: 1.88, 3: 2.37, 4: 2.87 });
+/** @param {number} n */
+export const pullSpeedup = (n) => PULL_SPEEDUP[/** @type {1|2|3|4} */ (Math.min(Math.max(1, Math.floor(n)), 4))];
 /**
  * A plan's estimate at TODAY's pace (F-575, the owed item: "the last plan's price a change or report quotes"). A change
  * or a report quotes the plan the latest snapshot was pulled from, which priced each family at the pace known then;
@@ -2630,7 +2671,9 @@ const spanText = (s) => (s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} 
  * call at a time it reads as it always has. Elapsed and left are wall-clock either way.
  * @param {EngagementProgress} p
  */
-export const progressLine = (p) => `progress: ${p.made} of about ${p.planned} calls made this run · ${spanText(p.elapsedSeconds)} elapsed · about ${spanText(p.leftSeconds)} left${p.unseenFamilies ? ` (${spanText(p.leftSeconds - p.planSeconds)} at this run's pace; the plan's ${spanText(p.planSeconds)} for ${p.unseenFamilies} ${p.unseenFamilies === 1 ? "family" : "families"} not yet seen)` : " at this run's pace"}${(p.atATime ?? 1) > 1 ? `, ${p.atATime} calls at a time` : ""}`;
+// The measured part is never said below zero: `leftSeconds` and `planSeconds` are each rounded, so their difference
+// can read -1 s (seen on production, 2026-12-19).
+export const progressLine = (p) => `progress: ${p.made} of about ${p.planned} calls made this run · ${spanText(p.elapsedSeconds)} elapsed · about ${spanText(p.leftSeconds)} left${p.unseenFamilies ? ` (${spanText(Math.max(0, p.leftSeconds - p.planSeconds))} at this run's pace; the plan's ${spanText(p.planSeconds)} for ${p.unseenFamilies} ${p.unseenFamilies === 1 ? "family" : "families"} not yet seen)` : " at this run's pace"}${(p.atATime ?? 1) > 1 ? `, ${p.atATime} calls at a time` : ""}`;
 const isRpRun = (d) => d.family in FAMILIES;
 
 /**
@@ -2982,16 +3025,21 @@ export async function fetchEngagement(ctx) {
   let progress = null;
   const progressTick = () => {
     if (!progress || !liveRemaining) return;
-    const made = counts.made - progress.made;
+    // The cadence counts the facts' calls (a line at the first, then each tenth); the line's figures are the WHOLE
+    // run's (bus F-627): every call this run made — the token read, the program list, the schemas and the first
+    // tenant-wide reads before the facts included — of about that many plus what is left. Counting from the facts
+    // alone read "of about 64" where 80 were made, so a late line said seconds left with half a minute to go.
+    const sinceFacts = counts.made - progress.made;
     // A line at the first made call, then at each tenth or after a minute of silence, whichever comes first; a
     // threshold, not a modulus, so a retried call (two made at once) never skips a line and a stop never repeats one.
-    if (made < 1 || (made < progress.nextTickAt && now() - progress.lastTickAt < PROGRESS_EVERY_MS)) return;
-    progress.nextTickAt = (Math.floor(made / PROGRESS_EVERY) + 1) * PROGRESS_EVERY;
+    if (sinceFacts < 1 || (sinceFacts < progress.nextTickAt && now() - progress.lastTickAt < PROGRESS_EVERY_MS)) return;
+    progress.nextTickAt = (Math.floor(sinceFacts / PROGRESS_EVERY) + 1) * PROGRESS_EVERY;
     progress.lastTickAt = now();
     // The remainder priced live (each family at this run's measured pace, the plan's for one not yet seen): no ratio
     // is applied here; the line says how many families still read the plan's price.
     const left = liveRemaining();
     const elapsed = (now() - progress.at) / 1000;
+    const made = counts.made;
     /** @type {EngagementProgress} */
     const p = { made, planned: made + left.calls, elapsedSeconds: Math.round(elapsed), leftSeconds: Math.round(left.seconds), planSeconds: Math.round(left.planSeconds), unseenFamilies: left.unseen, at: new Date(now()).toISOString(), ...(atATime() > 1 ? { atATime: atATime() } : {}) };
     // Bookkeeping (F-563, the 0.57.0 review's item (1)): a progress record that cannot be written — a handle held on
@@ -3069,6 +3117,23 @@ export async function fetchEngagement(ctx) {
     }
   }
   if (stop || failed.length) return conclude({ whoami });
+  // Bus F-631: a RESUMED run (every dashboard pull resumes its plan's run directory) reuses the program list and the
+  // schemas from disk, so on a fresh transport the route is still undecided here, and the call that would decide it
+  // is the first fact unit: a report over a window that may hold the month still being written, read by a CLI start
+  // and again through the long-lived process seconds later, and compared whole. One new row between the two reads, or
+  // a server timeout on the process half, cost the whole pull its route. So such a run settles the route first on a
+  // read that cannot move — the delivery log's schema, asked again (the run already holds the answer; this one is
+  // not used) — and the fact units then run on whatever that decided. A run whose route is decided, or that spawns,
+  // makes no such call.
+  const rep = typeof transport.report === "function" ? transport.report() : null;
+  if (rep && rep.requested === "process" && rep.route === null) {
+    const argv = unitArgv({ family: "schema", object: LOG }, params.pageSize);
+    if (!gate(argv)) {
+      const d = await transport.run({ id: "route-decide", argv, timeoutMs: params.timeoutMs });
+      counts.made++;
+      onCall(`route-decide ${d.ok ? "ok" : "failed"}: the route is settled on the delivery log's schema (${d.ms} ms)`);
+    }
+  }
   if (!types.get(LOG)) throw new EngagementRefusal(`${LOG} has no schema on this tenant — the delivery log cannot be read`);
   if (params.stepDetail && !types.get(JO_LOG)) throw new EngagementRefusal(`${JO_LOG} has no schema on this tenant — step detail cannot be pulled`);
   // The account timeline (ACC-1) shares this first phase (the token, the tenant check, the program list, the schemas)
@@ -3175,13 +3240,18 @@ export async function fetchEngagement(ctx) {
   });
   // Calls and seconds include the splits a program-month too large for a page will force.
   // Every price this run quotes reads ONE table (F-575): the constants, overlaid with the caller's measured pace.
-  // The constants and the caller's pace are rates one call at a time (`serialTable`): what a describe or a template
-  // fetch the plan proposes costs (they are made by describe-batch, one after another). The pull's own calls are
-  // priced for the calls it holds in flight (`table`), so the plan's minutes, the token's "fits" and a family the
-  // progress line has not seen yet are clock time (the route is decided by now: the program list was read).
+  // The constants and the caller's pace are rates one call at a time (`serialTable`). A describe or a template fetch
+  // the plan proposes is made by describe-batch, which holds its own setting's number of them in flight: each is
+  // priced at its one-at-a-time rate over describe-batch's measured speedup (`describeEach`; a refused setting is
+  // refused up front by the dashboard, so here it reads as the default). The pull's own calls are priced for the calls
+  // it holds in flight (`table`), so the plan's minutes, the token's "fits" and a family the progress line has not
+  // seen yet are clock time (the route is decided by now: the program list was read).
   const serialTable = callSecondsTable(pace);
   const planAtATime = atATime();
   const table = sharedSecondsTable(serialTable, planAtATime);
+  const describeBy = describeSpeedup(describeOverlapForPricing());
+  /** @param {number} s @returns {number} */
+  const describeEach = (s) => Math.round((s / describeBy) * 1000) / 1000;
   const calls = (list) => estimateCalls(list, base, params.pageSize);
   const seconds = (list) => estimateSeconds(list, base, params.pageSize, table);
   // What this run still has to make (F-518, redesigned at its reopen): each planned unit's own price, less the calls
@@ -3281,7 +3351,7 @@ export async function fetchEngagement(ctx) {
   const refreshable = [...gap.undocumented.filter((id) => listed.has(id)), ...gap.behind.map((b) => b.programId)];
   const kbPlan = {
     source: gap.source, undocumented: gap.undocumented.length, behind: gap.behind.length, unlisted: gap.undocumented.filter((id) => !listed.has(id)).length,
-    programs: refreshable, refreshSeconds: refreshable.length * serialTable.describe,
+    programs: refreshable, refreshSeconds: Math.round(refreshable.length * describeEach(serialTable.describe) * 100) / 100,
     keysFile: refreshable.length ? join(runDir, KB_GAP_KEYS_FILE) : null, listFile: refreshable.length ? join(runDir, KB_GAP_LIST_FILE) : null,
   };
   // The template gap (TPL-1): the templates the selected programs reference — their sends over the window, and
@@ -3302,7 +3372,7 @@ export async function fetchEngagement(ctx) {
   const templatesPlan = {
     source: kbSteps ? "kb" : "none", referenced: planReferenced.length, designOnly: planReferenced.length - tplRef.referenced.length, inKb: kbSteps ? planReferenced.length - tplGap.missing.length : 0,
     missing: tplGap.missing.length, behind: tplGap.behind.length, unread: tplGap.unread.length,
-    planned: tplKeys.length, seconds: tplKeys.length * serialTable.template, secondsEach: serialTable.template,
+    planned: tplKeys.length, seconds: Math.round(tplKeys.length * describeEach(serialTable.template) * 100) / 100, secondsEach: describeEach(serialTable.template),
     domain: kbSteps?.templatesDomain?.folder ?? null, idField: kbSteps?.templatesDomain?.idField ?? null,
     listFile: tplGap.missing.length ? join(runDir, TEMPLATE_GAP_LIST_FILE) : null,
     staleKeysFile: tplStale.length ? join(runDir, TEMPLATE_GAP_STALE_FILE) : null,
@@ -4911,7 +4981,7 @@ export function reduceWithStore(input) {
   const healthMissing = Object.entries(healthMeta.parts).filter(([, p]) => !p.pulled).map(([name, p]) => ({ part: name, reason: p.reason }));
   if (healthMissing.length) caveats.push({ id: "health-incomplete", detail: { parts: healthMissing } });
   if (healthFacts.schedules.length) caveats.push({ id: "schedules-from-kb", detail: { oldest: healthFacts.schedules.map((r) => r.asOf).filter(Boolean).sort()[0] ?? null } });
-  if (gap.source === "kb" && gap.undocumented.length + gap.behind.length) caveats.push({ id: "kb-behind-tenant", detail: { undocumented: gap.undocumented.length, behind: gap.behind.length, programs: [...gap.undocumented, ...gap.behind.map((b) => b.programId)], keysFile: KB_GAP_KEYS_FILE, refreshSeconds: (gap.undocumented.length + gap.behind.length) * CALL_SECONDS.describe } });
+  if (gap.source === "kb" && gap.undocumented.length + gap.behind.length) caveats.push({ id: "kb-behind-tenant", detail: { undocumented: gap.undocumented.length, behind: gap.behind.length, programs: [...gap.undocumented, ...gap.behind.map((b) => b.programId)], keysFile: KB_GAP_KEYS_FILE, refreshSeconds: Math.round(((gap.undocumented.length + gap.behind.length) * CALL_SECONDS.describe * 100) / describeSpeedup(describeOverlapForPricing())) / 100 } });
   // Template content (TPL-1): what the text is, as of when; and what the KB lacks for the referenced templates.
   if (withContent) caveats.push({ id: "template-content-current", detail: { templates: withContent, oldest: templates.map((t) => t.content?.asOf).filter(Boolean).sort()[0] ?? null } });
   if (tplGap?.missing.length) caveats.push({ id: "template-content-missing", detail: { missing: tplGap.missing.length, referenced: templateIds.length, keysFile: TEMPLATE_GAP_KEYS_FILE, seconds: tplGap.missing.length * CALL_SECONDS.template } });
@@ -5469,8 +5539,10 @@ async function main() {
   const catalog = findWorkspaceCatalog(wsDir, join(here, "..", "reference", "catalog.json"));
   if (!catalog) fail("no catalog found (workspace or bundled) — cannot verify the adapter's commands are read-only; refusing");
   if (mode === "account") {
-    // The account timeline (ACC-1): the account, the lookback and the recipient classes; one call at a time through the
-    // same runner and gate; a pick list (several matches, or none exact) or an unknown GSID pulls nothing (exit 6).
+    // The account timeline (ACC-1): the account, the lookback and the recipient classes; through the same runner,
+    // gate and transport as a pull, its comparison reads side by side as the overlap setting allows (bus F-634 item 4:
+    // this said "one call at a time" before session P); a pick list (several matches, or none exact) or an unknown
+    // GSID pulls nothing (exit 6).
     const rawAccount = (today) => ({
       today, account: { id: opt("--account-id") ?? null, name: opt("--account-name") ?? null }, last: opt("--last"),
       internalDomains: all("--internal-domain"), testAccounts: all("--test-account"), fields: all("--account-field"),
@@ -5487,6 +5559,7 @@ async function main() {
     const againstPath = opt("--against") ? resolve(opt("--against")) : null;
     const against = againstPath ? readSnapshot(againstPath) : null;
     const runId = opt("--run") ?? `account-${stampClock(Date.now()).pulledAt.replace(/[^0-9]/g, "").slice(0, 14)}`;
+    checkPullSettings({ fail }); // before the run directory is made (bus F-628)
     let runDir;
     try {
       ({ runDir, params: aparams } = prepareRun({ wsDir, runId, params: aparams, previousPath: null, cliVersion: catalog.meta?.cliVersion ?? null, todayGiven: opt("--today") !== undefined, reparams: (today) => resolveAccountParams(rawAccount(today)) }));
@@ -5564,6 +5637,7 @@ async function main() {
   const previous = prevPath ? readSnapshot(prevPath) : null;
   const previousStore = prevPath ? readAccountStore(accountStorePath(prevPath)) : null;
   const runId = opt("--run") ?? stampClock(Date.now()).pulledAt.replace(/[^0-9]/g, "").slice(0, 14);
+  checkPullSettings({ fail }); // before the run directory is made (bus F-628)
   let runDir;
   try {
     ({ runDir, params } = prepareRun({ wsDir, runId, params, previousPath: prevPath, cliVersion: catalog.meta?.cliVersion ?? null, todayGiven: opt("--today") !== undefined, reparams: (today) => resolveParams(rawParams(today)) }));

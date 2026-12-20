@@ -84,12 +84,26 @@
 //                    (the server stays free to take the next), logging
 //                    `mcp-done\t<n>` when it does: calls in flight overlap,
 //                    and the route log shows how many at once.
+//   FAKE_CRASH_ID=r-2       a call naming that value (a spawn's argv word, a
+//                    tool call's argument value) crashes the CLI, on either
+//                    route: an asset whose describe kills every server it
+//                    reaches. Not a captured CLI behaviour (review, 2026-12-19).
+//   FAKE_MCP_SKEW=1         with FAKE_MCP_DELAY_MS, a later call can land
+//                    before an earlier one (the delay shrinks with n % 4).
 //   FAKE_MCP_FORMAT=compact the result text unindented. The CLI pretty-prints
 //                    (JSON.stringify(data, null, 2), mcp-generator.js at
 //                    1.0.14), which is this fake's default: a FORMAT-only
 //                    difference the two routes must still compare equal over.
 //   FAKE_MCP_DRIFT=1        one more key in the payload on THIS route only: a
 //                    CONTENT difference the first-call comparison must catch.
+//   FAKE_VERSION_LOG one line per CLI START (a spawn or a server): `ran` when
+//                    the start makes the CLI's version check, `skipped` when
+//                    GS_SKIP_VERSION_CHECK=1 skips it (commands/base.js and
+//                    commands/index.js read that at 1.0.14).
+//   FAKE_VERSION_BLOCK=1    a start that makes the check finds the CLI outdated:
+//                    a spawn prints the CLI's sentence (core/version-check.js at
+//                    1.0.14, fictional versions) and exits 1 (block: true); a
+//                    server only warns with it and serves (block: false).
 //
 // Tool errors are the spawn side's own failure, re-wrapped as the CLI wraps a
 // thrown error (`{ "error": true, "message": … }`, isError: true): the message
@@ -270,19 +284,28 @@ function lastLoggedCall() {
 }
 
 const routeLog = (line) => { if (E.FAKE_ROUTE_LOG) appendFileSync(E.FAKE_ROUTE_LOG, line + "\n"); };
+// The CLI's start-up version check (header: FAKE_VERSION_LOG, FAKE_VERSION_BLOCK).
+const versionChecked = E.GS_SKIP_VERSION_CHECK !== "1";
+if (E.FAKE_VERSION_LOG) appendFileSync(E.FAKE_VERSION_LOG, (versionChecked ? "ran" : "skipped") + "\n");
+const OUTDATED = "Your gs-admin-cli (v" + "9.9.8) is older than the deployed NA server (v" + "9.9.9). Run 'npm update -g gs-admin-cli' to upgrade.";
 
 if (!process.argv.includes("--mcp")) {
   // ── Spawn route: one command, one process ──────────────────────────────────
   const a = process.argv.slice(2);
   routeLog("spawn\t" + JSON.stringify(a));
-  const r = answer(a);
-  // Write, then exit in the write callback (F-356 — a pipe write past the
-  // first chunk is lost on a synchronous process.exit; macOS shows it).
-  const done = () => { if (r.code === 0) process.stdout.write(r.out + "\n", () => process.exit(0)); else process.exit(r.code); };
-  if (r.err) process.stderr.write(r.err, done); else done();
+  if (versionChecked && E.FAKE_VERSION_BLOCK === "1") { process.stderr.write(`Error: ${OUTDATED}\n`, () => process.exit(1)); }
+  else if (E.FAKE_CRASH_ID && a.includes(E.FAKE_CRASH_ID)) { process.stderr.write("boom: simulated CLI crash\n", () => process.exit(3)); }
+  else {
+    const r = answer(a);
+    // Write, then exit in the write callback (F-356 — a pipe write past the
+    // first chunk is lost on a synchronous process.exit; macOS shows it).
+    const done = () => { if (r.code === 0) process.stdout.write(r.out + "\n", () => process.exit(0)); else process.exit(r.code); };
+    if (r.err) process.stderr.write(r.err, done); else done();
+  }
 } else {
   // ── Process route: newline-delimited JSON-RPC over stdio ───────────────────
   routeLog("mcp-start\t" + process.pid);
+  if (versionChecked && E.FAKE_VERSION_BLOCK === "1") process.stderr.write(`\n✗  ${OUTDATED}\n\n`);
   if (E.FAKE_MCP_START === "exit") { process.stderr.write(MCP_NO_BASE_URL + "\n", () => process.exit(1)); }
   else {
     if (!E.FAKE_CATALOG) harnessFault("--mcp needs FAKE_CATALOG (the catalog that maps a tool call back to argv) — refusing", 97);
@@ -304,13 +327,20 @@ if (!process.argv.includes("--mcp")) {
         /** Answer tool call n: at once, or after FAKE_MCP_DELAY_MS (then `mcp-done` marks when, so a suite can count the calls in flight). */
         const answerLater = (n, obj) => {
           if (!(delayMs > 0)) { send(obj); return; }
-          setTimeout(() => { routeLog("mcp-done\t" + n); send(obj); }, delayMs);
+          // FAKE_MCP_SKEW=1: the delay shrinks with the call's number (n % 4), so calls in flight land OUT of the
+          // order they were asked in, as a real server's do (measured: a Data Design's drilldowns at 4 in flight).
+          const ms = E.FAKE_MCP_SKEW === "1" ? Math.round(delayMs / (1 + (n % 4))) : delayMs;
+          setTimeout(() => { routeLog("mcp-done\t" + n); send(obj); }, ms);
         };
         const n = callsSoFar() + 1;
         routeLog("mcp-call\t" + m.params?.name + "\t" + JSON.stringify(m.params?.arguments ?? {}));
+        // FAKE_MCP_NOISE=1 (bus F-634 item 2; not a captured CLI behaviour — CLI 1.0.14 sends no request of its own):
+        // a server REQUEST that carries the pending call's own id, before the answer. Only a response may settle a call.
+        if (E.FAKE_MCP_NOISE === "1") send({ jsonrpc: "2.0", id: m.id, method: "ping", params: {} });
         // Both on one call: the sentence, then the exit, with no answer (a server that dies of its token).
         if (warnOn.has(n)) process.stderr.write("Error: " + AUTH_LITERALS[0] + "\n");
         if (exitOn.has(n)) { process.stderr.write("boom: simulated CLI crash\n", () => process.exit(3)); return "stop"; }
+        if (E.FAKE_CRASH_ID && Object.values(m.params?.arguments ?? {}).includes(E.FAKE_CRASH_ID)) { process.stderr.write("boom: simulated CLI crash\n", () => process.exit(3)); return "stop"; }
         if (hangOn.has(n)) return;
         const argv = toolCallToArgv(catalog, m.params?.name, m.params?.arguments, harnessFault);
         if (!argv) { send({ jsonrpc: "2.0", id: m.id, error: { code: -32602, message: `fake: tool ${m.params?.name} not found` } }); return; }

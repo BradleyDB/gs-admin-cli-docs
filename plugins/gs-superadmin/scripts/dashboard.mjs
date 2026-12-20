@@ -121,14 +121,14 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { makeCliHelpers, findWorkspaceDir, findWorkspaceCatalog, makeCommandResolver, resolveCliArgv, readJsonFile, writeFileAtomicSync, acquireFileLock, readFileLock, sayLineSync, docDirNorm, isMainModule, readKbIdentity, cmpKey, RECORDED_LANES } from "./doc-lib.mjs";
+import { makeCliHelpers, findWorkspaceDir, findWorkspaceCatalog, makeCommandResolver, resolveCliArgv, readJsonFile, writeFileAtomicSync, acquireFileLock, readFileLock, sayLineSync, docDirNorm, isMainModule, readKbIdentity, cmpKey, RECORDED_LANES, resolveDescribeOverlap } from "./doc-lib.mjs";
 import { printable } from "./journal-lib.mjs";
 import {
   specStore, SpecRefusal, holderName, openSpec, validateSpec, SPEC_DESCRIPTIONS, PRESETS, TABS, DEFAULT_ACCOUNT_LISTS, defaultSpec,
   accountLists, accountFields, kbSettings, windowOf, presetPanels, PUBLISH_TARGET_NAME_RE, defaultPublish, problemsText,
 } from "./dashboard-spec.mjs";
 import {
-  resolveParams, prepareRun, runParamsMoved, fetchEngagement, reduceEngagement, loadRun, cliTransport, pullTransportFromEnv, makeGate, parseWhoami, addMonths, monthsBetween, pickSchedule, describedProgram, EngagementRefusal, ROW_READERS, rpRunArgv, buildQuery,
+  resolveParams, prepareRun, runParamsMoved, fetchEngagement, reduceEngagement, loadRun, cliTransport, pullTransportFromEnv, checkPullSettings, makeGate, parseWhoami, addMonths, monthsBetween, pickSchedule, describedProgram, EngagementRefusal, ROW_READERS, rpRunArgv, buildQuery,
   resolveAccountParams, reduceAccountTimeline, loadAccountRun, accountResolutionText, timelineSummary,
   reduceWithStore, rankFromStore, readAccountStore, accountStorePath, accountStoreFits, isAccountStoreFile, writeSnapshotAndStore, copySnapshotWithStore, readAccountStoreHead,
   PROGRESS_FILE, PACE_FILE, kbPacePath, readPaceFiles, writePaceFile, engagementRunsRoot, takeKbPullLock, kbLockLeftOf, repriceEstimate,
@@ -509,9 +509,10 @@ export const QUESTIONS = Object.freeze([
       const months = ctx?.params ? monthsBetween(ctx.params.from, ctx.params.to).length : 13;
       const perMonth = e && months ? e.full.seconds / months : null;
       const M = perMonth == null ? "M" : minutesFine(perMonth);
-      const N13 = perMonth == null ? "N" : String(minutesOf(perMonth * 13));
-      const two = perMonth == null ? "24 × M" : String(minutesOf(perMonth * 24));
-      return `Which months should the pages cover? By default the last 12 full months plus the current one, moving forward with each refresh. You can cover a set number of months instead, fix a start and end month that never move, or take everything from a start month up to now. On this tenant a first pull takes about ${M} minutes for each month covered, so the default's 13 months is about ${N13} minutes and two years would be about ${two} minutes. Later refreshes re-pull only recent months, so they are much shorter whatever you choose.`;
+      // One minute is "1 minute" (the re-fitted prices, bus F-627, made a one-minute default common).
+      const N13 = perMonth == null ? "N minutes" : plural(minutesOf(perMonth * 13), "minute");
+      const two = perMonth == null ? "24 × M minutes" : plural(minutesOf(perMonth * 24), "minute");
+      return `Which months should the pages cover? By default the last 12 full months plus the current one, moving forward with each refresh. You can cover a set number of months instead, fix a start and end month that never move, or take everything from a start month up to now. On this tenant a first pull takes about ${M} minutes for each month covered, so the default's 13 months is about ${N13} and two years would be about ${two}. Later refreshes re-pull only recent months, so they are much shorter whatever you choose.`;
     },
     options: (ctx) => {
       const e = ctx?.plan?.estimate ?? null;
@@ -820,6 +821,10 @@ const questionById = (id) => QUESTIONS.find((q) => q.id === id) ?? refuse(`no qu
 export const askText = (q, ctx) => (typeof q.ask === "function" ? q.ask(ctx) : q.ask);
 /** A question's default answer for a context (the option the ask names as the default). */
 export const defaultAnswer = (q, ctx) => (typeof q.default === "function" ? q.default(ctx) : q.default);
+
+// The verbs that can make a plan or a pull (verbNew's first plan, next/answer's preview, change's re-plan, refresh,
+// account): main reads the pull's two settings before any of them takes a lock or writes (bus F-628).
+const PULL_VERBS = new Set(["new", "next", "answer", "change", "refresh", "account"]);
 
 // ── The context every verb works in ──────────────────────────────────────────
 function openContext(argv, opt) {
@@ -2600,6 +2605,11 @@ async function main() {
   }
   const positional = rest.filter((t, i) => !t.startsWith("--") && !(i > 0 && rest[i - 1].startsWith("--") && !["--fast-path", "--take-over", "--dry-run", "--full", "--health-only", "--with-snapshot", "--replace", "--by-template", "--exclude-internal", "--include-paused", "--all", "--test-prefix", "--no-schema"].includes(rest[i - 1])));
   try {
+    // The verbs that may plan or pull (a plan, a preview, a refresh, a save or change that refreshes, the account
+    // timeline) read the route switch and the overlap setting FIRST, before a lock, a save or a run directory, so a
+    // value neither takes is refused with nothing changed (bus F-628). The other verbs never start the CLI's process.
+    // describe-batch's own setting too: a refresh re-documents through it, after the locks and the plan.
+    if (PULL_VERBS.has(verb)) { checkPullSettings({ fail: (m) => refuse(m) }); resolveDescribeOverlap({ fail: (m) => refuse(m) }); }
     const ctx = openContext(rest, opt);
     const slug = positional[0];
     const needSlug = () => { if (!slug) refuse(`${verb} needs <slug> — ${USAGE}`); return slug; };

@@ -224,6 +224,12 @@ try {
   check("gate: mutating command refused", r.code === 1 && /MUTATING/.test(r.stderr), r);
   r = cap(["--out", join(TMP, "x.json"), "--bin", FAKE, "--", "gs-admin", "--json", "re", "r", "frobnicate"]);
   check("gate: unknown command refused (fail-closed)", r.code === 1 && /not in the catalog/.test(r.stderr), r);
+  // Bus F-641 (R26): a read pointed at another tenant is refused, in either spelling.
+  for (const hostArgs of [["--base-url", "https://acme--other.gainsightcloud.com"], ["--base-url=https://acme--other.gainsightcloud.com"]]) {
+    r = cap(["--out", join(TMP, "x.json"), "--bin", FAKE, "--", "gs-admin", "--json", ...hostArgs, "re", "r", "list"]);
+    check(`gate F-641: a capture carrying ${hostArgs[0].split("=")[0]}${hostArgs.length === 1 ? "=<url>" : " <url>"} is refused (it changes the tenant the CLI talks to)`,
+      r.code === 1 && /carries --base-url, which changes the tenant the CLI talks to — refusing/.test(r.stderr), r);
+  }
   r = cap(["--out", join(TMP, "x.json"), "--bin", FAKE, "--", "gs-admin", "--json", "re", "r", "run-now", "--id", "r-1"]);
   check("gate: non-capture-shaped read refused (capture wording)",
     r.code === 1 && /not a capture-shaped read/.test(r.stderr) && /read-only captures/.test(r.stderr), r);
