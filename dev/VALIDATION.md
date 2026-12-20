@@ -7161,3 +7161,18 @@ Steps: read `plugins/gs-superadmin/skills/setup/references/document-domain-notes
 Pass bar: its shipped-defaults figures are L-V's production measurement (98 designs, about 23.5
 minutes, 2861 calls, 0.49 s a call; 69 re-run in full in 821 s), and it no longer tells an admin
 to expect a re-login inside the Data Designs domain.
+
+### Tester round @ hb-20261219-02 (tester, session L-V2, 2026-12-19; on the branch, offline)
+
+Start: canary `feat/describe-overlap · hb-20261219-02 · 2026-12-19` matches the bus Under test line;
+`C:\wt-l` on feat/describe-overlap, clean, level with origin; PR #93 open, draft, unmerged (required
+checks drift (full) and validate (ubuntu-latest) pending at the start). Round type: RE-VERIFICATION of
+`bf500e8` against the bars above, offline, no wider. No tenant call.
+
+Arm 1 — PASS. `node plugins/gs-superadmin/test/tenant-deps.mjs`: ALL PASS, exit 0, the three
+"Merge tasks (R32, matched only)" checks and the re-pinned "Merge tasks (report)" check among them.
+Diff `bf500e8` (tenant-deps.mjs): the per-row `takenFrom` count left the `out.rows` loop; inside the
+matched block `mergeMatched = matched.filter((r) => typeof r.takenFrom === "string").length`, and only
+when it is non-zero are the rows counted and the design added to `takenFromDesigns` (the work list's
+source); `takenFromFieldsToAsk` still counts every merge row of that design (`out.rows`), which prices
+the full re-run as R32 says. Singular form at `n === 1`; "re-run this design" at one design.
