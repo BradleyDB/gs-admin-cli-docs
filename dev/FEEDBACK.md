@@ -4005,21 +4005,23 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-644 — OPEN
+## F-644 — DEFERRED (past 0.63.6)
 Reported: 2026-12-19 (builder)
 Severity: polish — the deny is the safe side; a user rewrites the line
 Source: L-V verdict round @ hb-20261219-01, Noticed items 4 and 5 (VALIDATION, Tester round @ hb-20261219-01); logged by the builder at the landing
 What: The guard denies a line whose only gs-admin text is a quoted --command argument when the assignment prefix holds variables
 Repro: Send the hook alone the Bash line: LV_ENVLOG=$A3/logp.txt NODE_OPTIONS="--require $A3/envlog.cjs" node $P/describe-batch.mjs --manifest m.json --command "gs-admin --json re r describe --id {id}" -- DENIED, reading the subcommand as a shell variable; the same line with literal values (LV_ENVLOG=x NODE_OPTIONS="--require y" node s.mjs ...) is silent
 Expected: Silent, as with literal values: no gs-admin call starts on that line (the gs-admin text is a quoted argument to node). The deny is the safe side, so nothing unsafe runs; it cost the tester one rewrite into a script file. Taken at the next change to the guard (assignment-prefix handling)
+Defer: 2026-12-19 (builder) - past 0.63.6. Why not now: logged at the landing from L-V's Noticed item 5; the deny is the safe side (nothing unsafe runs, a user rewrites the line), and this branch changes nothing in the guard's assignment-prefix handling, so it waits for the next change to the guard. Reopen: the next change to plugins/gs-superadmin/hooks/gs-admin-guard.mjs, or the next release ceremony.
 
-## F-643 — OPEN
+## F-643 — DEFERRED (past 0.63.6)
 Reported: 2026-12-19 (builder)
 Severity: polish — the guard asks either way; one sentence of its ask may mislead
 Source: L-V verdict round @ hb-20261219-01, Noticed items 4 and 5 (VALIDATION, Tester round @ hb-20261219-01); logged by the builder at the landing
 What: The guard's quote-blind caveat (it may be inert) rides a braced first word at command position, a line built to hide its verb
 Repro: Send the hook alone (plugins/gs-superadmin/hooks/gs-admin-guard.mjs) the Bash line: gs-admin {jo,} p save -- it asks, with the caveat that the command was found only by a quote-blind re-scan and may be inert
 Expected: The guard still asks (it does); the caveat either drops the may-be-inert sentence for a brace expansion at command position, or the finding is WONTFIX if the caveat is judged honest because the line is not fully read. Pre-existing (measured before R2). Reopen-free: taken at the next change to the guard
+Defer: 2026-12-19 (builder) - past 0.63.6. Why not now: logged at the landing from L-V's Noticed item 4; the guard still asks on the line, only one sentence of its prompt may mislead, and this branch changes nothing in the guard's parsing, so it waits for the next change to the guard. Reopen: the next change to plugins/gs-superadmin/hooks/gs-admin-guard.mjs, or the next release ceremony.
 
 ## F-642 — WONTFIX
 Reported: 2026-12-19 (builder)
