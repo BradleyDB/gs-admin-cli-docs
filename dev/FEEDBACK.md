@@ -4020,7 +4020,7 @@ Expected: The gate refuses a describe command carrying any global flag that chan
 Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — the shared read-only gate takes the whole command (a required argument; a caller that hands none is refused) and refuses one that carries a global flag changing where the CLI talks (HOST_GLOBAL_FLAGS: --base-url, separate or glued, anywhere on the line), on every path that gates (describe-batch given and recorded, capture, the pull's gate); describe-batch's header and the setup skill drop the one-off --base-url sentence.
 Judge: arms: describe-batch refuses three given spellings and a recorded command before any call, nothing marked; capture refuses both spellings; the transport's gate with a collecting fail admits nothing. Mutants T6 and C1 KILLED.
 
-## F-640 — FIXED
+## F-640 — VERIFIED
 Reported: 2026-12-14 (builder)
 Severity: polish — the guard asks, which is the control; one sentence of the prompt says the call may be inert when it is a real call at the start of a command. Ruled polish by the owner on 2026-12-14 in session R2-V
 Source: Noticed (hb-20261214-01) item 1 (VALIDATION, F-636 second round, tester round at hb-20261214-01); new in the F-636 second-round fix, the builder's own slip
@@ -4031,6 +4031,7 @@ Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN poli
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
 Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — the branch for a call with no words in hand adds its text to operandOnly only when the call is not at command position, as every other branch does.
 Judge: two fixture rows (gs-admin {j..j}o p save, gs-admin {jo,} p save) FAIL on the unfixed hook and pass fixed, and the same call as another command's argument keeps the operand caveat; mutant G1 KILLED. The guard oracle runs in the battery.
+Verified: 2026-12-19 (tester, feat/describe-overlap @ hb-20261219-01) — Arm 6: the owner declined the rendered card for gs-admin {j..j}o p save and pasted it: Unrecognized gs-admin command (not in catalog v1.0.14) ... a brace expression ... Approve only if intended, with no may-be-inert caveat; fed to the hook alone, echo gs-admin {j..j}o p save keeps the operand caveat.
 
 ## F-639 — DEFERRED (past 0.63.5)
 Reported: 2026-12-14 (builder)
