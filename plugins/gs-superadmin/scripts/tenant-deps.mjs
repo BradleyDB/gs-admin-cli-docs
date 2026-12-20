@@ -855,7 +855,14 @@ export function extractDesignerUsages(payload) {
   const sourceField = (from, label, depth = 0) => {
     if (!kb || depth > 32) return null;
     const want = label.trim().toLowerCase();
+    // A label the source task shows more than once: its one detail is the FIRST row's, so which field the merge kept
+    // cannot be read — label-only, as the source's own further rows are (never the first field's name; review,
+    // 2026-12-19).
+    const fieldsOf = kb.fields[from] ?? {};
+    const dup = (/** @type {*} */ f) => Number(f?.duplicates ?? 0) > 0;
+    if (Object.entries(fieldsOf).some(([k, f]) => k.trim().toLowerCase() === want && dup(f))) return null;
     for (const [k, rowsOf] of Object.entries(kb.fieldDetails[from] ?? {})) {
+      if (dup(fieldsOf[k])) continue;
       /** @type {Record<string, *>} */
       const by = {};
       for (const r of Array.isArray(rowsOf) ? rowsOf : []) if (r && typeof r === "object" && typeof r._key === "string" && !(r._key in by)) by[r._key] = r._value;

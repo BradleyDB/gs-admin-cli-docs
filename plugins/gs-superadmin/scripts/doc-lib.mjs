@@ -2744,6 +2744,17 @@ export function resolveCliOverlap({ env = process.env, fail }) {
 export function resolveDescribeOverlap({ env = process.env, fail }) {
   return resolveOverlapSetting({ env, fail, name: DESCRIBE_OVERLAP_ENV, max: DESCRIBE_OVERLAP_MAX, dflt: DESCRIBE_OVERLAP_DEFAULT });
 }
+/**
+ * How much faster describe-batch runs top-level describes with `n` in flight than one at a time, for a plan that
+ * prices them (the dashboard's re-documentation and template gap-fill). Measured at CLI 1.0.14 at 1, 4 and 8:
+ * production rules 2.41 times at 4 and 2.42 at 8, sandbox reports 1.88 at 4 and 1.90 at 8; priced at their geometric
+ * mean (2.13 from 4 on). 2 and 3 were not measured: a straight line from 1 to 4, said so.
+ * @param {number} n @returns {number}
+ */
+export const describeSpeedup = (n) => {
+  const k = Math.min(Math.max(1, Math.floor(Number(n) || 1)), DESCRIBE_OVERLAP_MAX);
+  return k >= 4 ? 2.13 : Math.round((1 + ((k - 1) * 1.13) / 3) * 100) / 100;
+};
 
 /**
  * What a transport call returns (frozen contract C-1): the first four fields
@@ -3095,10 +3106,10 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
   };
 
   /**
-   * @param {Extract<CliCallPlan, {kind: "process"}>} p @param {number} timeoutMs
+   * @param {Extract<CliCallPlan, {kind: "process"}>} p @param {number} timeoutMs @param {string[]} argv  the same call as a command line
    * @returns {Promise<CliTransportResult>}
    */
-  const processCall = async (p, timeoutMs) => {
+  const processCall = async (p, timeoutMs, argv) => {
     const t0 = Date.now();
     calls.process++;
     /** @param {string} why @param {string} stderr @param {boolean} [timedOut] @returns {CliTransportResult} */
@@ -3120,12 +3131,20 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
       m = await rpc(c, "tools/call", { name: p.tool, arguments: p.args }, timeoutMs, () => c.end(`timed out after ${timeoutMs}ms`, true));
       if (m.timedOut) return failed(`timed out after ${timeoutMs}ms`, "", true);
       if (!m.dead) { c.answered = true; break; }
-      if (m.collateral && !sentAgain) { resent++; continue; }
+      // A closing transport starts no fresh process to send a call again (a stop,
+      // then close(), is under way): the call comes back as the death it met.
+      if (m.collateral && !sentAgain && !closed) { resent++; continue; }
       // Sent again once already, and the process was ended under it by another
       // call's timeout a second time: it comes back as a timeout, which every
       // caller has a rule for (one more try, then a smaller question), never
       // as a failure of its own with nothing said.
       if (m.collateral && m.byTimeout) return failed(m.dead, "", true);
+      // Sent again once already, and the process DIED under it a second time
+      // with others in flight: one of them may be crashing every server it
+      // reaches, and failing them all would fail its neighbours with it (review,
+      // 2026-12-19). So this call runs once more as a CLI start of its own: the
+      // one that crashes fails there with its own text, the rest are answered.
+      if (m.collateral && !closed) { resent++; return spawnCall(argv, timeoutMs); }
       // A process that had answered nothing yet is still at its start: what it
       // wrote is this call's text, as a failed handshake's is (a server that
       // exits on its first call with the re-login sentence is a dead token).
@@ -3227,11 +3246,11 @@ export function makeCliTransport({ cliArgv, catalog, route = "process", env, sta
       if (closed) return refusal("refused: the CLI transport is closed");
       if (p.kind === "refused") return refusal(p.why);
       if (decided === "spawn" || p.kind === "spawn") return spawnCall(argv, timeoutMs);
-      if (decided === "process") return await processCall(p, timeoutMs);
+      if (decided === "process") return await processCall(p, timeoutMs, argv);
       // The run's first call that can use the process route decides it.
       const viaSpawn = spawnCall(argv, timeoutMs);
       if (!viaSpawn.ok) return viaSpawn;
-      const difference = firstCallDifference(viaSpawn, await processCall(p, timeoutMs));
+      const difference = firstCallDifference(viaSpawn, await processCall(p, timeoutMs, argv));
       if (difference === null) decided = "process";
       else {
         decided = "spawn";

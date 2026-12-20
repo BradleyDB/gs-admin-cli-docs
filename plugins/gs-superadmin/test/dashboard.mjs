@@ -1925,13 +1925,14 @@ try {
       { refused: shown(viaRefused), err: viaRefused.r.stderr?.slice(-300) });
     // Bus F-628: a refresh with a route or overlap value neither takes is refused BEFORE its lock, its plan and its run
     // directory: nothing is called, nothing is left behind, and the saved dashboard is as it was.
-    for (const [label, env] of /** @type {Array<[string, Record<string, string>]>} */ ([["overlap 5", { GS_SUPERADMIN_CLI_OVERLAP: "5" }], ["route mcp", { GS_SUPERADMIN_CLI_ROUTE: "mcp" }]])) {
+    // describe-batch's own setting too (review, 2026-12-19): the refresh re-documents through it after its lock.
+    for (const [label, env] of /** @type {Array<[string, Record<string, string>]>} */ ([["overlap 5", { GS_SUPERADMIN_CLI_OVERLAP: "5" }], ["route mcp", { GS_SUPERADMIN_CLI_ROUTE: "mcp" }], ["describe overlap 16", { GS_SUPERADMIN_DESCRIBE_OVERLAP: "16" }]])) {
       const dirsBefore = runDirs().length;
       const callsBefore = argvRecords().length;
       const specBefore = readFileSync(specFile(), "utf8");
       const bad = run("refresh", [SLUG], { env });
       check(`F-628 a refresh with a refused setting (${label}) stops before its lock and its run directory: exit 1 naming the variable, no call, no lock, no new run directory, the saved dashboard unchanged`,
-        bad.code !== 0 && /GS_SUPERADMIN_CLI_(OVERLAP|ROUTE) must be/.test(`${bad.json?.error ?? ""} ${bad.stderr ?? ""}`) && argvRecords().length === callsBefore &&
+        bad.code !== 0 && /GS_SUPERADMIN_(CLI_OVERLAP|CLI_ROUTE|DESCRIBE_OVERLAP) must be/.test(`${bad.json?.error ?? ""} ${bad.stderr ?? ""}`) && argvRecords().length === callsBefore &&
           !existsSync(join(dash(), LOCK_FILE)) && runDirs().length === dirsBefore && readFileSync(specFile(), "utf8") === specBefore,
         { code: bad.code, err: bad.json?.error ?? bad.stderr?.slice(-300) });
     }

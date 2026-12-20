@@ -121,7 +121,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { makeCliHelpers, findWorkspaceDir, findWorkspaceCatalog, makeCommandResolver, resolveCliArgv, readJsonFile, writeFileAtomicSync, acquireFileLock, readFileLock, sayLineSync, docDirNorm, isMainModule, readKbIdentity, cmpKey, RECORDED_LANES } from "./doc-lib.mjs";
+import { makeCliHelpers, findWorkspaceDir, findWorkspaceCatalog, makeCommandResolver, resolveCliArgv, readJsonFile, writeFileAtomicSync, acquireFileLock, readFileLock, sayLineSync, docDirNorm, isMainModule, readKbIdentity, cmpKey, RECORDED_LANES, resolveDescribeOverlap } from "./doc-lib.mjs";
 import { printable } from "./journal-lib.mjs";
 import {
   specStore, SpecRefusal, holderName, openSpec, validateSpec, SPEC_DESCRIPTIONS, PRESETS, TABS, DEFAULT_ACCOUNT_LISTS, defaultSpec,
@@ -2608,7 +2608,8 @@ async function main() {
     // The verbs that may plan or pull (a plan, a preview, a refresh, a save or change that refreshes, the account
     // timeline) read the route switch and the overlap setting FIRST, before a lock, a save or a run directory, so a
     // value neither takes is refused with nothing changed (bus F-628). The other verbs never start the CLI's process.
-    if (PULL_VERBS.has(verb)) checkPullSettings({ fail: (m) => refuse(m) });
+    // describe-batch's own setting too: a refresh re-documents through it, after the locks and the plan.
+    if (PULL_VERBS.has(verb)) { checkPullSettings({ fail: (m) => refuse(m) }); resolveDescribeOverlap({ fail: (m) => refuse(m) }); }
     const ctx = openContext(rest, opt);
     const slug = positional[0];
     const needSlug = () => { if (!slug) refuse(`${verb} needs <slug> — ${USAGE}`); return slug; };

@@ -653,9 +653,20 @@ const mostInFlight = (lines) => {
   const next = await twice.call("r-4");
   await twice.t.close();
   check(
-    "overlap exit: a call in flight when the process dies a SECOND time fails with that exit, and is not sent a third time (the second process had answered nothing, so its words are the calls')",
-    got2.every((r) => r.ok === false && r.route === "process" && /^the CLI process exited \(3\)/.test(r.why ?? "") && /simulated CLI crash/.test(r.stderr) && r.processStderr === undefined && !r.timedOut) && rep2.resent === 3 && twice.count("mcp-call") <= 1 + 3 + 3 + 1 && next.ok,
-    { got2, rep2 }
+    "overlap exit: a call in flight when the process dies a SECOND time with others beside it runs once more as a CLI start of its own (review, 2026-12-19: one of them may crash every server), answers there, and is not sent to a third process",
+    got2.every((r, k) => r.ok && r.route === "spawn" && dataOf(r)?.ruleId === ["r-1", "r-2", "r-3"][k]) && rep2.resent === 6 && twice.count("mcp-call") <= 1 + 3 + 3 + 1 && next.ok,
+    { got2: got2.map((r) => [r.ok, r.route, r.why]), rep2 }
+  );
+  // One asset that crashes every CLI it reaches, beside healthy ones: only it fails, with its own crash text.
+  const crasher = make({ FAKE_MCP_DELAY_MS: "300", FAKE_CRASH_ID: "r-2" }, { concurrency: 3 });
+  await crasher.call("r-0");
+  const got3 = await Promise.all(["r-1", "r-2", "r-3"].map((id) => crasher.call(id)));
+  await crasher.t.close();
+  check(
+    "overlap exit: an asset whose call crashes every server it reaches fails ALONE, on a CLI start of its own with its own crash text; the calls in flight beside it are answered",
+    got3[0].ok && got3[2].ok && dataOf(got3[0])?.ruleId === "r-1" && dataOf(got3[2])?.ruleId === "r-3" &&
+      got3[1].ok === false && got3[1].route === "spawn" && /simulated CLI crash/.test(got3[1].why ?? ""),
+    got3.map((r) => [r.ok, r.route, r.why])
   );
 }
 

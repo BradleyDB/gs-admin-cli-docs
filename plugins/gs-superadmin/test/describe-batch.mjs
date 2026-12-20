@@ -1386,6 +1386,12 @@ check(
     check(`F-458 sibling: literal ${lit} (${label}) aborts as auth on the first spawn with nothing marked`,
       spawns() === 1 && r.json?.aborted?.reason === "auth" && r.json?.aborted?.after === 1 && r.json?.failed === 0 && isDeepStrictEqual(statusCounts(`re-auth-lit${lit}`), { pending: 2 }), { spawns: spawns(), json: r.json });
   }
+  // At four in flight, a run whose route is not yet settled asks for nothing ahead (review, 2026-12-19): the first
+  // call meets the dead token and is the only call made — never three more CLI starts on the same dead token.
+  run = fresh("re-auth-ahead", 6);
+  r = run({ FAKE_AUTH_AFTER: "0", GS_SUPERADMIN_DESCRIBE_OVERLAP: "4" });
+  check("calls in flight: at 4, a token dead on the run's FIRST call aborts as auth after that one call — nothing was asked ahead while the route was undecided",
+    spawns() === 1 && r.json?.aborted?.reason === "auth" && r.json?.aborted?.after === 1 && isDeepStrictEqual(statusCounts("re-auth-ahead"), { pending: 6 }), { spawns: spawns(), json: r.json });
   // The auth check precedes the consecutive count: 4 real failures, then the token dies.
   run = fresh("re-auth-after-fails", 8);
   r = run({ FAKE_FAIL_PATTERN: "FFFFS", FAKE_AUTH_AFTER: "4" });

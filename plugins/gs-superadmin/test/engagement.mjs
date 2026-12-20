@@ -39,7 +39,10 @@ import { STEP_REMAINDER,
   resolveAccountParams, reduceAccountTimeline, loadAccountRun, parseLast, accountResolutionText, reconcileWithDashboard,
   rankFromStore, accountStoreText, decodeAccountStore, sharedSecondsTable, pullSpeedup, UNPRICED_FAMILY_SECONDS, CALL_SECONDS,
 } from "../scripts/engagement.mjs";
-import { readLinkTracking, CLI_OVERLAP_DEFAULT } from "../scripts/doc-lib.mjs";
+import { readLinkTracking, CLI_OVERLAP_DEFAULT, describeSpeedup, DESCRIBE_OVERLAP_DEFAULT } from "../scripts/doc-lib.mjs";
+// What describe-batch's calls a plan proposes cost: `n` one-at-a-time seconds over its measured speedup at its default
+// (this suite sets no GS_SUPERADMIN_DESCRIBE_OVERLAP), within each figure's rounding (review, 2026-12-19).
+const atDescribePace = (/** @type {number} */ seconds, /** @type {number} */ got) => Math.abs(got - seconds / describeSpeedup(DESCRIBE_OVERLAP_DEFAULT)) < 0.01 + seconds / 300;
 import { buildReport } from "../scripts/engagement-report.mjs";
 // The T-10 read floor and the tables the adapter counts with live in the query
 // module (ENG-4); the adapter imports them, and so does this suite.
@@ -2004,11 +2007,11 @@ try {
         list("p-behind") === "ok" && row("p-behind").signals.schedule.docBehind === true && row("p-behind").signals.schedule.asOf === "2026-08-20T00:00:00.000Z" && row("p-behind").signals.schedule.modifiedAt === "2026-09-10T15:00:00.000Z" && row("p-behind").signals.ingest.state === "on-schedule" &&
         sig.snapshot.dimensions.programs.find((p) => p.id === "p-behind").modifiedAt === "2026-09-10T15:00:00.000Z" && sig.snapshot.dimensions.programs.find((p) => p.id === "p-twosched").modifiedAt === null &&
         kbMeta.source === "kb" && kbMeta.undocumented.includes("p-undoc") && kbMeta.undocumented.includes("p-quiet") && !kbMeta.undocumented.includes("p-behind") && isDeepStrictEqual(kbMeta.behind, [{ programId: "p-behind", asOf: "2026-08-20T00:00:00.000Z", modifiedAt: "2026-09-10T15:00:00.000Z" }]) &&
-        sig.snapshot.caveats.some((c) => c.id === "kb-behind-tenant" && c.detail.undocumented === kbMeta.undocumented.length && c.detail.behind === 1 && c.detail.programs.includes("p-undoc") && c.detail.programs.includes("p-behind") && c.detail.refreshSeconds === c.detail.programs.length * 3) &&
+        sig.snapshot.caveats.some((c) => c.id === "kb-behind-tenant" && c.detail.undocumented === kbMeta.undocumented.length && c.detail.behind === 1 && c.detail.programs.includes("p-undoc") && c.detail.programs.includes("p-behind") && atDescribePace(c.detail.programs.length * 3, c.detail.refreshSeconds)) &&
         /refresh/.test(caveatText("kb-behind-tenant", sig.snapshot.caveats.find((c) => c.id === "kb-behind-tenant").detail)),
       [list("p-undoc"), undocRow?.signals, kbMeta, sig.snapshot.caveats.find((c) => c.id === "kb-behind-tenant")]);
     check("F-491 (redesigned): the plan prices the narrow refresh — estimate.kb names the undocumented and behind programs the list carries (a program the list itself lacks is counted apart), at one describe each — and writes its inputs beside plan.json: the manifest keys of every such program, and the list rows of the undocumented ones in the list's own envelope (what manifest upsert-batch --partial registers); nothing is written to the KB by the pull",
-      kbEst.source === "kb" && kbEst.undocumented === kbMeta.undocumented.length && kbEst.behind === 1 && kbEst.unlisted === 1 && kbEst.programs.includes("p-undoc") && kbEst.programs.includes("p-behind") && !kbEst.programs.includes("p-unlisted") && kbEst.refreshSeconds === kbEst.programs.length * 3 && kbEst.keysFile.endsWith("kb-gap-keys.json") &&
+      kbEst.source === "kb" && kbEst.undocumented === kbMeta.undocumented.length && kbEst.behind === 1 && kbEst.unlisted === 1 && kbEst.programs.includes("p-undoc") && kbEst.programs.includes("p-behind") && !kbEst.programs.includes("p-unlisted") && atDescribePace(kbEst.programs.length * 3, kbEst.refreshSeconds) && kbEst.keysFile.endsWith("kb-gap-keys.json") &&
         isDeepStrictEqual(gapKeys, kbEst.programs.map((id) => "journey/" + id)) && isDeepStrictEqual(gapList.data.advancedOutreaches.map((r) => r.advancedOutreachId).sort(), kbMeta.undocumented.filter((id) => id !== "p-unlisted").sort()) && gapList.data.advancedOutreaches.every((r) => "participantSyncScheduleDisabled" in r && "advancedOutreachName" in r) &&
         !existsSync(join(KB_SIGNALS, "journey", "p-undoc.md")), [kbEst, gapKeys]);
     // The run directory's KB copy is re-read when the KB moved between a plan and its run (the narrow refresh lands in between).
@@ -2253,7 +2256,8 @@ try {
     const est = planned.summary.estimate.templates;
     const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
     check("TPL-1 plan: the templates the selected programs reference (their sends over the window, and their designs) are read from one cheap tenant-wide call with the base reads, and judged against the KB: missing (no doc), behind (the doc predates the template's last send month), unread (a never-clicked template whose doc carries no link-tracking reading) — priced at one fetch each, and the pull makes no template call of its own",
-      isDeepStrictEqual({ ...est, listFile: null, staleKeysFile: null, keysFile: null }, { source: "kb", referenced: 8, designOnly: 1, inKb: 5, missing: 3, behind: 1, unread: 1, planned: 5, seconds: 15, secondsEach: 3, domain: TEMPLATES_DOMAIN, idField: "templateId", listFile: null, staleKeysFile: null, keysFile: null }) &&
+      isDeepStrictEqual({ ...est, listFile: null, staleKeysFile: null, keysFile: null, seconds: 0, secondsEach: 0 }, { source: "kb", referenced: 8, designOnly: 1, inKb: 5, missing: 3, behind: 1, unread: 1, planned: 5, seconds: 0, secondsEach: 0, domain: TEMPLATES_DOMAIN, idField: "templateId", listFile: null, staleKeysFile: null, keysFile: null }) &&
+        atDescribePace(5 * 3, est.seconds) && atDescribePace(3, est.secondsEach) &&
         planned.argv.filter((a) => a.includes("rp") && a.includes("run")).some((a) => a.join(" ").includes('"EmailTemplateId"')) && planned.argv.every((a) => !a.join(" ").includes("email template")), est);
     // F-507: the token's `fits` is the pull alone; `withProposals` prices the pull PLUS the re-documentation and the
     // gap-fill the plan proposes, and `afterPullSeconds` is what a gap-fill has to fit — on a login the pull just fits,
@@ -2266,7 +2270,7 @@ try {
       const tight = (await pull({ kb: KB_GAP, phase: "plan", variant: { token: { state: "valid", seconds: Math.ceil(e0.thisRun.seconds) + margin + 5 } } }));
       const t = tight.summary.estimate;
       check("F-507 the plan prices the gap-fill with the pull: on a login the pull alone fits with 5 s to spare, token.fits is true, token.afterPullSeconds is 5 (and the round-up of a whole-second token), token.withProposals.seconds is the pull plus the knowledge-base re-documentation plus the template gap-fill, and token.withProposals.fits is false; on a roomy login both fit",
-        t.token.fits === true && t.token.afterPullSeconds >= 5 && t.token.afterPullSeconds < 6 && Math.abs(t.token.withProposals.seconds - (t.thisRun.seconds + t.kb.refreshSeconds + t.templates.seconds)) < 0.01 && t.templates.seconds === 15 && t.token.withProposals.fits === false &&
+        t.token.fits === true && t.token.afterPullSeconds >= 5 && t.token.afterPullSeconds < 6 && Math.abs(t.token.withProposals.seconds - (t.thisRun.seconds + t.kb.refreshSeconds + t.templates.seconds)) < 0.01 && atDescribePace(15, t.templates.seconds) && t.token.withProposals.fits === false &&
           e0.token.fits === true && e0.token.withProposals.fits === true && e0.token.afterPullSeconds >= e0.token.withProposals.seconds - e0.thisRun.seconds, t.token);
     }
     check("TPL-1 plan: its inputs are written beside plan.json in the shapes email-report's gap-fill commands take — the missing ids as [{<idField>: id}] for manifest upsert-batch --partial, the keys to mark stale (the behind docs and the unread ones), and every key in fetch order (missing first) for describe-batch --keys-file; nothing is written to the KB",
@@ -2306,7 +2310,7 @@ try {
     const replanned = (await pull({ kb: KB_GAP, phase: "plan", runDir: planned.runDir }));
     const est2 = replanned.summary.estimate.templates;
     check("TPL-1: the plan re-issued over the same run directory after the gap-fill reads the moved KB again (its stamp moved): no template missing, behind or unread, nothing planned, no file path",
-      isDeepStrictEqual(est2, { source: "kb", referenced: 8, designOnly: 1, inKb: 8, missing: 0, behind: 0, unread: 0, planned: 0, seconds: 0, secondsEach: 3, domain: TEMPLATES_DOMAIN, idField: "templateId", listFile: null, staleKeysFile: null, keysFile: null }), est2);
+      isDeepStrictEqual({ ...est2, secondsEach: 0 }, { source: "kb", referenced: 8, designOnly: 1, inKb: 8, missing: 0, behind: 0, unread: 0, planned: 0, seconds: 0, secondsEach: 0, domain: TEMPLATES_DOMAIN, idField: "templateId", listFile: null, staleKeysFile: null, keysFile: null }) && atDescribePace(3, est2.secondsEach), est2);
     const filled = (await pull({ kb: KB_GAP, runDir: planned.runDir }));
     const F = filled.snapshot;
     const tpl = (id) => F.dimensions.templates.find((t) => t.id === id);

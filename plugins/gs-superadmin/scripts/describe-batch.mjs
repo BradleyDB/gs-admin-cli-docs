@@ -1027,7 +1027,12 @@ async function runDesignerEntry({ entry, payload, core, fp, base, args, prior })
   /** @type {Array<() => void>} */
   let wake = [];
   const landed = () => { const w = wake; wake = []; for (const f of w) f(); };
+  // A worker that throws (a doc write refused, say) stops the others before the entry fails: every worker has
+  // settled when this function returns or throws, so none outlives its entry (review, 2026-12-19).
   const worker = async () => {
+    try { await work(); } catch (e) { stopped = true; landed(); throw e; }
+  };
+  const work = async () => {
     for (;;) {
       if (stopped) return;
       const item = queue.shift();
@@ -1051,7 +1056,11 @@ async function runDesignerEntry({ entry, payload, core, fp, base, args, prior })
       }
     }
   };
-  if (!stopped) await Promise.all(Array.from({ length: Math.max(1, inFlight()) }, worker));
+  if (!stopped) {
+    const settled = await Promise.allSettled(Array.from({ length: Math.max(1, inFlight()) }, worker));
+    const thrown = settled.find((s) => s.status === "rejected");
+    if (thrown) throw /** @type {PromiseRejectedResult} */ (thrown).reason;
+  }
   const s = designerDrilldownStats(kb);
   if (authDead !== null) return { outcome: "auth", error: authDead, stats: s };
   if (stopped) return { outcome: "budget", stats: s };
@@ -1063,11 +1072,13 @@ async function runDesignerEntry({ entry, payload, core, fp, base, args, prior })
 }
 
 // ── Calls in flight (header "Calls in flight"; owner rulings R16, R25) ──────
-// How many CLI calls this run asks for at once: the setting's number on the
-// long-lived process; ONE whenever the run spawns (asked for, or after a
-// fallback): spawns run one CLI start at a time in the transport anyway, so
-// asking ahead would only spend calls a stop then throws away.
-const inFlight = () => (cliRoute === "spawn" || transport.report().route === "spawn" ? 1 : transport.concurrency);
+// How many CLI calls this run asks for at once: the setting's number once the
+// run is ON the long-lived process; ONE while its route is undecided and
+// whenever it spawns (asked for, or after a fallback): spawns run one CLI start
+// at a time in the transport anyway, and one admitted when the call before it
+// finishes would run before that call's answer is read, so a stop (a dead
+// token) would follow calls already made on it (review, 2026-12-19).
+const inFlight = () => (cliRoute !== "spawn" && transport.report().route === "process" ? transport.concurrency : 1);
 // The entries' describe argv, or null when {name} has nothing to substitute
 // (that entry is marked failed in its turn, below, and asks the CLI nothing).
 /** @param {*} entry @returns {string[] | null} */
@@ -1309,12 +1320,14 @@ for (const [index, entry] of batch.entries.entries()) {
   markDocumented();
 }
 
-// The normal end: read what the transport did, then end its long-lived process
-// (close() ends the child's stdin and waits for it to leave). An early exit
-// through fail() or a thrown error does not come this way; the transport's own
-// exit hook, and the child's stdin closing with this process, end it there.
-const routeReport = transport.report();
+// The normal end: end the transport's long-lived process (close() refuses the
+// calls still waiting, lets those in flight land, ends the child's stdin and
+// waits for it to leave), then read what it did, so a call that landed after a
+// stop is counted (review, 2026-12-19). An early exit through fail() or a thrown
+// error does not come this way; the transport's own exit hook, and the child's
+// stdin closing with this process, end it there.
 await transport.close();
+const routeReport = transport.report();
 // Never silent: a run that asked for the long-lived process and did not get it
 // says so as it ends, beside the summary field.
 if (routeReport.fellBack)

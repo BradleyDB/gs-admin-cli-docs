@@ -584,7 +584,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   makeCliHelpers, findWorkspaceDir, findWorkspaceCatalog, makeCommandResolver, assertReadOnlyCommand,
-  resolveCliArgv, resolveCliRoute, resolveCliOverlap, makeCliTransport, isAuthDeath, readJsonFile, writeFileAtomicSync, writeBookkeepingSync, removeFileSync, acquireFileLock, sayLineSync, isMainModule, stripBom, cmpKey, termKey,
+  resolveCliArgv, resolveCliRoute, resolveCliOverlap, resolveDescribeOverlap, describeSpeedup, DESCRIBE_OVERLAP_DEFAULT, makeCliTransport, isAuthDeath, readJsonFile, writeFileAtomicSync, writeBookkeepingSync, removeFileSync, acquireFileLock, sayLineSync, isMainModule, stripBom, cmpKey, termKey,
   readKbIdentity,
 } from "./doc-lib.mjs";
 import { printable } from "./journal-lib.mjs";
@@ -1513,6 +1513,15 @@ export const pullTransportFromEnv = ({ cliArgv, catalog, fail, env = process.env
  * @param {{fail: import("./doc-lib.mjs").FailFn, env?: NodeJS.ProcessEnv}} args
  */
 export const checkPullSettings = ({ fail, env = process.env }) => { resolveCliRoute({ env, fail }); resolveCliOverlap({ env, fail }); };
+/**
+ * describe-batch's in-flight setting as a PRICE reads it (the re-documentation and template gap-fill a plan
+ * proposes): a value describe-batch would refuse prices at the default — the dashboard refuses it up front, before
+ * any plan, and describe-batch itself refuses it when run.
+ * @returns {number}
+ */
+const describeOverlapForPricing = () => {
+  try { return resolveDescribeOverlap({ fail: (m) => { throw new Error(m); } }); } catch { return DESCRIBE_OVERLAP_DEFAULT; }
+};
 
 /**
  * One synchronous CLI start per call, argv array, no shell: for a caller's single read outside a pull (the
@@ -3231,13 +3240,18 @@ export async function fetchEngagement(ctx) {
   });
   // Calls and seconds include the splits a program-month too large for a page will force.
   // Every price this run quotes reads ONE table (F-575): the constants, overlaid with the caller's measured pace.
-  // The constants and the caller's pace are rates one call at a time (`serialTable`): what a describe or a template
-  // fetch the plan proposes costs (they are made by describe-batch, one after another). The pull's own calls are
-  // priced for the calls it holds in flight (`table`), so the plan's minutes, the token's "fits" and a family the
-  // progress line has not seen yet are clock time (the route is decided by now: the program list was read).
+  // The constants and the caller's pace are rates one call at a time (`serialTable`). A describe or a template fetch
+  // the plan proposes is made by describe-batch, which holds its own setting's number of them in flight: each is
+  // priced at its one-at-a-time rate over describe-batch's measured speedup (`describeEach`; a refused setting is
+  // refused up front by the dashboard, so here it reads as the default). The pull's own calls are priced for the calls
+  // it holds in flight (`table`), so the plan's minutes, the token's "fits" and a family the progress line has not
+  // seen yet are clock time (the route is decided by now: the program list was read).
   const serialTable = callSecondsTable(pace);
   const planAtATime = atATime();
   const table = sharedSecondsTable(serialTable, planAtATime);
+  const describeBy = describeSpeedup(describeOverlapForPricing());
+  /** @param {number} s @returns {number} */
+  const describeEach = (s) => Math.round((s / describeBy) * 1000) / 1000;
   const calls = (list) => estimateCalls(list, base, params.pageSize);
   const seconds = (list) => estimateSeconds(list, base, params.pageSize, table);
   // What this run still has to make (F-518, redesigned at its reopen): each planned unit's own price, less the calls
@@ -3337,7 +3351,7 @@ export async function fetchEngagement(ctx) {
   const refreshable = [...gap.undocumented.filter((id) => listed.has(id)), ...gap.behind.map((b) => b.programId)];
   const kbPlan = {
     source: gap.source, undocumented: gap.undocumented.length, behind: gap.behind.length, unlisted: gap.undocumented.filter((id) => !listed.has(id)).length,
-    programs: refreshable, refreshSeconds: refreshable.length * serialTable.describe,
+    programs: refreshable, refreshSeconds: Math.round(refreshable.length * describeEach(serialTable.describe) * 100) / 100,
     keysFile: refreshable.length ? join(runDir, KB_GAP_KEYS_FILE) : null, listFile: refreshable.length ? join(runDir, KB_GAP_LIST_FILE) : null,
   };
   // The template gap (TPL-1): the templates the selected programs reference — their sends over the window, and
@@ -3358,7 +3372,7 @@ export async function fetchEngagement(ctx) {
   const templatesPlan = {
     source: kbSteps ? "kb" : "none", referenced: planReferenced.length, designOnly: planReferenced.length - tplRef.referenced.length, inKb: kbSteps ? planReferenced.length - tplGap.missing.length : 0,
     missing: tplGap.missing.length, behind: tplGap.behind.length, unread: tplGap.unread.length,
-    planned: tplKeys.length, seconds: tplKeys.length * serialTable.template, secondsEach: serialTable.template,
+    planned: tplKeys.length, seconds: Math.round(tplKeys.length * describeEach(serialTable.template) * 100) / 100, secondsEach: describeEach(serialTable.template),
     domain: kbSteps?.templatesDomain?.folder ?? null, idField: kbSteps?.templatesDomain?.idField ?? null,
     listFile: tplGap.missing.length ? join(runDir, TEMPLATE_GAP_LIST_FILE) : null,
     staleKeysFile: tplStale.length ? join(runDir, TEMPLATE_GAP_STALE_FILE) : null,
@@ -4967,7 +4981,7 @@ export function reduceWithStore(input) {
   const healthMissing = Object.entries(healthMeta.parts).filter(([, p]) => !p.pulled).map(([name, p]) => ({ part: name, reason: p.reason }));
   if (healthMissing.length) caveats.push({ id: "health-incomplete", detail: { parts: healthMissing } });
   if (healthFacts.schedules.length) caveats.push({ id: "schedules-from-kb", detail: { oldest: healthFacts.schedules.map((r) => r.asOf).filter(Boolean).sort()[0] ?? null } });
-  if (gap.source === "kb" && gap.undocumented.length + gap.behind.length) caveats.push({ id: "kb-behind-tenant", detail: { undocumented: gap.undocumented.length, behind: gap.behind.length, programs: [...gap.undocumented, ...gap.behind.map((b) => b.programId)], keysFile: KB_GAP_KEYS_FILE, refreshSeconds: (gap.undocumented.length + gap.behind.length) * CALL_SECONDS.describe } });
+  if (gap.source === "kb" && gap.undocumented.length + gap.behind.length) caveats.push({ id: "kb-behind-tenant", detail: { undocumented: gap.undocumented.length, behind: gap.behind.length, programs: [...gap.undocumented, ...gap.behind.map((b) => b.programId)], keysFile: KB_GAP_KEYS_FILE, refreshSeconds: Math.round(((gap.undocumented.length + gap.behind.length) * CALL_SECONDS.describe * 100) / describeSpeedup(describeOverlapForPricing())) / 100 } });
   // Template content (TPL-1): what the text is, as of when; and what the KB lacks for the referenced templates.
   if (withContent) caveats.push({ id: "template-content-current", detail: { templates: withContent, oldest: templates.map((t) => t.content?.asOf).filter(Boolean).sort()[0] ?? null } });
   if (tplGap?.missing.length) caveats.push({ id: "template-content-missing", detail: { missing: tplGap.missing.length, referenced: templateIds.length, keysFile: TEMPLATE_GAP_KEYS_FILE, seconds: tplGap.missing.length * CALL_SECONDS.template } });

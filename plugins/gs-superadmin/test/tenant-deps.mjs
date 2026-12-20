@@ -1647,6 +1647,12 @@ check("e2e: blank term → exit 1", emptyTerm.status === 1, emptyTerm.stderr?.sl
   const chain = der.rows.find((r) => r.usage === "show field" && /task "Merge Again"/.test(r.detail));
   check("Merge tasks (reader): a merge that keeps another merge's field follows the chain down to a real detail — the name is that source's output name, the object the merge it came from",
     !!chain && chain.fieldName === "ARR" && chain.objectLabel === "Merge" && chain.takenFrom === "t3", chain);
+  // The source task shows ARR twice: its one detail is the first row's, so which ARR the merge kept is unknown.
+  const dupKb = DESIGNER_DERIVED.data._kb;
+  const DESIGNER_DUP = { ...DESIGNER_DERIVED, data: { ...DESIGNER_DERIVED.data, _kb: { ...dupKb, fields: { ...dupKb.fields, t1: { ...dupKb.fields.t1, ARR: { ...dupKb.fields.t1.ARR, duplicates: 1 } } } } } };
+  const dupArr = extractDesignerUsages(DESIGNER_DUP).rows.find((r) => r.usage === "show field" && /task "Merge"/.test(r.detail) && r.fieldLabel === "ARR");
+  check("Merge tasks (reader): a merge field whose label the source task shows more than once is label-only with reason merge-source-missing — never the first source field's name (review, 2026-12-19)",
+    !!dupArr && dupArr.fieldName === null && dupArr.fieldNamesReason === "merge-source-missing" && dupArr.takenFrom === "t1", dupArr);
   check("Merge tasks (reader): the extract task's own rows are unchanged by the shortcut (what the merge does not touch reads exactly as before)",
     JSON.stringify(der.rows.filter((r) => /task "Companies"/.test(r.detail))) === JSON.stringify(out.rows.filter((r) => /task "Companies"/.test(r.detail))), null);
   check(
