@@ -7198,3 +7198,6 @@ about 23.5 minutes (2861 calls, 0.49 s a call), and 69 of them re-run with `--me
 own: run it after the other domains, expect to log in again" is gone; it now reads "A domain of a
 hundred designs fits in one token's hour; still run it after the other domains, so that a re-login,
 if one comes, falls at the end and the loop resumes."
+
+Verdict: F-624 VERIFIED @ hb-20261219-02 (`fb8810d`); walk recorded (`24add88`), walk check pass
+(`c334909`). Noticed: nothing beyond the round. Next: the landing of PR #93 (builder).
