@@ -4130,7 +4130,7 @@ Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin ve
 Judge: arms in test/cli-transport.mjs: a server request carrying a pending call's id (FAKE_MCP_NOISE) is not taken as its answer; a --timeout-ms above 2^31-1 answers on the process route. Mutants T4 and T5 KILLED.
 Verified: 2026-12-19 (tester, feat/describe-overlap @ hb-20261219-01) — Arm 7: node plugins/gs-superadmin/test/cli-transport.mjs exit 0, All cli-transport checks passed, with F-634 (2) a server request carrying a pending call's id is not taken as its answer and F-634 (3) a timeout above 2^31-1 ms does not time every call out, both PASS; (1) and (5) dropped by the owner's rulings stand.
 
-## F-633 — FIXED
+## F-633 — VERIFIED
 Reported: 2026-12-13 (builder)
 Severity: polish — a misleading or missing sentence to the user and a smaller chunk size; no doc or figure is wrong
 Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict CONFIRMED (the refresh sizing case PLAUSIBLE: no recorded recipe is spawn-only today)
@@ -4141,6 +4141,7 @@ Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN poli
 Reopened: 2026-12-19 (builder) — Taken by session S (branch feat/rule-schedules) at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
 Fix: 2026-12-19 (builder) — Session S, feat/rule-schedules, PR #94. One rule, stated once in setup Phase 5 ('Read cliRoute in every summary: the one rule'): tell the user only when fellBack is true; size at 25 when ran is spawn, or when ran is null with spawn calls and no process calls; ran null with no calls says nothing. email-report step 4c, refresh steps 3b and 3c and email-engagement point at it; the engagement one-off pull (R3) and account timeline (A) relay fellBack and fallbackWhy; describe-batch's header names the requested-spawn case.
 Judge: The tester reads each skill passage against the rule (VALIDATION arm 7); no skill restates a sizing rule of its own (grep cliRoute over skills/).
+Verified: 2026-12-20 (tester, feat/rule-schedules @ hb-20261220-01) — Arm 7: setup Phase 5 states the one cliRoute rule once (tell the user only when fellBack is true; size at 25 when ran is spawn, or null with spawn calls and no process calls); email-report 4c, refresh 3b and 3c and both email-engagement fences point at it and restate no sizing condition; email-engagement R3 exit 0 and the account timeline exit 0 relay fellBack with fallbackWhy; describe-batch's header names requested spawn as never a fallback.
 
 ## F-632 — VERIFIED
 Reported: 2026-12-13 (builder)
