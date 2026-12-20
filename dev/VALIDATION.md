@@ -6919,3 +6919,36 @@ the pass then took after that line (and against the whole pass):
 Every line's count read "of about 24 calls made this run" and every pass made 24 (F-627's count).
 No retries line (no pass retried; "Sent again" 0 throughout) and no "timed out: trying once more"
 anywhere (stderr empty) at any setting (F-629, F-626).
+
+**Walk, setup — executed; one defect in the changed paragraph (see below).** setup is
+`disable-model-invocation` (the Skill tool refused it), not model-invoked as this section's
+header says; the owner typed `/gs-superadmin:setup --budget 4` on the sandbox (whoami 2043 s at
+Phase 1). Phase 1: CLI 1.0.14, usable life by the 1.0.10-and-later rule. Phase 2: slug from the
+matching manifest, plugin link `current` (C:\wt-l), init `existed: true`. Phase 3: scaffold apply
+9 current, 0 copied / refreshed / adopted / offered (the operating model's `.new` still pending
+from an earlier "reconcile later": no ask); pack adopted (§2 skipped); bundle copied; catalog and
+cheatsheet generated from 1.0.14 (196 commands, header v1.0.14: post-condition held); §4, §5, §6,
+§7 nothing to add; §8 1.0.14 both. Phase 4: every recorded list re-run (19, all exit 0, reconciled
+or unverified where no total exists); upserts added 3 (one rule, one object, one report object),
+staled 4 objects; the candidate gate warned that two exclusions (dd and re `sources objects`) had
+passed their re-check date: both re-run (MDA 589 rows byte-identical, SFDC 0, SNOWFLAKE the same
+connection error), checks allIndexed under report-objects, re-excluded covered with a new
+re-check date; `--require-decided` exit 0 with the two blocks named (jo e connectors, re r
+topics, re-check 2026-12-29). Report relayed with the scope lines; the owner confirmed the totals.
+Phase 5: crawl recorded deep; the owner chose "run straight through"; smallest domain first with
+the recorded commands: rules-engine 1, data-management 2 then 1 (each summary: ran process,
+fellBack false, processStarts 1, overlap 4, resent 0); report-objects is list-only and was stubbed
+(589, describeState list-only; the tester first ran describe-batch on it by mistake and the
+script refused it as list-only, naming the stub path). The budget of 4 did not reach the Data
+Designs (the merge-task note is walked by arm 2). Quiescent report: documented 6829, stale 1,
+pending 127, byDepth full 6108 · metadata 0 · listOnly 721 · unrecorded 0, no domain incomplete:
+Phase 6 skipped (pending remains), as the skill says. The `--base-url` sentence, probed in the
+scratch workspace: three spellings (separate before --json, glued after it, at the end of the
+command) each refused before any call ("carries --base-url, which changes the tenant the CLI
+talks to — refusing: these scripts describe the tenant the CLI is logged in to"), nothing marked.
+Defect: the same Phase 5 batch paragraph still opens with the pre-R29 text (SKILL.md L627–L636):
+the script "runs the describes **sequentially** through ONE long-lived CLI process … and marks
+each entry as its doc lands, so an interruption never loses more than one asset", while L679–L685
+of the same paragraph state the restated guarantee (calls in flight, "only the calls that were in
+flight are asked again"). R29 rejected "keeping the one-asset sentence literally". Verdict routing
+in the round's report.
