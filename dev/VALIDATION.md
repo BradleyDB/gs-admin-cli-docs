@@ -6902,3 +6902,20 @@ first start carried no GS_SKIP_VERSION_CHECK, the 19 after it carried "1". With 
 GS_SKIP_VERSION_CHECK=0 (3 rules, spawn): all three starts carried "0" (kept, never overwritten).
 On the process route (3 rules, defaults): the first spawn carried none, the long-lived `--mcp`
 start carried "1"; ran process, no fallback.
+
+**Arm 4 — PASS.** Sandbox, token 2518 s at the start. The banked line's `--kb <sandbox kb>` is not
+a flag of the judge (usage: `--workspace <a workspace, for its catalog>`; the judge pulls into a
+scratch workspace with no knowledge base, which is the first-pull case F-627 prices), so it ran
+as `node build/pull-route-judge.mjs --from 2026-10 --to 2026-11 --passes 1,2,3,4 --progress
+--workspace <the consumer workspace>` from C:\wt-l: exit 0, PASS, every pass on the process, 24
+calls, 1 start, 0 sent again, snapshots equal. First progress line's "about N left" against what
+the pass then took after that line (and against the whole pass):
+| pass | first line | pass took | ratio to the rest (to the whole) |
+|---|---|---|---|
+| 1 | 3 s elapsed · about 49 s left | 63.1 s | 0.82 (0.78) |
+| 2 | 2 s elapsed · about 26 s left, 2 calls at a time | 22 s | 1.30 (1.18) |
+| 3 | 3 s elapsed · about 26 s left, 3 calls at a time | 27 s | 1.08 (0.96) |
+| 4 | 1 s elapsed · about 28 s left, 4 calls at a time | 27.4 s | 1.06 (1.02) |
+Every line's count read "of about 24 calls made this run" and every pass made 24 (F-627's count).
+No retries line (no pass retried; "Sent again" 0 throughout) and no "timed out: trying once more"
+anywhere (stderr empty) at any setting (F-629, F-626).
