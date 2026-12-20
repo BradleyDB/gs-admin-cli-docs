@@ -7342,3 +7342,53 @@ schedule-check 4 of 4; manifest-ops 7 of 7; tenant-deps 2 of 2; test-check-stale
 After the code review's fixes: manifest-ops 4 of 4, schedule-due 3 run, 2 killed, R3 survived as
 predicted (the formatter cache changes speed only), schedule-check 2 of 2, power-list-gaps 1 of 1.
 52 mutants, 0 MISMATCH.
+
+### Tester round @ hb-20261220-01 (tester, session S-V, 2026-12-20; on the branch)
+Start check: canary `feat/rule-schedules · hb-20261220-01 · 2026-12-20` matches the Under test
+line; `C:\wt-s` on feat/rule-schedules, clean, level with origin; PR #94 draft, open, unmerged,
+mergeStateStatus CLEAN; gh pr checks: drift (full), validate (ubuntu-latest), manifests, changes,
+GitGuardian all pass. Round type: ACCEPTANCE for the three mechanisms (probe past the list), a
+re-verification for F-633, F-635, F-637, F-639, F-645 (the bars above, no wider).
+
+**Arm 7 — PASS (F-633, F-635, F-645).** Read on the branch head.
+(F-633) setup SKILL.md Phase 5, "Read `cliRoute` in every summary: the one rule (bus F-633)":
+"Tell the user only when `fellBack` is true, and once"; "Size the next invocations at ~25 when
+`ran` is `"spawn"`, or when `ran` is `null` with spawn calls and no process calls"; ran null with
+no calls "says nothing about the route: keep the size". `grep cliRoute` over skills/: email-report
+4c ("by setup Phase 5's one rule"), refresh 3b ("Setup Phase 5's one `cliRoute` rule"; "25 when
+setup Phase 5's one `cliRoute` rule sizes down"), refresh 3c ("the pass's own `cliRoute` reads as
+setup Phase 5's rule describes"), email-engagement program and template fences ("by setup Phase
+5's one rule"; "as for the programs above"): each points, none restates a sizing condition.
+email-engagement R3 exit 0 and account timeline exit 0 each relay `cliRoute.fellBack` with
+`fallbackWhy` ("bus F-633; setup Phase 5's one rule"). describe-batch.mjs header: "\"spawn\" from
+the start when the switch asks for the spawn route — requested \"spawn\" is never a fallback, bus
+F-633".
+(F-635) email-engagement: the program fence and the template fence both end `--limit <chunk>`;
+each paragraph says "`<chunk>` is email-report step 4c's rule (bus F-635)": 100 or what is left;
+the program paragraph: "An invocation cut off with no summary lost nothing; run it again at 25";
+the template paragraph reaches the same by "Read `cliRoute` as for the programs above" and by
+4c's rule, which carries the run-again-at-25 sentence.
+(F-645) refresh 3b-3: "This invocation takes **no `--if-changed`, on purpose** (bus F-645), even
+under `--document`. Every key here has no readable doc ... or was marked stale by an operator to
+re-capture a Power List"; the --document passage: "adding **`--if-changed`** to every
+`describe-batch.mjs` invocation of that pass (step 3b's Power List invocation is not one of
+them; it says why)". They agree.
+
+**Arm 6 — PASS (F-623, F-638, F-639; offline).** On the branch head, each exit 0 with its own
+pass line: test/schedule-due.mjs ("All schedule-due checks passed", among them "PASS judge: this
+script's due times equal Gainsight's own preview for every captured cron (52 captured,
+2026-12-19, CLI 1.0.14)"), test/schedule-check.mjs, test/describe-batch.mjs (131 s, "suite route:
+process (the default)") and again with GS_SUPERADMIN_CLI_ROUTE=spawn (121 s, "suite route:
+spawn"), test/manifest-ops.mjs, test/doc-lib-fixtures.mjs ("382"), test/tenant-deps.mjs ("ALL
+PASS"), build/test-check-stale-facts.mjs ("all 83 checks passed"). F-639 by hand: a scratch line
+here reading "the plugin shipped this in v" + 0.63.5 (a CHANGELOG heading): `node
+build/check-stale-facts.mjs` "Stale-facts check passed"; the same line with 0.99.7 (no heading):
+exit 1, "dev/VALIDATION.md:7376: says v<that version> but pinned CLI version is 1.0.14" (quoted
+with the version left out, so this line does not trip the checker); line reverted.
+Probe past the list (acceptance, schedule-due, shapes the fixture does not hold, now
+2026-12-20T15:00Z): 30 Feb and 31 Apr/Jun/Sep/Nov "no due time found in the next eight years";
+lowercase `mon-fri` in Asia/Kolkata last Fri 09:30, next Mon 09:30; wrapping `FRI-MON` in
+America/New_York last Sun 09:00, next Mon 09:00; day-of-week step `2/2` (Mon, Wed, Fri) last Fri,
+next Mon; 29 Feb last 2024, next 2028; a past year (2020) last 2020-01-01, no next; hour 25
+"not worked out: \"25\" is outside the hour field's 0–23 — preview it with gs-admin re r
+test-schedule". Each right or an honest refusal.
