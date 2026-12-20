@@ -4105,7 +4105,7 @@ Fix: 2026-12-19 (builder) — Session S, feat/rule-schedules, PR #94. setup Phas
 Judge: The tester reads the paragraph against the measured answers of deleted production rules (Rule does not exist, HTTP 500; VALIDATION arm 4 (c)).
 Verified: 2026-12-20 (tester, feat/rule-schedules @ hb-20261220-01) — Arm 4 (c): setup SKILL.md Phase 5 reads the failures first: when the failed keys answer Rule does not exist, HTTP 500 or another not-found while other keys of the same command document, those assets are most likely deleted; run /gs-superadmin:refresh first, then re-invoke; the describeCommand check stays for when every key fails. Both answers seen live today on two rules production's whole list no longer shows.
 
-## F-635 — FIXED
+## F-635 — VERIFIED
 Reported: 2026-12-13 (builder)
 Severity: polish — resumable and nothing wrong is written: a cut-off invocation loses no doc; these fences predate the release
 Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f); verifier verdict CONFIRMED. The same class as F-617, which reads VERIFIED and is terminal on this bus, so the sibling takes its own number
@@ -4116,6 +4116,7 @@ Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN poli
 Reopened: 2026-12-19 (builder) — Taken by session S (branch feat/rule-schedules) at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
 Fix: 2026-12-19 (builder) — Session S, feat/rule-schedules, PR #94. Both email-engagement describe-batch fences (the narrow program re-documentation and the template fill) carry --limit <chunk> with email-report step 4c's rule: 100 or what is left of the budget, re-run until the budget is spent, moreRemaining is false or aborted; 25 when setup's cliRoute rule sizes down; a cut-off invocation is run again at 25.
 Judge: The tester reads both fences against email-report 4c's rule (VALIDATION arm 7).
+Verified: 2026-12-20 (tester, feat/rule-schedules @ hb-20261220-01) — Arm 7: both email-engagement describe-batch fences end --limit chunk, each paragraph says chunk is email-report step 4c's rule (100 or what is left), the program paragraph says a cut-off invocation lost nothing and runs again at 25, the template paragraph reaches the same through 4c's rule and as for the programs above.
 
 ## F-634 — VERIFIED
 Reported: 2026-12-13 (builder)
