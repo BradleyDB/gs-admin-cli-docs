@@ -37,6 +37,9 @@ const NOW = at("2026-12-19T19:00:00Z");
   const names = parseQuartzCron("0 0 17 ? JAN,MAR-MAY MON-FRI");
   check("grammar: month and day names, lists, six fields (no year)",
     names.ok && [...(names.sets[4] ?? [])].join() === "1,3,4,5" && [...(names.sets[5] ?? [])].join() === "2,3,4,5,6" && names.sets[6] === null, names);
+  const wl = [parseQuartzCron("0 0 9 ? * MON,WED,FRI"), parseQuartzCron("0 0 9 ? * mon-wed *"), parseQuartzCron("0 0 0 1 JUL ? *")];
+  check("grammar: names that carry the letters W or L (WED, JUL), any case, are names — never the W / L operators (review of S)",
+    wl.every((r) => r.ok) && [...(wl[0].sets[5] ?? [])].join() === "2,4,6" && [...(wl[1].sets[5] ?? [])].join() === "2,3,4" && [...(wl[2].sets[4] ?? [])].join() === "7", wl.map((r) => r.why));
   const wrap = parseQuartzCron("0 0 0 ? * FRI-MON *");
   check("grammar: a day range that wraps (FRI-MON) covers FRI, SAT, SUN, MON", wrap.ok && [...(wrap.sets[5] ?? [])].sort().join() === "1,2,6,7", wrap);
   const refusals = ["0 0 12 L * ? *", "0 0 12 15W * ? *", "0 0 12 ? * 6#3 *", "0 0 12 ? * 6L", "0 0 12 1 * MON *", "0 0 25 * * ? *", "0 0 12 * *", "0 0 12 ? * MON * extra", "0 0/0 12 ? * MON"];
@@ -113,6 +116,9 @@ check("parseWhen: the CLI's printed form in its own zone, ISO, epoch ms; — and
     writeFileSync(doc, "# no snapshot\n");
     const none = spawnSync(process.execPath, [SCRIPT, "--doc", doc], { encoding: "utf8" });
     check("cli --doc: a doc with no snapshot is a usage error that says how to get one", none.status === 1 && /Runs and schedule/.test(none.stderr), { status: none.status, err: none.stderr });
+    const far = spawnSync(process.execPath, [SCRIPT, "--cron", "0 0 0 1 1 ? 2199", "--end", "—", "--now", "2026-12-19T19:00:00Z"], { encoding: "utf8" });
+    check("cli --cron: nothing due within the horizon and no end date is not called an ended schedule (the CLI's — reads as no end)",
+      far.status === 0 && /eight years/.test(JSON.parse(far.stdout).schedules[0].note ?? "") && !/ended/.test(JSON.parse(far.stdout).schedules[0].note ?? ""), far.stdout);
     const L = spawnSync(process.execPath, [SCRIPT, "--cron", "0 0 12 L * ? *"], { encoding: "utf8" });
     check("cli --cron: a cron it does not evaluate is answered with a note pointing at test-schedule, exit 0",
       L.status === 0 && /not worked out: .*test-schedule/.test(JSON.parse(L.stdout).schedules[0].note), L.stdout);

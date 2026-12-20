@@ -796,7 +796,8 @@ const domainProgress = () => {
     return null;
   }
   if (!by) return null;
-  const total = Object.values(by).reduce((a, b) => a + b, 0);
+  // Entries marked absent (report's "absent" bucket, F-638) are never selected: not part of the work.
+  const total = Object.entries(by).filter(([k]) => k !== "absent").reduce((a, [, b]) => a + b, 0);
   return total > 0 ? { documented: by.documented ?? 0, total } : null;
 };
 const PROGRESS_EVERY = 5;

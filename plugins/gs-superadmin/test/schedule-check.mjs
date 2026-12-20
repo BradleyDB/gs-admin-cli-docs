@@ -62,9 +62,9 @@ for (const route of ["process", "spawn"]) {
     };
     writeFileSync(MF, JSON.stringify(manifest));
     const LOG = join(WS, "sched.log");
-    const run = (/** @type {Record<string, string>} */ env = {}, /** @type {string[]} */ extra = []) => {
+    const run = (/** @type {Record<string, string>} */ env = {}, /** @type {string[]} */ extra = [], cwd = WS) => {
       const r = spawnSync(process.execPath, [SCRIPT, "--manifest", MF, "--domain", "rules-engine", "--bin", FAKE, ...extra], {
-        encoding: "utf8", cwd: WS,
+        encoding: "utf8", cwd,
         env: { ...process.env, GS_SUPERADMIN_CLI_ROUTE: route, FAKE_CATALOG: join(WS, ".gs-superadmin", "catalog.json"), FAKE_SCHEDULE_LOG: LOG, ...env },
       });
       let json = null;
@@ -97,7 +97,11 @@ for (const route of ["process", "spawn"]) {
 
     writeFileSync(MF, JSON.stringify(manifest));
     r = run({}, ["--limit", "1"]);
-    check(`${route}: --limit bounds how many rules are read`, r.code === 0 && r.json?.selected === 1, r.json);
+    check(`${route}: --limit bounds how many rules are read and leftUnchecked counts the rest`, r.code === 0 && r.json?.selected === 1 && r.json?.leftUnchecked === 2, r.json);
+
+    writeFileSync(MF, JSON.stringify(manifest));
+    r = run({}, [], KB);
+    check(`${route}: started from another folder it reads the same docs (doc_path is workspace-relative)`, r.code === 0 && r.json?.selected === 3 && r.json?.skipped?.noDoc === 1, r.json);
 
     const other = { ...manifest, domains_indexed: { "rules-engine": { ...manifest.domains_indexed["rules-engine"], describeCommand: "gs-admin --json re r list" } } };
     writeFileSync(MF, JSON.stringify(other));

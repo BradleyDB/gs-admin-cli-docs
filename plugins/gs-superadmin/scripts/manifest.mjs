@@ -150,9 +150,11 @@
 //                 written: a domain with no recording, a scope-limited domain
 //                 (report's domains.<d>.scope — its list cannot see the whole
 //                 tenant), an empty list over a domain with entries, and more
-//                 than half the domain's entries at once unless --allow-mass.
+//                 than half the domain's entries NEWLY missing at once unless
+//                 --allow-mass (marks kept from earlier runs do not count).
 //                 --exclude-keys-file: keys no list ever shows (Power List
-//                 rules, power-list-gaps' pl-referenced-keys.json), left alone.
+//                 rules, power-list-gaps' pl-referenced-keys.json), never
+//                 marked — and a mark one carries is cleared (`cleared`).
 //                 Removal stays a separate step the operator confirms:
 //                 --keys-out writes the domain's absent keys (with or without
 //                 --pages) for `remove --keys-file` after a yes.
@@ -949,8 +951,9 @@ if (verb === "init") {
   const existingIds = domainEntries.map((e) => e.id);
   // Under-count guard input: non-failed entries the domain already has. Failed
   // entries are excluded — they may be gone from the tenant already, and a
-  // shortfall against them is not pagination evidence.
-  const existingEntries = domainEntries.filter((e) => e.status !== "failed").length;
+  // shortfall against them is not pagination evidence. Entries marked absent
+  // (F-638) are excluded too: a complete list already showed they are gone.
+  const existingEntries = domainEntries.filter((e) => e.status !== "failed" && typeof e.absent_since !== "string").length;
   // Shared row predicate (F-237): this and the candidate gate's check verb
   // must extract the same ids from the same payload — one copy in doc-lib.
   const incomingIds = extractIds(items, idField);
@@ -1615,7 +1618,8 @@ if (verb === "init") {
         `for a single page of a multi-page fetch, a recency-filtered list, or a SCOPE-LIMITED domain — ` +
         `a list command that cannot see the whole tenant (report's domains.<domain>.scope names the limit from the ` +
         `per-pin table; setup's references/index-scope-notes.md is the canon), where the shortfall is permanent and re-paging cannot ` +
-        `close it. ${remedy}`
+        `close it — or a rules domain's Power List rules, which no list ever shows (refresh step 3b-1 counts them: a shortfall ` +
+        `up to that count is expected). ${remedy}`
     );
   }
   // An EMPTY STRING on every present row (F-450): the blank-string shape
@@ -1964,8 +1968,13 @@ if (verb === "init") {
   const byDomain = Object.create(null);
   const entries = Object.values(m.inventory); // one materialization for both folds (report is read-only; nothing mutates the map between them)
   for (const e of entries) {
-    byStatus[e.status] = (byStatus[e.status] ?? 0) + 1;
-    (byDomain[e.domain] ??= Object.create(null))[e.status] = (byDomain[e.domain][e.status] ?? 0) + 1;
+    // An entry a complete list stopped showing (F-638) counts under "absent",
+    // not its status: `next` never selects it, so a "pending" or "stale" count
+    // holding it would read as work that can never be done (setup's "fully
+    // ingested" test reads pending and stale).
+    const bucket = typeof e.absent_since === "string" ? "absent" : e.status;
+    byStatus[bucket] = (byStatus[bucket] ?? 0) + 1;
+    (byDomain[e.domain] ??= Object.create(null))[bucket] = (byDomain[e.domain][bucket] ?? 0) + 1;
   }
   const domainsIndexed = m.domains_indexed ?? {};
   // Indexed but no inventory entries: the tenant genuinely has none of these.
@@ -2388,7 +2397,7 @@ if (verb === "init") {
   const m = load({ lock: pages !== undefined });
   const inDomain = Object.entries(m.inventory).filter(([, e]) => e && e.domain === domain);
   if (!inDomain.length) fail(`no inventory entry in domain "${String(domain).slice(0, 60)}" — nothing to mark (report's byDomain lists the domains this manifest holds)`);
-  let marked = 0, alreadyAbsent = 0, excluded = 0, listed = 0, pagesRead = 0;
+  let marked = 0, alreadyAbsent = 0, excluded = 0, listed = 0, pagesRead = 0, cleared = 0;
   if (pages !== undefined) {
     const stamp = m.domains_indexed?.[domain];
     if (!stamp || typeof stamp !== "object" || typeof stamp.idField !== "string")
@@ -2413,24 +2422,36 @@ if (verb === "init") {
     listed = ids.size;
     if (!listed) fail(`the ${pagesRead} page file(s) list no ${domain} row by ${stamp.idField} while the domain holds ${inDomain.length} entr${inDomain.length === 1 ? "y" : "ies"} — an empty list proves nothing; nothing marked`);
     const exclude = new Set(opt("--exclude-keys-file") !== undefined ? readKeysFile(/** @type {string} */ (opt("--exclude-keys-file"))) : []);
+    // An excluded key is one no list ever shows (a Power List): a list can
+    // never judge it, so a mark it carries from an earlier run (made before it
+    // was known to be one) is cleared here — the one way back for an asset no
+    // upsert row will ever list again.
     const candidates = inDomain.filter(([k, e]) => {
-      if (exclude.has(k)) { excluded++; return false; }
+      if (exclude.has(k)) {
+        excluded++;
+        if (typeof e.absent_since === "string") { delete e.absent_since; cleared++; }
+        return false;
+      }
       return !ids.has(String(e.id));
     });
     const judged = inDomain.length - excluded;
-    if (!argv.includes("--allow-mass") && candidates.length * 2 > judged)
-      fail(`${candidates.length} of the ${judged} ${domain} entries this list could show are not on it — more than half at once reads as the wrong list, a wrong --pages pattern or a wrong id field, not deletions; nothing marked (pass --allow-mass after checking)`);
+    // The half-domain guard weighs only NEW disappearances: marks kept from
+    // earlier runs (the operator has not removed them) would otherwise grow
+    // until every run is refused on a correct list.
+    const fresh = candidates.filter(([, e]) => typeof e.absent_since !== "string");
+    if (!argv.includes("--allow-mass") && fresh.length * 2 > judged)
+      fail(`${fresh.length} of the ${judged} ${domain} entries this list could show are newly missing from it — more than half at once reads as the wrong list, a wrong --pages pattern or a wrong id field, not deletions; nothing marked (pass --allow-mass after checking)`);
     const today = new Date().toISOString().slice(0, 10);
-    for (const [, e] of candidates) {
-      if (typeof e.absent_since === "string") { alreadyAbsent++; continue; }
+    alreadyAbsent = candidates.length - fresh.length;
+    for (const [, e] of fresh) {
       e.absent_since = today;
       marked++;
     }
-    if (marked) save(m);
+    if (marked || cleared) save(m);
   }
   const absentKeys = inDomain.filter(([, e]) => typeof e.absent_since === "string").map(([k]) => k).sort(cmpKey);
   if (keysOut !== undefined) writeFileAtomicSync(resolve(keysOut), JSON.stringify(absentKeys, null, 2) + "\n");
-  out({ ok: true, domain, ...(pages !== undefined ? { pagesRead, listed, entries: inDomain.length, excluded, marked, alreadyAbsent } : {}), absentTotal: absentKeys.length, keysOut: keysOut ?? null });
+  out({ ok: true, domain, ...(pages !== undefined ? { pagesRead, listed, entries: inDomain.length, excluded, cleared, marked, alreadyAbsent } : {}), absentTotal: absentKeys.length, keysOut: keysOut ?? null });
 } else if (verb === "reconcile-docs") {
   // Backfill doc_path from the docs already on disk (F-459; the
   // reconcile-on-resume step issue #12's batched marks will reuse). The match

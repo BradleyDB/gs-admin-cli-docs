@@ -2064,6 +2064,35 @@ check("fingerprint: malformed value rejected (exit 1)", r.code === 1 && /40-char
   check("F-638 next: an absent entry is never selected, whatever statuses are asked for", x.code === 0 && !x.json?.entries.some((e) => e.key === "rules/d") && x.json?.entries.length === 5, x.json?.entries.map((e) => e.key));
   x = run("report", ["--manifest", MA]);
   check("F-638 report: the domain row counts its absent entries", x.code === 0 && x.json?.domains?.rules?.absentEntries === 1, x.json?.domains?.rules);
+  check("F-638 report (review of S): an absent entry counts under byStatus/byDomain \"absent\", never under its status (no pending or stale work that can never be done)",
+    x.json?.byDomain?.rules?.absent === 1 && x.json?.byStatus?.absent === 1 && (x.json?.byDomain?.rules?.pending ?? 0) === 5, x.json?.byDomain?.rules);
+  // The review-of-S arms below change the manifest and the pages; both are put back after them.
+  const savedMA = readFileSync(MA, "utf8");
+  // A list that no longer shows an absent entry is not short by it (review of S): no under-pagination warning.
+  x = run("upsert-batch", ["--manifest", MA, "--file", join(ROOT, "rl-1.json"), "--domain", "rules", "--id-field", "ruleId", "--name-field", "ruleName", "--list-command", "gs-admin --json re rules list", "--partial"]);
+  const before638 = x.json;
+  writeFileSync(join(ROOT, "rl-all.json"), JSON.stringify({ data: { data: ["a", "b", "c", "e", "pl-1"].map((id) => ({ ruleId: id, ruleName: `Rule ${id}` })) } }));
+  x = run("upsert-batch", ["--manifest", MA, "--file", join(ROOT, "rl-all.json"), "--domain", "rules", "--id-field", "ruleId", "--name-field", "ruleName", "--list-command", "gs-admin --json re rules list"]);
+  check("F-638 upsert-batch: entries marked absent are not counted as existing, so a complete list without them raises no under-pagination warning",
+    x.code === 0 && x.json?.existingEntries === 5 && !(x.json?.warnings ?? []).some((w) => /under-pagination/.test(w)), { x: x.json, before638 });
+  // A mark on a key later known as one no list shows (the exclude file) is cleared.
+  const mx = JSON.parse(readFileSync(MA, "utf8"));
+  mx.inventory["rules/pl-1"].absent_since = "2026-12-01";
+  writeFileSync(MA, JSON.stringify(mx));
+  x = run("absent", ["--manifest", MA, "--domain", "rules", "--pages", PAGES, "--exclude-keys-file", join(ROOT, "pl-keys.json")]);
+  check("F-638 absent (review of S): an excluded key's earlier mark is cleared and counted; never marked again",
+    x.code === 0 && x.json?.cleared === 1 && !("absent_since" in inv()["rules/pl-1"]), x.json);
+  // Marks kept from earlier runs do not count toward the half-domain guard.
+  const my = JSON.parse(readFileSync(MA, "utf8"));
+  for (const id of ["a", "b", "c"]) my.inventory[`rules/${id}`].absent_since = "2026-12-01";
+  delete my.inventory["rules/d"].absent_since;
+  writeFileSync(MA, JSON.stringify(my));
+  page(1, ["e"]); page(2, []);
+  x = run("absent", ["--manifest", MA, "--domain", "rules", "--pages", PAGES, "--exclude-keys-file", join(ROOT, "pl-keys.json")]);
+  check("F-638 absent (review of S): the half-domain guard weighs only newly missing entries — three kept marks and one new one on a correct list are not refused",
+    x.code === 0 && x.json?.alreadyAbsent === 3 && x.json?.marked === 1, { x: x.json, err: x.stderr });
+  writeFileSync(MA, savedMA);
+  page(1, ["a", "b", "c"]); page(2, ["e"]);
   x = run("absent", ["--manifest", MA, "--domain", "rules", "--keys-out", join(ROOT, "absent-keys.json")]);
   check("F-638 absent --keys-out (no --pages): writes the domain's absent keys and marks nothing — the list the operator confirms before remove",
     x.code === 0 && isDeepStrictEqual(JSON.parse(readFileSync(join(ROOT, "absent-keys.json"), "utf8")), ["rules/d"]) && !("marked" in (x.json ?? {})), x);

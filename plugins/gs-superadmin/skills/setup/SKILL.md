@@ -325,12 +325,14 @@ the whole file to the manifest script, which does the bookkeeping deterministica
 node .gs-superadmin/plugin/scripts/manifest.mjs upsert-batch --manifest <slug>/_manifest.json --file <tmp-file> --domain <ns> --id-field <idField> --name-field <nameField> --date-field <dateField> --describe-command "gs-admin --json <ns> <describe-cmd> --id {id}" --list-command "gs-admin --json <ns> <list-cmd>"
 ```
 On a re-index of a domain the manifest already holds, once its sweep ended `reconciled` and
-its last page is upserted, mark what that complete list no longer shows (bus F-638). The
-rules domain waits for Power Lists to be known: refresh step 3b-1's `referencedFile` goes
-to `--exclude-keys-file`. Refresh step 3's paragraph "Assets the tenant no longer lists" is
-the canon, refusals and removal included:
+its last page is upserted, mark what that complete list no longer shows (bus F-638).
+Never for the rules domain here: Power List rules are on no list, and the keys that
+protect them are written later (refresh step 3b-1 marks the rules domain). Refresh step
+3's paragraph "Assets the tenant no longer lists" is the canon, refusals and removal
+included. `<sweep-pattern>` is the `--out` value the domain's sweep passed to
+capture.mjs, with its literal `{page}` kept:
 ```
-node .gs-superadmin/plugin/scripts/manifest.mjs absent --manifest <slug>/_manifest.json --domain <ns> --pages '<the sweep --out pattern, {page} included>'
+node .gs-superadmin/plugin/scripts/manifest.mjs absent --manifest <slug>/_manifest.json --domain <ns> --pages '<sweep-pattern>'
 ```
 The script keys entries as `<domain>/<id>`, adds new assets as `pending`, flips entries
 with a newer modified date to `stale`, leaves the rest untouched, and saves atomically

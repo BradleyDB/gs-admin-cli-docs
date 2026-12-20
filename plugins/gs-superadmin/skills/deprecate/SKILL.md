@@ -209,8 +209,10 @@ file's prefix format.) Build step 3's plan table the same way.
    2026-12-19, and 45 of 904 carried a schedule, 8 of them with no `nextScheduledRun` in the
    rule's describe. A rule in a chain answers an empty list and names the chain; a rule
    deleted from the tenant also answers an empty list, so read it only for a rule whose
-   describe succeeded. It is an equal check beside the filter: run
-   `gs-admin --json re r schedules --id <id>` and a non-empty `data` means a schedule exists.
+   describe succeeded. It is an equal check beside the filter: capture it through the
+   shipped helper,
+   `node .gs-superadmin/plugin/scripts/capture.mjs --out '.gs-superadmin/tmp/deprecate-schedules.json' -- gs-admin --json re r schedules --id <id>`,
+   and a non-empty `data` in that file means a schedule exists.
    The knowledge base's rule doc carries the same answer in its `Runs and schedule` section,
    as of that section's read date. `--search` matches substrings — ignore
    rows whose `ruleId` differs — and only a sweep that ends `reconciled` (or `unverified`

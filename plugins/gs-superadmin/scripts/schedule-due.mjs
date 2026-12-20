@@ -71,7 +71,10 @@ export function parseQuartzCron(cron) {
   for (let i = 0; i < 7; i++) {
     const f = FIELDS[i];
     const raw = parts[i] ?? "*";
-    if (/[LW#]/i.test(raw)) return no(`the ${f.name} field uses ${raw} (L, W or #), which this script does not evaluate`);
+    // Names first: WED carries a W and JUL an L (review of session S), and a
+    // name is never the L / W / # operator.
+    const unnamed = f.names ? raw.toUpperCase().replace(new RegExp(`\\b(${f.names.join("|")})\\b`, "g"), "") : raw;
+    if (/[LW#]/i.test(unnamed)) return no(`the ${f.name} field uses ${raw} (L, W or #), which this script does not evaluate`);
     if (raw === "?" || raw === "*") { sets.push(null); continue; }
     const value = (/** @type {string} */ t) => {
       const up = t.toUpperCase();
@@ -100,12 +103,17 @@ export function parseQuartzCron(cron) {
   return { ok: true, why: "", sets };
 }
 
+// One formatter per zone (building one per call made a long walk slow; review of S).
+/** @type {Map<string, Intl.DateTimeFormat>} */
+const FORMATTERS = new Map();
 /** @param {number} ms @param {string} zone */
 function wall(ms, zone) {
-  const p = Object.fromEntries(
-    new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23", weekday: "short" })
-      .formatToParts(new Date(ms)).map((x) => [x.type, x.value])
-  );
+  let f = FORMATTERS.get(zone);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23", weekday: "short" });
+    FORMATTERS.set(zone, f);
+  }
+  const p = Object.fromEntries(f.formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
   return { y: Number(p.year), mo: Number(p.month), d: Number(p.day), h: Number(p.hour), mi: Number(p.minute), s: Number(p.second), dow: DAYS.indexOf(String(p.weekday).toUpperCase().slice(0, 3)) + 1 };
 }
 /** The zone's offset from UTC at an instant, in ms. @param {number} ms @param {string} zone */
@@ -272,12 +280,14 @@ if (isMainModule(import.meta.url)) {
   const sinceMs = readOn !== null ? parseWhen(/^\d{4}-\d{2}-\d{2}$/.test(readOn) ? `${readOn}T00:00:00Z` : readOn) : parseWhen(opt("--since"));
   const out = schedules.map((s) => {
     if (!s.cron) return { title: s.title, cron: null, timezone: s.timezone, lastDue: null, nextDue: null, dueSinceRead: null, note: "no cron on file for this schedule (event-based, or not time-based): no due time to work out" };
-    const r = dueTimes({ cron: s.cron, timezone: s.timezone, startMs: parseWhen(s.start), endMs: parseWhen(s.end), sinceMs, nowMs });
+    const endMs = parseWhen(s.end);
+    const r = dueTimes({ cron: s.cron, timezone: s.timezone, startMs: parseWhen(s.start), endMs, sinceMs, nowMs });
     if (!r.ok) return { title: s.title, cron: s.cron, timezone: s.timezone, lastDue: null, nextDue: null, dueSinceRead: null, note: `not worked out: ${r.why} — preview it with gs-admin re r test-schedule, or read the rule live` };
     return {
       title: s.title, cron: s.cron, timezone: r.zone,
       lastDue: shown(r.lastDue, r.zone), nextDue: shown(r.nextDue, r.zone), dueSinceRead: r.dueSinceRead,
-      note: r.nextDue === null && s.end ? "no due time after now: the schedule has ended" : null,
+      // "ended" only for a real end date already past (the CLI's "—" reads as no end; review of S)
+      note: r.nextDue === null ? (endMs !== null && endMs <= nowMs ? "no due time after now: the schedule has ended" : "no due time found in the next eight years") : null,
     };
   });
   process.stdout.write(JSON.stringify({ ok: true, now: new Date(nowMs).toISOString(), readOn, schedules: out }, null, 2) + "\n");

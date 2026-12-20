@@ -135,8 +135,16 @@ try {
   r = run("acme-prod/_manifest.json");
   const sumA = r.status === 0 ? JSON.parse(r.stdout) : null;
   const referencedA = JSON.parse(readFileSync(join(ROOT, ".gs-superadmin/tmp/pl-referenced-keys.json"), "utf8"));
-  check("F-638: a program marked absent is skipped and counted; its Power List is no longer referenced (the rules domain's absent run may mark it)",
+  check("F-638: a program marked absent is skipped and counted; its Power List with no doc is no longer kept (the rules domain's absent run may mark it)",
     sumA?.absentProgramsSkipped === 1 && sumA.programsScanned === 4 && !referencedA.includes("rules-engine/pl-aa-legacy") && referencedA.length === 4, { sumA, referencedA });
+  // Review of session S: a Power List whose doc reads as one stays kept even when no live program references it
+  // (a list could never prove it gone); one with no readable doc does not.
+  marked.inventory["journey/prog-a"] = { ...marked.inventory["journey/prog-a"], doc_path: "acme-prod/journey/prog-a.md", absent_since: "2026-12-19" };
+  writeFiles(ROOT, { "acme-prod/_manifest.json": JSON.stringify(marked) });
+  r = run("acme-prod/_manifest.json");
+  const referencedB = JSON.parse(readFileSync(join(ROOT, ".gs-superadmin/tmp/pl-referenced-keys.json"), "utf8"));
+  check("F-638 keep set: prog-a marked absent — its readable Power List doc keeps pl-documented in the set; pl-gone (doc gone) leaves it",
+    r.status === 0 && referencedB.includes("rules-engine/pl-documented") && !referencedB.includes("rules-engine/pl-gone"), referencedB);
   writeFiles(ROOT, { "acme-prod/_manifest.json": JSON.stringify(manifest) });
 
   // honesty: no journey folder

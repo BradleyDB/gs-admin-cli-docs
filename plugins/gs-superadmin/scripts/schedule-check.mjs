@@ -28,7 +28,15 @@
 // flight, GS_SUPERADMIN_CLI_ROUTE and GS_SUPERADMIN_DESCRIBE_OVERLAP); the only
 // write is one `manifest.mjs mark --keys-file … --status stale`.
 //
-// Output: one JSON summary on stdout — { ok, domain, selected, checked,
+// One stated limit: a rule deleted from the tenant answers the schedules read
+// with an empty list (doc-lib ruleSchedulesFromPayload says so), so a deleted
+// rule this pass reaches reads as a schedule change and is marked stale; its
+// next describe then fails. Refresh runs the rules domain's `absent` marking
+// first (step 3b-1), which takes every deleted rule out of this pass; only a
+// refresh whose rules sweep did not reconcile leaves them in.
+//
+// Output: one JSON summary on stdout — { ok, domain, selected, leftUnchecked
+// (eligible rules past --limit), checked,
 // changed, notOnFile, unchanged, failed, failures, skipped: { powerList, noDoc },
 // marked, aborted?, cliRoute }. A dead token stops the pass (aborted.reason
 // "auth") and marks only what it measured before. Exit 0 on a completed or
@@ -89,15 +97,21 @@ const argvFor = (/** @type {string} */ id) => ["--json", ...pathTokens, read.idF
 /** @type {Array<{key: string, id: string, recorded: ?string}>} */
 const selected = [];
 const skipped = { powerList: 0, noDoc: 0 };
+// A recorded doc_path is relative to the workspace root, the knowledge base's
+// parent folder (T-2; doc-lib absentDocs reads it the same way), so the pass
+// reads the same docs from whatever folder it is started in (review of S).
+const workspaceRoot = dirname(dirname(resolve(manifestPath)));
+// Eligible rules past --limit: not checked this run (the skill relays the count).
+let leftUnchecked = 0;
 for (const [key, e] of Object.entries(m.inventory ?? {})) {
-  if (selected.length >= limit) break;
   if (!e || e.domain !== domain || e.status !== "documented" || typeof e.absent_since === "string") continue;
   let ruleType;
   try {
-    ruleType = parseDocJson(normalizeText(readFileSync(resolve(String(e.doc_path)), "utf8")))?.data?.ruleDetails?.ruleType;
+    ruleType = parseDocJson(normalizeText(readFileSync(resolve(workspaceRoot, String(e.doc_path)), "utf8")))?.data?.ruleDetails?.ruleType;
   } catch { ruleType = undefined; }
   if (typeof e.doc_path !== "string" || ruleType === undefined) { skipped.noDoc++; continue; }
   if (ruleType === POWER_LIST_RULE_TYPE) { skipped.powerList++; continue; }
+  if (selected.length >= limit) { leftUnchecked++; continue; }
   selected.push({ key, id: String(e.id), recorded: typeof e.schedule_fingerprint === "string" ? e.schedule_fingerprint.toLowerCase() : null });
 }
 
@@ -164,7 +178,7 @@ if (toMark.length) {
   marked = JSON.parse(r.stdout).marked;
 }
 process.stdout.write(JSON.stringify({
-  ok: true, domain, selected: selected.length, checked, changed, notOnFile, unchanged,
+  ok: true, domain, selected: selected.length, leftUnchecked, checked, changed, notOnFile, unchanged,
   failed: failures.length, failures, skipped, marked,
   ...(aborted ? { aborted } : {}),
   cliRoute: { requested: route.requested, ran: route.route, fellBack: route.fellBack, fallbackWhy: route.fallbackWhy, calls: route.calls },

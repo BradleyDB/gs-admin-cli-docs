@@ -212,7 +212,10 @@ on its `domains.<domain>.scope` row (`limit` says what the CLI hides; the canon 
 setup's `references/index-scope-notes.md`, one subsection per command), and its
 shortfall is permanent: re-paging cannot close it, and the same warning returns on every
 refresh — read it as the known scope limit, not as under-fetch; a domain whose `scope`
-is null gets no such reading). **The default reading of any
+is null gets no such reading). Two more expected shortfalls: entries already marked
+absent are not counted as existing (their assets are gone), and the rules domain is short
+by its Power List rules, which no list ever shows (step 3b-1's `distinctRules`; a
+shortfall up to that count is expected). **The default reading of any
 other shortfall is "probable under-pagination → re-page and re-upsert"** — `upsert-batch`
 never removes entries. Never pass `--partial` on a refresh re-list: that flag declares
 a deliberate-subset registration (gap-fill flows), and here it would silence exactly
@@ -233,10 +236,12 @@ stub docs under their names (full docs are never touched). Report both counts.
 bus F-638). Only a complete list shows that an asset is gone: run this once per domain,
 after its last page is upserted, **only when that domain's sweep ended `reconciled`**. An
 `unverified` sweep, or one that exited non-zero, proves nothing, so skip the domain and say
-so in the report. The rules domain is the exception: its run waits for step 3b-1 (below),
-because Power List rules never appear on any list:
+so in the report. The rules domain is the exception: its run is step 3b-1's, with the keys
+of the Power List rules excluded, because those never appear on any list.
+`<sweep-pattern>` is the `--out` value that domain's sweep passed to capture.mjs, with its
+literal `{page}` kept (the verb reads page 1, 2, … until one is missing):
 ```
-node .gs-superadmin/plugin/scripts/manifest.mjs absent --manifest <slug>/_manifest.json --domain <ns> --pages '<the same --out pattern the sweep used, {page} included>'
+node .gs-superadmin/plugin/scripts/manifest.mjs absent --manifest <slug>/_manifest.json --domain <ns> --pages '<sweep-pattern>'
 ```
 Each entry no page shows gets `absent_since` (today; an earlier date is kept). The entry and
 its doc stay. Describe batches no longer select it. The deps and email reports leave it out
@@ -300,7 +305,7 @@ is **carried over**: those rules stay queued in the manifest, the next refresh's
 counts them under `queued` and this step continues from there. Step 4 is always
 reached.
 
-1. Build the work list (reads the journey docs AND the rules docs on disk, writes three
+1. Build the work list (reads the journey docs AND the rules docs on disk, writes four
    files beside the other tmp work lists, prints one summary line — read only the summary):
 ```
 node .gs-superadmin/plugin/scripts/power-list-gaps.mjs <slug>/_manifest.json
@@ -311,11 +316,21 @@ node .gs-superadmin/plugin/scripts/power-list-gaps.mjs <slug>/_manifest.json
    sorts the rest into `missing` (no manifest entry), `queued` (an entry not yet
    documented) and `redoc` (an entry the manifest calls documented whose doc is gone or
    unparseable); `unreadable` is their sum, the rules this run must still describe.
-   `unreadable: 0` → the report line is "Power Lists: all `<distinctRules>` referenced
-   rules documented" and the rest of this step is skipped. `idField` is the rules
-   domain's recorded id field (`ruleId` under the naming rule); `domains.rules` is the
-   folder the workspace recorded for `re r list` — use both below exactly as printed,
-   never re-derived.
+   `idField` is the rules domain's recorded id field (`ruleId` under the naming rule);
+   `domains.rules` is the folder the workspace recorded for `re r list` — use both below
+   exactly as printed, never re-derived.
+   **Now, whatever `unreadable` reads, the rules domain's gone-from-the-tenant run** (step
+   3's paragraph "Assets the tenant no longer lists": only when step 3's rules sweep ended
+   `reconciled`). The summary's `referencedFile` holds the keys no list ever shows: every
+   Power List rule a live program references, and every rules entry whose doc reads as a
+   Power List. Pass it as `--exclude-keys-file`: those are never marked, and a mark one
+   carries from an earlier run is cleared (`cleared`). `<rules-sweep-pattern>` is the
+   `--out` value step 3's rules sweep passed to capture.mjs, `{page}` and all:
+```
+node .gs-superadmin/plugin/scripts/manifest.mjs absent --manifest <slug>/_manifest.json --domain <rules-domain> --pages '<rules-sweep-pattern>' --exclude-keys-file .gs-superadmin/tmp/pl-referenced-keys.json
+```
+   Then: `unreadable: 0` → the report line is "Power Lists: all `<distinctRules>` referenced
+   rules documented" and the rest of this step is skipped.
 2. Register the missing rules into the rules domain as a declared subset — `--partial`
    is mandatory: a gap-fill is smaller than the domain by construction and must leave the
    domain's list stamp alone (never pass a recording flag here). Skip this command when
@@ -373,15 +388,20 @@ schedule change counts as an edit (owner ruling 2026-12-12). This pass reads the
 schedule of every documented rule (one `re r schedules --id` each, never an absent rule
 or a Power List). It compares each with the fingerprint recorded when the rule was last
 documented, and marks stale the rules whose schedule changed or was never recorded.
-Nothing else is written:
+Nothing else is written. It runs after step 3b-1's gone-from-the-tenant run, which takes
+the deleted rules out of it (a deleted rule answers the schedules read with an empty list
+and would read as a schedule change). `<n>` is how many rules the token's usable life
+leaves time for at the pace below (check it the way step 1 does); leave `--limit <n>` out
+when the whole pass fits:
 ```
-node .gs-superadmin/plugin/scripts/schedule-check.mjs --manifest <slug>/_manifest.json --domain <rules-domain>
+node .gs-superadmin/plugin/scripts/schedule-check.mjs --manifest <slug>/_manifest.json --domain <rules-domain> --limit <n>
 ```
 Price it before running, from the documented rule count. One production tenant (CLI
 1.0.14, 2026-12-19) read 904 rules' schedules in about 95 s, about 0.1 s a rule through
 the batch script's long-lived process. When the CLI starts once per call (the pass's own
-`cliRoute` reads as setup Phase 5's rule describes), it is about 1.6 s a rule. Pass
-`--limit` to what the token's usable life leaves, and say how many were not checked.
+`cliRoute` reads as setup Phase 5's rule describes), it is about 1.6 s a rule. The
+summary's `leftUnchecked` counts the rules a `--limit` left out: say how many, and that
+the next refresh checks them.
 The first refresh after updating finds no schedule on file for any rule (`notOnFile`
 equal to `checked`) and marks them all stale. That is the one-time capture: say so, and
 that `--document` (or setup) documents them, putting each rule's schedule and run snapshot
@@ -424,7 +444,7 @@ domain's fresh `changeDetection` (`none` / `date` / `unrecorded`); a line that d
 not is wrong, whatever step 3 printed.
 ```
 ✓ gs-superadmin refresh complete
-  Changed:   X assets marked stale (R of them listed again after being marked gone)
+  Changed:   X assets marked stale; R listed again after being marked gone (re-queued stale too)
   New:       Y assets added as pending
   Unchanged: Z assets
   Gone from the tenant: A marked this run (<domain> <n>, …); T marked in all — kept, left out of the reports

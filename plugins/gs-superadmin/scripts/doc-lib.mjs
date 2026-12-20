@@ -1134,7 +1134,7 @@ export function snapshotSchedules(md) {
   /** @type {Array<{title: string, cron: ?string, timezone: ?string, start: ?string, end: ?string}>} */
   const schedules = [];
   for (let i = head + 1; i < lines.length && !lines[i].startsWith("```") && !lines[i].startsWith("## "); i++) {
-    const s = /^- Schedule: (.+?)(?: — cron `([^`]+)`(?:, time zone (\S+))?)?$/.exec(lines[i]);
+    const s = /^- Schedule: (.+?)(?: — cron `([^`]+)`(?:, time zone (.+))?)?$/.exec(lines[i]);
     if (s && !/^(none|not read|not readable)\b/.test(s[1])) {
       schedules.push({ title: s[1], cron: s[2] ?? null, timezone: s[3] ?? null, start: null, end: null });
       continue;
