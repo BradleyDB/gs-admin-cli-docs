@@ -4010,7 +4010,7 @@ Repro: Read doc-lib.mjs makeCliTransport: the child is started with process.env 
 Expected: Proposed WONTFIX: the environment applies to every CLI start of the session, gs-admin whoami included, so the tenant the plugin checks is the tenant it describes; the flag on one recorded command pointed that one describe where no login check looked, which is what F-641 closed
 Ruled: 2026-12-19 (owner, session L, card "Leave it (Recommended)") — WONTFIX: admins who pick their tenant with GS_BASE_URL keep working; a workspace settings file that sets it points every call, whoami included, at that host, so it is not a silent mismatch.
 
-## F-641 — FIXED
+## F-641 — VERIFIED
 Reported: 2026-12-19 (builder)
 Severity: polish — hardening of the read-only gate; no shipped skill passes such a flag
 Source: owner ruling R26 of the one-process-describe program, session L kickoff
@@ -4019,6 +4019,7 @@ Repro: Read doc-lib.mjs assertReadOnlyCommand and describe-batch.mjs (the leadin
 Expected: The gate refuses a describe command carrying any global flag that changes the host the CLI talks to, on every path that gates, with a fixture row; describe-batch's header drops the one-off --base-url sentence. Owner: session L
 Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — the shared read-only gate takes the whole command (a required argument; a caller that hands none is refused) and refuses one that carries a global flag changing where the CLI talks (HOST_GLOBAL_FLAGS: --base-url, separate or glued, anywhere on the line), on every path that gates (describe-batch given and recorded, capture, the pull's gate); describe-batch's header and the setup skill drop the one-off --base-url sentence.
 Judge: arms: describe-batch refuses three given spellings and a recorded command before any call, nothing marked; capture refuses both spellings; the transport's gate with a collecting fail admits nothing. Mutants T6 and C1 KILLED.
+Verified: 2026-12-19 (tester, feat/describe-overlap @ hb-20261219-01) — Setup walk probe, describe-batch with --base-url in three spellings (before --json, glued after it, at the end): each exit 1, carries --base-url, which changes the tenant the CLI talks to, refusing; nothing marked. The battery's arms ride the Checks line.
 
 ## F-640 — VERIFIED
 Reported: 2026-12-14 (builder)
