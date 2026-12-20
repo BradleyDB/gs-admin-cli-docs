@@ -7018,3 +7018,25 @@ Opportunity task), each source field labelled "Name" or the like on a task where
 full run names each (e.g. `MDA_Company_Name`). Production's share label-only (5 of 22) is above the
 sandbox's (4 of 107); the caveat's "Measured on three recorded sandbox designs" sentence quotes the
 sandbox only.
+Wording ruling (owner, with the report open, 2026-12-19): asked whether an admin would know what they
+miss and how to get it, the owner answered "this is too wordy"; then "we can just fix this here, it's
+literally just wording … it needs to be clear the dependencies are still correct, they just lose a
+bit of fidelity where they show up in the design"; then on a plainer draft: "I think that's fine for
+now. It's at least clear with how to fix it and that it's a quick fix. But you need to list the full
+command they could run". The tester confirmed the premise first (fetch tasks are still asked field by
+field; this design's 22 merge rows named 0 fields wrongly; a label-only merge row is still found
+through its source task's row). Ruled wording, as shipped by the tester's fix (bus F-624 reopened for
+wording, fixed by role inversion in `737d8e3`): "Data designs: N fields in M design(s) come from merge
+tasks. To save time, they weren't looked up one by one. Each was copied from the task it came from.
+The dependencies are still right. What you might not see is the name the merge gives a field, so those
+rows show just the label. For the full detail, re-run these designs (about S seconds here): `<mark the
+work list stale>`, then `<describe-batch over it with --keys-file and --merge-fields full>`, run again
+until its summary reads moreRemaining false." The work list is written beside the report
+(`tenant-deps-<date>[-N]-merge-<domain>.json`): the domain-wide re-queue the notes described would
+re-ask every design, and the loop would document pending designs first. Live on production (report
+`-3`, 55 designs with merge rows at that moment): the caveat printed both commands with `prod/` paths
+and the list held 55 keys. Suite: test/tenant-deps.mjs 237/237 (its merge check rewritten to the new
+wording, both commands and the list's content; it cannot pass on the old code). Gates: check-doc-drift,
+check-stale-facts, typecheck, `claude plugin validate` all pass. The same commit restates setup Phase
+5's batch paragraph (the walk's defect above) and names the two commands in deps-report step 3 and
+document-domain-notes "Merge tasks".
