@@ -7473,3 +7473,42 @@ schedulesRead 1, process route; the doc's bullet moved from cron `0 25 14 ? * MO
 fingerprint 20f551fe… → 90d635dd…; `schedule-due --doc` next due 2026-12-22 14:28, equal.
 Observed: schedule-check's summary carries no list of the keys it marked (counts only).
 Sandbox arms done; token 1956 s left.
+
+**Arm 4 — FAIL on F-638 (the report domain); PASS on the rules domain and on F-637.** PRODUCTION,
+CLI 1.0.14, token 3593 s after the owner switched the tenant. Start when held: 904
+`rules-engine` entries (903 documented, 1 failed), none with a schedule fingerprint or an absent
+mark. The owner typed `/gs-superadmin:refresh`; the session walked it.
+Sweeps: 19, none recency-filtered, 57 s; `re r list` reconciled 364 in 2 pages (3 s); 13
+reconciled, 6 unverified (the same six as the sandbox) and skipped. Absent runs: journey 1
+marked, report **100 marked**, the other reconciled domains 0; journey-email-templates refused
+(scope-limited); rules after 3b-1 (1 missing Power List registered and documented, schedulesRead
+0) with the keep set: listed 364, excluded 395, **marked 146**, absentTotal 146. Step 3c: checked
+352, notOnFile 352, marked 352, failed 0, skipped.powerList 396, process route, 23 s (absent
+rules not selected). Fresh `report`: `domains.rules-engine.absentEntries` 146 = the run's marked.
+(a) PASS for rules (about 146: exactly 146). Probe past the list, rules: none of the 146 marked
+keys is on the captured list; two described live: "Error: Rule does not exist", "Error: HTTP 500".
+**Probe past the list, reports: the absent mark is wrong.** Every one of the 100 report keys the
+report domain's run marked was described live (`gs-admin --json rp describe --id <id>`, 100 calls,
+138 s): 97 answer a full payload with `"deleted": false` and `reportType` adhoc (created 2022 to
+2025 by several users); 3 answer `result: true` with no data (likely gone). So `rp list`
+reconciled 1699 against its own total and still does not show reports the tenant has, and the
+`report` domain is not declared scope-limited, so `absent` marked 97 live reports. On the sandbox
+the same list showed all 1696 held (0 marked), so the class shows only where `rp list` hides
+reports. Cause of the hiding not determined (the list row carries reportId, reportName,
+reportDescription, objectName, connectionId, reportDisplayType, showFields, groupByFields,
+filterVariations).
+(b) deps-report (model-invoked) on production, `--object company --field Account_Type__gc
+--no-live`, report `prod/reports-adhoc/tenant-deps-2026-12-20-7.md`: a marked rule that writes
+company Account Type is not named (0 mentions); caveat line "246
+assets the tenant's lists no longer show (marked absent, the earliest on 2026-12-20) are left
+out. Their docs stay …". The same report leaves out one of the 97 LIVE marked reports (its
+describe shows company Account_Type__gc today; 0 mentions): the cost of the wrong mark, a live dependent
+missing from an impact report. (246 = 146 rules + 100 reports; the journey mark's entry is the
+domain's failed one.)
+(c) PASS (F-637): setup SKILL.md Phase 5: "When the failed keys answer `Rule does not exist`,
+`HTTP 500` or another not-found while other keys of the same command document, those assets are
+most likely deleted from the tenant … Run `/gs-superadmin:refresh` first … Then re-invoke. When
+every key fails, re-invoke once … (check the recorded `describeCommand` and id field before
+anything else)"; both answers seen live on marked rules today.
+State left on the production KB: 146 rules, 97 live + 3 gone reports and 1 program marked absent;
+352 rules stale (the one-time capture); nothing removed.
