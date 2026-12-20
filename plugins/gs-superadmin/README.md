@@ -646,7 +646,9 @@ the decision record, including for the retired entries.
 > an email engagement pull speaks to one long-lived `gs-admin --mcp` process over stdio,
 > which is the default for both (the environment variable `GS_SUPERADMIN_CLI_ROUTE=spawn`
 > puts them back to one CLI start per call; `GS_SUPERADMIN_CLI_OVERLAP`, 1 to 4, is how
-> many report runs a pull holds in flight on that process, 1 being one at a time). The
+> many report runs a pull holds in flight on that process, and `GS_SUPERADMIN_DESCRIBE_OVERLAP`,
+> 1 to 8, how many describes or Data Design calls `describe-batch.mjs` does, 1 being one at a
+> time for both). The
 > control there is the script's own gate: it runs only a
 > command its fail-closed read-only check against the catalog admitted, on either
 > route, and a command the catalog marks mutating is never sent to that process. A

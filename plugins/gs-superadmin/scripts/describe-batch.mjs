@@ -201,11 +201,12 @@
 // A call that times out with others in flight ends the process: the call
 // that timed out fails as a timeout, every other call in flight is sent again
 // once on a fresh process (doc-lib's transport, "With several calls in
-// flight"); the summary's cliRoute counts those in `resent`. Measured on one
-// sandbox at CLI 1.0.14 (2026-12-12, a stdio client of the same shape, every
-// answer equal by fingerprint to its one-at-a-time answer): 80 describes took
-// about 11 s one at a time and 3 s at 4 in flight; 179 recorded Data Design
-// calls about 121 s and 30 s.
+// flight"); the summary's cliRoute counts those in `resent`. Measured on this
+// code at CLI 1.0.14 (2026-12-19, whole runs with the manifest marks, the same
+// marks and fingerprints at every setting): 500 production rules took 134 s one
+// at a time, 56 s at 4 and 55 s at 8 (writing and marking each asset in order,
+// about 0.1 s each, is then the limit); 4 sandbox Data Designs took 178 s, 67 s
+// and 50 s. The default of 4 is the owner's ruling on those figures (R27).
 // On the process route the run's FIRST describe is still an ordinary spawn —
 // which keeps the CLI's outdated-version block in force; in `--mcp` mode that
 // check only warns — and is then asked again through the process. Once one CLI
@@ -838,10 +839,23 @@ async function runDesignerEntry({ entry, payload, core, fp, base, args, prior })
   // on file): the record stays as it is until a new answer replaces it.
   const recheck = !!inboundArgv && !!resumable && prior.complete && kb.inbound?.status === "ok";
   const target = resolve(outDir, `${base}.md`);
+  // The composite is written in the ORDER a one-at-a-time run writes it — tasks as the design lists them, each task's
+  // fields as its drilldown lists them — whatever order overlapping calls landed in, so the same design documents to
+  // the same bytes at every setting (measured on a sandbox at first light: with calls in flight the records were equal
+  // as data and differed in key order, 4 of 4 designs).
+  /** @template T @param {Record<string, T>} map @param {string[]} order @returns {Record<string, T>} */
+  const inOrder = (map, order) => Object.fromEntries([...order.filter((k) => Object.hasOwn(map, k)), ...Object.keys(map).filter((k) => !order.includes(k))].map((k) => [k, map[k]]));
+  const ordered = () => {
+    const fields = inOrder(kb.fields, taskIds);
+    /** @type {Record<string, *>} */
+    const fieldDetails = {};
+    for (const [tid, m] of Object.entries(inOrder(kb.fieldDetails, taskIds))) fieldDetails[tid] = inOrder(m, Object.keys(fields[tid] ?? {}));
+    return { ...kb, tasks: inOrder(kb.tasks, taskIds), fields, taskDetails: inOrder(kb.taskDetails, taskIds), fieldDetails };
+  };
   const write = () =>
     writeFileAtomicSync(
       target,
-      renderDesignerDoc({ name: entry.name ?? null, key: entry.key, id: String(entry.id), payload, envelope: core !== payload, kb, capturedAt: new Date().toISOString(), noun: DESIGNER_NOUN })
+      renderDesignerDoc({ name: entry.name ?? null, key: entry.key, id: String(entry.id), payload, envelope: core !== payload, kb: ordered(), capturedAt: new Date().toISOString(), noun: DESIGNER_NOUN })
     );
   write(); // the template level is captured even if the budget ends here
   // The token died mid-entry (F-458): set by drillSpawn, read by the loops

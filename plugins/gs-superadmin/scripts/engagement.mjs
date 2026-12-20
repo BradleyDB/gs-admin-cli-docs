@@ -2330,12 +2330,28 @@ function otherBounceCountsOverWindow(units, selected, refresh, previous) {
 const previousSampledPrograms = (previous, part) => new Set(previous?.meta?.health?.samples?.[part]?.programs ?? (previous?.facts?.health?.failureSamples ?? []).filter((r) => r.part === part).map((r) => r.programId));
 
 /** What a call of a family no table names is priced at, wherever a price is summed. */
-const UNPRICED_FAMILY_SECONDS = 7;
-// Seconds per call, by family: medians measured on CLI 1.0.10, rounded up. An
-// estimate, printed as one; the token check before each call is what decides.
-// health-bounce-cat: measured at V2 (F-504) — about 2.5 s a call over a 55-category file (330 calls), against the
-// 7 s default that priced the run twice too high and turned token.fits false long before the pull would fail.
-export const CALL_SECONDS = { whoami: 1, programs: 2, schema: 2, describe: 3, template: 3, "template-months": 4, "uniques-month": 13, "uniques-window": 23, "account-names": 4, "health-states": 16, "health-reasons-total": 9, "health-entry-window": 6, "health-reasons-sample": 12, "health-bounce-sample": 8, "health-bounce-cat": 3, "health-admissions": 16, "health-step-total": 10, "health-step-cat": 10, "health-step-state": 10 };
+export const UNPRICED_FAMILY_SECONDS = 3.6;
+// Seconds per call, by family, ONE CALL AT A TIME — what a first pull on a knowledge base prices from (every later one
+// reads the pace it measured). Re-fitted per family (bus F-627, owner ruling R30 of the one-process-describe program,
+// 2026-12-19) from what two tenants measured at CLI 1.0.14: a production dashboard's pull at 4 in flight (each call's
+// own length, divided by 1.16 — the stretch 4 calls side by side put on it, 4 over the measured speedup of 3.45) and a
+// sandbox report pulled one at a time (2026-11-29); where both measured a family, their geometric mean; then every
+// report-run family raised by a fifth (the unpriced default too). The raise is the live check's (the same production
+// pull at 1 to 4, twice an hour apart): the tenant's pace moved by about a fifth within the hour (307 then 342 s at 1,
+// 162 then 218 s at 2), the unraised fit read the slow hour 1.4 to 1.75 times short, and raised, every first line of
+// both hours lands within 1.5 times. The 1.0.10 medians these replace priced a first production pull 2.8 times long one at a time (the health families at 4 to 20
+// times their measured length, `uniques-window` at 3, every unpriced family at 7 s against 0.5 to 4.4). Families
+// neither tenant measured keep their earlier figure (`health-entry-window`, `health-reasons-total`, the describes).
+// health-bounce-cat: 2.5 s at V2 (F-504, a 55-category file) and 0.75 on production: their mean. An estimate, printed
+// as one; the token check before each call is what decides.
+export const CALL_SECONDS = {
+  whoami: 1, programs: 2, schema: 2, describe: 3, template: 3, "template-months": 7.8, totals: 12, "count-clicks": 5.4, "count-bounces": 6,
+  "uniques-month": 18, "uniques-window": 7.8, account: 4.6, "account-nolink": 0.7, "account-names": 1.2, classes: 2,
+  "click-attr": 2.3, "click-attr-nolink": 1.6, "click-json": 4.4,
+  "resp-month": 2.9, "resp-participants": 7.3, "resp-test": 1.7, "resp-total": 3.6, "resp-unattributed": 1.3,
+  "health-states": 4.8, "health-reasons-total": 9, "health-entry-window": 6, "health-reasons-sample": 0.8, "health-bounce-sample": 4.4, "health-bounce-total": 1.7,
+  "health-bounce-cat": 1.7, "health-admissions": 0.7, "health-days": 5.5, "health-sources": 0.6, "health-step-total": 2.3, "health-step-cat": 2.8, "health-step-state": 2,
+};
 // Rows per program-month a bounce-count unit is expected to hold (templates × bounce types), never more than the bounces.
 const BOUNCE_ROWS_PER_MONTH = 6;
 const monthsOf = (u) => (u.window ? monthsBetween(u.window.start.slice(0, 7), addDays(u.window.end, -1).slice(0, 7)) : []);
@@ -2437,22 +2453,30 @@ const ONE_AT_A_TIME_FAMILIES = new Set(["sent-since", "account-lookup", "account
 /**
  * A table of seconds per call measured (or fitted) ONE CALL AT A TIME, as the price of a pull that holds `n` calls
  * in flight: what one more call of a family adds to the pull's length. The families the pull asks for side by side
- * are divided by `n`; the token read, the program list, the schemas and the describes, which always run one after
- * another, keep their own length. A first-order price: measured 2026-12-13 on two tenants, a pull at 2, 3 and 4 in
- * flight took 0.52, 0.37 and 0.29 of its one-at-a-time length on one, 0.54, 0.48 and 0.42 on the other. It prices the
- * plan and the families a run has not seen yet; the progress line takes over each family's price from the run's own
- * measurement, and the pull after it is priced from what this one measured at `n`.
+ * are divided by how much FASTER a pull runs at `n` (PULL_SPEEDUP), not by `n`: calls side by side share the server,
+ * so a pull at 4 runs 2.4 to 3.5 times faster, never 4 (bus F-627, owner ruling R30). The token read, the program
+ * list, the schemas and the describes, which always run one after another, keep their own length. It prices the plan
+ * and the families a run has not seen yet; the progress line takes over each family's price from the run's own
+ * measurement, and the pull after it is priced from what this one measured.
  * @param {Object<string, number>} table callSecondsTable's @param {number} n calls in flight (1: the table as it is)
  * @returns {Object<string, number>}
  */
 export const sharedSecondsTable = (table, n) => {
   if (!(n > 1)) return table;
+  const by = pullSpeedup(n);
   // A family the table does not name is priced at UNPRICED_FAMILY_SECONDS wherever a price is summed: it is named
   // here, so that price is shared like the rest.
   const all = { ...Object.fromEntries(Object.keys(FAMILIES).map((f) => [f, UNPRICED_FAMILY_SECONDS])), ...table };
   // To the millisecond: a price, not a measurement, and the table is printed in every plan's summary.
-  return Object.fromEntries(Object.entries(all).map(([f, s]) => [f, f in FAMILIES && !ONE_AT_A_TIME_FAMILIES.has(f) ? Math.round((s / n) * 1000) / 1000 : s]));
+  return Object.fromEntries(Object.entries(all).map(([f, s]) => [f, f in FAMILIES && !ONE_AT_A_TIME_FAMILIES.has(f) ? Math.round((s / by) * 1000) / 1000 : s]));
 };
+// How much faster a pull runs with `n` calls in flight than one at a time, as two tenants measured it at CLI 1.0.14
+// (the same 12-month pull with health, 2026-12-13 and 2026-12-19): production 1.92, 2.70 and 3.45 times at 2, 3 and
+// 4; a sandbox 1.85, 2.08 and 2.38. Priced at their geometric mean, so neither tenant's estimate is off by more than
+// about a fifth from this part alone.
+const PULL_SPEEDUP = Object.freeze({ 1: 1, 2: 1.88, 3: 2.37, 4: 2.87 });
+/** @param {number} n */
+export const pullSpeedup = (n) => PULL_SPEEDUP[/** @type {1|2|3|4} */ (Math.min(Math.max(1, Math.floor(n)), 4))];
 /**
  * A plan's estimate at TODAY's pace (F-575, the owed item: "the last plan's price a change or report quotes"). A change
  * or a report quotes the plan the latest snapshot was pulled from, which priced each family at the pace known then;
@@ -2638,7 +2662,9 @@ const spanText = (s) => (s < 90 ? `${Math.round(s)} s` : `${Math.round(s / 60)} 
  * call at a time it reads as it always has. Elapsed and left are wall-clock either way.
  * @param {EngagementProgress} p
  */
-export const progressLine = (p) => `progress: ${p.made} of about ${p.planned} calls made this run · ${spanText(p.elapsedSeconds)} elapsed · about ${spanText(p.leftSeconds)} left${p.unseenFamilies ? ` (${spanText(p.leftSeconds - p.planSeconds)} at this run's pace; the plan's ${spanText(p.planSeconds)} for ${p.unseenFamilies} ${p.unseenFamilies === 1 ? "family" : "families"} not yet seen)` : " at this run's pace"}${(p.atATime ?? 1) > 1 ? `, ${p.atATime} calls at a time` : ""}`;
+// The measured part is never said below zero: `leftSeconds` and `planSeconds` are each rounded, so their difference
+// can read -1 s (seen on production, 2026-12-19).
+export const progressLine = (p) => `progress: ${p.made} of about ${p.planned} calls made this run · ${spanText(p.elapsedSeconds)} elapsed · about ${spanText(p.leftSeconds)} left${p.unseenFamilies ? ` (${spanText(Math.max(0, p.leftSeconds - p.planSeconds))} at this run's pace; the plan's ${spanText(p.planSeconds)} for ${p.unseenFamilies} ${p.unseenFamilies === 1 ? "family" : "families"} not yet seen)` : " at this run's pace"}${(p.atATime ?? 1) > 1 ? `, ${p.atATime} calls at a time` : ""}`;
 const isRpRun = (d) => d.family in FAMILIES;
 
 /**

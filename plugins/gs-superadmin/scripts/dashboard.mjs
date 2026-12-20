@@ -509,9 +509,10 @@ export const QUESTIONS = Object.freeze([
       const months = ctx?.params ? monthsBetween(ctx.params.from, ctx.params.to).length : 13;
       const perMonth = e && months ? e.full.seconds / months : null;
       const M = perMonth == null ? "M" : minutesFine(perMonth);
-      const N13 = perMonth == null ? "N" : String(minutesOf(perMonth * 13));
-      const two = perMonth == null ? "24 × M" : String(minutesOf(perMonth * 24));
-      return `Which months should the pages cover? By default the last 12 full months plus the current one, moving forward with each refresh. You can cover a set number of months instead, fix a start and end month that never move, or take everything from a start month up to now. On this tenant a first pull takes about ${M} minutes for each month covered, so the default's 13 months is about ${N13} minutes and two years would be about ${two} minutes. Later refreshes re-pull only recent months, so they are much shorter whatever you choose.`;
+      // One minute is "1 minute" (the re-fitted prices, bus F-627, made a one-minute default common).
+      const N13 = perMonth == null ? "N minutes" : plural(minutesOf(perMonth * 13), "minute");
+      const two = perMonth == null ? "24 × M minutes" : plural(minutesOf(perMonth * 24), "minute");
+      return `Which months should the pages cover? By default the last 12 full months plus the current one, moving forward with each refresh. You can cover a set number of months instead, fix a start and end month that never move, or take everything from a start month up to now. On this tenant a first pull takes about ${M} minutes for each month covered, so the default's 13 months is about ${N13} and two years would be about ${two}. Later refreshes re-pull only recent months, so they are much shorter whatever you choose.`;
     },
     options: (ctx) => {
       const e = ctx?.plan?.estimate ?? null;

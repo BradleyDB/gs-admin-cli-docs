@@ -84,6 +84,8 @@
 //                    (the server stays free to take the next), logging
 //                    `mcp-done\t<n>` when it does: calls in flight overlap,
 //                    and the route log shows how many at once.
+//   FAKE_MCP_SKEW=1         with FAKE_MCP_DELAY_MS, a later call can land
+//                    before an earlier one (the delay shrinks with n % 4).
 //   FAKE_MCP_FORMAT=compact the result text unindented. The CLI pretty-prints
 //                    (JSON.stringify(data, null, 2), mcp-generator.js at
 //                    1.0.14), which is this fake's default: a FORMAT-only
@@ -320,7 +322,10 @@ if (!process.argv.includes("--mcp")) {
         /** Answer tool call n: at once, or after FAKE_MCP_DELAY_MS (then `mcp-done` marks when, so a suite can count the calls in flight). */
         const answerLater = (n, obj) => {
           if (!(delayMs > 0)) { send(obj); return; }
-          setTimeout(() => { routeLog("mcp-done\t" + n); send(obj); }, delayMs);
+          // FAKE_MCP_SKEW=1: the delay shrinks with the call's number (n % 4), so calls in flight land OUT of the
+          // order they were asked in, as a real server's do (measured: a Data Design's drilldowns at 4 in flight).
+          const ms = E.FAKE_MCP_SKEW === "1" ? Math.round(delayMs / (1 + (n % 4))) : delayMs;
+          setTimeout(() => { routeLog("mcp-done\t" + n); send(obj); }, ms);
         };
         const n = callsSoFar() + 1;
         routeLog("mcp-call\t" + m.params?.name + "\t" + JSON.stringify(m.params?.arguments ?? {}));

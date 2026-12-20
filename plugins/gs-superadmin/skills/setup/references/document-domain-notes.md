@@ -179,7 +179,11 @@ decision rests on a merge's own output names — re-queue the domain as under "D
 below and run the ordinary loop with `--merge-fields full` added to the describe-batch
 line: a design already documented the short way then costs ONLY its merge fields (one
 call each; its tasks and other fields are reused), plus its describe and, for a design,
-its dependency check. Without the flag the default (`--merge-fields derived`) applies, and
+its dependency check. Measured on one sandbox at CLI 1.0.14 (2026-12-19, four designs):
+the short way made 137 calls in 67 s at the default 4 in flight, in full 334 calls in 87 s;
+one at a time a design call costs about a second, so the 197 merge-field calls would add
+about three minutes there. The deps report's caveat names the count for the designs it
+read. Without the flag the default (`--merge-fields derived`) applies, and
 it never discards a merge field that was already asked.
 
 **Budget and resume — the setup loop one level down.** The cost is bounded per

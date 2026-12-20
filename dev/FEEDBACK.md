@@ -4001,15 +4001,17 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-641 — OPEN
+## F-641 — FIXED
 Reported: 2026-12-19 (builder)
 Severity: polish — hardening of the read-only gate; no shipped skill passes such a flag
 Source: owner ruling R26 of the one-process-describe program, session L kickoff
 What: the read-only gate admits a describe command that carries a global flag changing where the CLI talks (--base-url)
 Repro: Read doc-lib.mjs assertReadOnlyCommand and describe-batch.mjs (the leading globals copied onto every describe): a recorded or given describe command with a host-changing global flag is checked by its catalog entry alone and runs on the spawn route as given
 Expected: The gate refuses a describe command carrying any global flag that changes the host the CLI talks to, on every path that gates, with a fixture row; describe-batch's header drops the one-off --base-url sentence. Owner: session L
+Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — the shared read-only gate takes the whole command (a required argument; a caller that hands none is refused) and refuses one that carries a global flag changing where the CLI talks (HOST_GLOBAL_FLAGS: --base-url, separate or glued, anywhere on the line), on every path that gates (describe-batch given and recorded, capture, the pull's gate); describe-batch's header and the setup skill drop the one-off --base-url sentence.
+Judge: arms: describe-batch refuses three given spellings and a recorded command before any call, nothing marked; capture refuses both spellings; the transport's gate with a collecting fail admits nothing. Mutants T6 and C1 KILLED.
 
-## F-640 — OPEN
+## F-640 — FIXED
 Reported: 2026-12-14 (builder)
 Severity: polish — the guard asks, which is the control; one sentence of the prompt says the call may be inert when it is a real call at the start of a command. Ruled polish by the owner on 2026-12-14 in session R2-V
 Source: Noticed (hb-20261214-01) item 1 (VALIDATION, F-636 second round, tester round at hb-20261214-01); new in the F-636 second-round fix, the builder's own slip
@@ -4018,6 +4020,8 @@ Repro: Send the hook gs-admin {j..j}o p save (or gs-admin {jo,} p save) in a wor
 Expected: The operand caveat only when the call is not at command position: guard that one line with the same test the other branches use, and a fixture row holding that the reason for gs-admin {j..j}o p save does not carry it. One line of code; a prompt's wording changes, so it takes a version bump and its tester row when fixed. Owner: the next change to the guard; the release ceremony auto-defers it once
 Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
+Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — the branch for a call with no words in hand adds its text to operandOnly only when the call is not at command position, as every other branch does.
+Judge: two fixture rows (gs-admin {j..j}o p save, gs-admin {jo,} p save) FAIL on the unfixed hook and pass fixed, and the same call as another command's argument keeps the operand caveat; mutant G1 KILLED. The guard oracle runs in the battery.
 
 ## F-639 — DEFERRED (past 0.63.5)
 Reported: 2026-12-14 (builder)
@@ -4055,7 +4059,7 @@ Repro: Read plugins/gs-superadmin/skills/email-engagement/SKILL.md, the re-docum
 Expected: email-report step 4c's chunk rule applied to both fences (100 an invocation or what is left of the budget, 25 after a fallback, a cut-off invocation run again at 25). Owner: session S
 Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-634 — OPEN
+## F-634 — FIXED
 Reported: 2026-12-13 (builder)
 Severity: polish — robustness and wording only
 Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict (1) CONFIRMED, (2) PLAUSIBLE and latent, (3) to (5) by the finders' reading, not separately verified
@@ -4064,6 +4068,8 @@ Repro: (1) engagement.mjs: a CLI warning beside a good answer is recorded on the
 Expected: Each is fixed, or dropped with a reason, at the next change to the file it names. Owner: session L
 Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
+Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — (2) only a RESPONSE settles a call (no method, a result or an error); (3) both timers clamp a timeout to 2^31-1 ms; (4) the account timeline's comment no longer says one call at a time. (1) and (5) dropped by the owner's rulings (2026-12-19, "Drop it (Recommended)" each): a server's warning belongs to no one call (F-615's rule), and one gate policy per process (a sentence beside GATE_ADMITTED says so).
+Judge: arms in test/cli-transport.mjs: a server request carrying a pending call's id (FAKE_MCP_NOISE) is not taken as its answer; a --timeout-ms above 2^31-1 answers on the process route. Mutants T4 and T5 KILLED.
 
 ## F-633 — DEFERRED (past 0.63.5)
 Reported: 2026-12-13 (builder)
@@ -4074,7 +4080,7 @@ Repro: cliRoute.ran is null whenever no call settled the route (every describe s
 Expected: One rule, stated once and referenced: tell the user only when fellBack is true; size at 25 when ran is spawn, or when ran is null with spawn calls and no process calls. The one-off pull's and the account timeline's exit-0 text relay fellBack and fallbackWhy. describe-batch's header names the requested-spawn case. Owner: session S (skill wording), else the next round that edits these skills
 Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-632 — OPEN
+## F-632 — FIXED
 Reported: 2026-12-13 (builder)
 Severity: polish — the process route gives the answer the flag asks for; the spawn route's reading is a CLI 1.0.14 fault that predates this release, and it needs a program with a local cache left behind
 Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict CONFIRMED
@@ -4083,8 +4089,10 @@ Repro: Read the installed CLI 1.0.14: journey.json declares property cache with 
 Expected: The difference is stated where the planner decides and in MAINTAINERS, an arm pins what the real flag layer does with a --no- flag, and the CLI fault is reported upstream (the owner's call); or route such a flag to spawn so both routes agree. Owner: session L
 Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
+Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — stated where the planner decides (doc-lib, makeCliCallPlanner's boolean branch) and in MAINTAINERS, and pinned by a new offline instrument, build/flag-layer-judge.mjs, which runs the installed CLI's own flag layer over every action: at 1.0.14 every `--no-` flag is dropped on a command line (14 flags, 7 spellings, 6 commands: two reads, the rest writes the CLI cannot set false from a command line); exit 0 while the list is the recorded one, 1 when a CLI release moves it. The upstream report is drafted for the owner (his call to file; he asked for the draft).
+Judge: the instrument run against the installed 1.0.14 package: 28 default-true booleans, 14 DROPPED (the recorded list), exit 0; the projection's drop read in oclif-flags.js (flagNameFor keeps `no-`, oclifProjectInput strips it).
 
-## F-631 — OPEN
+## F-631 — FIXED
 Reported: 2026-12-13 (builder)
 Severity: polish — speed only: every figure is right on the route it falls back to; the trigger was not seen in three production refreshes
 Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict PLAUSIBLE (every code step traced; no live trigger observed)
@@ -4093,8 +4101,10 @@ Repro: Read doc-lib.mjs makeCliTransport runOne (the first-call branch) with das
 Expected: A resumed run decides on an answer that cannot move (a schema or program-list read), or carries its plan's decided route, or reads the spawn side once more before falling back; or an owner WONTFIX with the trigger named in MAINTAINERS. Owner: session L (it changes the lanes and measures on production next)
 Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
+Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — a resumed pull whose route is still undecided at the facts settles it first on a read that cannot move: the delivery log's schema, asked again through the transport (the run already holds the answer), said on its own line; a decided run or a spawn makes no such call.
+Judge: the resume arm: the run's first call on the long-lived process is the delivery log's schema (no report run), right after the same call by a CLI start, the run stays on the process and says so; mutant E4 KILLED. Live: a real production refresh (a resumed plan directory) ran on the process route with no fallback.
 
-## F-629 — OPEN
+## F-629 — FIXED
 Reported: 2026-12-13 (builder)
 Severity: polish — each timed-out read is sent once more and answers; no figure is wrong, a refresh runs about 36 s longer
 Source: P-V verdict report (PR 88 comment), Noticed 4, hb-20261213-01; owner ruling 2026-12-13: Keep 4, measure later
@@ -4103,8 +4113,10 @@ Repro: Production, a refresh of a saved dashboard at the default (4 calls in fli
 Expected: Ruled by the owner 2026-12-13: keep the default of 4, no change in 0.63.3. Session L measures again on production over several refreshes: how often a timeout is drawn at 4, at 3 and with the four first reads one at a time, then proposes keep, the first reads one at a time, or a lower default. Check: a recorded ruling on that measurement. Owner: session L
 Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
+Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — measured again on production and ruled: the default of 4 stays (owner ruling R28, card "Keep 4 (Recommended)"). CLI 1.0.14, the same 12-month pull with health: 0 server timeouts in 7 passes (three at 4, three at 3, one at 1) and 0 in one real dashboard refresh at 4; with 2026-12-13's one refresh, 1 in 8 production pulls at 4. Times: about 91 s at 4, 114 s at 3, 307 s at 1.
+Judge: the pull route judge's new retries line (F-626) read on every pass: no "timed out" retry on any of the seven; the refresh's stderr held no "timed out: trying once more" line.
 
-## F-628 — OPEN
+## F-628 — FIXED
 Reported: 2026-12-13 (builder)
 Severity: polish — clutter only: no call is made and the timestamped run id is never reused
 Source: P-V verdict report (PR 88 comment), Noticed 3, hb-20261213-01
@@ -4114,8 +4126,10 @@ Expected: The settings are read before the run directory is made, so a refused v
 Instance: 2026-12-13 (builder, release-wide code review, session R; verifier CONFIRMED) — two more paths than the repro names: the engine's account mode, and the dashboard (runAdapter and the account timeline), where prepareRun also runs before the settings are read; in a dashboard refresh that is after its locks are taken (released by the catch) and, on save, after the dashboard is saved, so the message reads saved, first refresh stopped. The fix reads both settings before prepareRun on every path.
 Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
+Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — checkPullSettings reads the route switch and the overlap setting before the run directory is made, on the engine's pull verbs and its account timeline, and dashboard.mjs reads them first on every verb that can plan or pull (before a lock, a save or a run directory).
+Judge: arms for overlap 5 and route mcp: the plan and the account timeline exit 1 naming the variable with no run directory left; a refresh exits naming it with no call, no lock, no run directory and the saved spec unchanged. Mutants E6, E7 (engine) and B1 (dashboard) KILLED.
 
-## F-627 — OPEN
+## F-627 — FIXED
 Reported: 2026-12-13 (builder)
 Severity: polish — the progress line is a little off on a first pull and on its last lines; the error on the minutes is on the long side and no figure in a report is touched
 Source: P-V verdict report (PR 88 comment), Noticed 2 and 5, hb-20261213-01
@@ -4125,8 +4139,10 @@ Expected: At the next change to the pull's pricing (sharedSecondsTable, the plan
 Instance: 2026-12-13 (builder, release-wide code review, session R) — three more of the same pricing change, for the same round: (1) a plan made while the route is undecided records estimate.atATime as the overlap asked for; if the pull then falls back, repriceEstimate keeps dividing later quotes by it (finder's reading). (2) A pace kept from pulls at 4 in flight holds each call's own length, which the server stretches under overlap; a later plan at 1 in flight is not divided and reads about 1.2 to 1.7 times long (finder's reading, from the measured table). (3) Verifier CONFIRMED: the plan's secondsEach and secondsBeyondCap for a health sample come from the divided table, while the snapshot's capped-samples caveat still quotes the serial constant, about 12 and 8 seconds each against about 3 and 2 at 4 in flight, for the same reads.
 Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
+Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — (the count) the progress line's figures are the whole run's: every call made this run, the token read, program list, schemas and first reads before the facts included, of about that plus what is left (the cadence still counts the facts' calls). (The minutes, owner ruling R30: built and checked live, not deferred) the fitted constants are re-fitted per family from two tenants' measured paces, raised by a fifth (one tenant's pace moved that much within an hour), the unpriced default 7 s -> 3.6 s, and sharedSecondsTable divides a side-by-side family by the measured speedup at n (1.88, 2.37, 2.87 at 2, 3, 4: the geometric mean of production's and the sandbox's) instead of n. The capped-samples caveat now says its seconds are one call at a time. R's instance (1) (a plan's atATime after a later fallback) is rarer since F-631 settles the route first; instance (2) (pace kept at 4 holds lengths the server stretched, about 1.16 times on production) stays inside the 1.5 times bar. Two wordings the shorter prices brought out, fixed with them: the progress line's "at this run's pace" part is never said below zero (it read "-1 s" on production: two rounded figures subtracted), and the dashboard's window question says "about 1 minute", never "1 minutes", now that a one-minute default is common.
+Judge: production, the same 12-month pull with health, first progress line against the time the pass then took: before, 2.84, 2.7, 2.2 and 1.96 times long at 1 to 4; after (the kept plan's own call counts priced by the shipped tables against all 19 production passes of the day), 0.90 to 1.01 at 1, 0.74 to 1.01 at 2, 1.14 to 1.16 at 3, 1.10 to 1.16 at 4; live on the final code at 1 and 2, PASS. Arms: every line's "of about" within the unforeseeable calls of what the run makes (the count's mutant E5 KILLED). Not re-measured: the sandbox at the new constants (a tester arm).
 
-## F-626 — OPEN
+## F-626 — FIXED
 Reported: 2026-12-13 (builder)
 Severity: polish — an instrument a recipe runs, never a gate; what ships is right
 Source: P-V verdict report (PR 88 comment), Noticed 1, hb-20261213-01: arm 1 as banked read FAIL, its re-run PASS
@@ -4135,8 +4151,10 @@ Repro: node build/pull-route-judge.mjs --from 2025-12 --to 2026-11 --passes spaw
 Expected: judged() sets a run's own conduct (honesty.calls.retried and whatever else counts attempts, not facts) beside the samples and reports it on its own line; a pass whose reference retried one call reads equal, a real fact difference still fails, and the retry's failure kind is printed without --keep. Owner: session L
 Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
+Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — judged() leaves a run's own conduct (honesty.calls: answered, split, sent once more) out of the comparison and the judge prints it on a "retries" line with each retry's kind, read from the pass's own call lines (so without --keep).
+Judge: a differential over the engagement stand-in with one timeout on the reference pass only (a FAKE_STATE counter): the released judge FAILs "DIFFERS under: honesty.calls.retried", the fixed one PASSes and prints "1 call(s) sent once more (timed out 1)"; live on production, seven passes each retrying one not-found describe read equal with the retries line.
 
-## F-625 — OPEN
+## F-625 — FIXED
 Reported: 2026-12-13 (builder)
 Severity: polish — the shipped behaviour is right as read and as run live; what is missing is a test that would notice it change
 Source: session P's mutation sweep over scripts/engagement.mjs, 2026-12-13: three mutants predicted to survive, and did
@@ -4145,8 +4163,10 @@ Repro: Run node build/mutate.mjs over plugins/gs-superadmin/test/engagement.mjs 
 Expected: An arm for each in the session that next changes the pull's lanes (the one that lets describes and Data Designs overlap, bus F-624), or an owner WONTFIX: (1) fail one comparison read of an account timeline and count the reads made after it; (2) a transport that drops to one call at a time inside a batch, and the progress line's price for a call made after the drop; (3) a timeout retried while a token death stops the run
 Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
+Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — arms (1) and (3) written in test/engagement.mjs: the account timeline asks no comparison read after one failed (one made where a clean pull makes several), and a timed-out call is not sent again after a call beside it stopped the run on the login. (2) WONTFIX by the owner's ruling (2026-12-19, card "WONTFIX (Recommended)"): the only calls the mutant prices differently are those in flight at the moment a run drops to one at a time, and for them the mutant's price (their real share of the clock) is the more accurate one.
+Judge: mutation sweep over test/engagement.mjs, predictions written first: E1 (the oneFailed test dropped) and E2 (the stop test at the top of the attempt loop dropped) KILLED, E3 (the drop's pricing) SURVIVED as predicted.
 
-## F-624 — OPEN
+## F-624 — FIXED
 Reported: 2026-12-12 (builder)
 Severity: polish — nothing wrong is written; an ingest, a refresh and above all a Data Designs pass take longer than they need to
 Source: session E of the one-process-describe program, 2026-12-12: the measurements of that plan's open items 5, 6 and 7 and the owner's rulings on each (the plan's R16, R17, R18); GitHub issue 12 is the public home of the first part
@@ -4161,6 +4181,8 @@ Defer: 2026-12-13 (builder) - past 0.63.4. Why not now: Deferred past 0.63.4, as
 Reopened: 2026-12-14 (builder) — Re-stamp only: the second round on F-636 moved the plugin to 0.63.5, so the deferral is written again past that version; nothing about the finding changed
 Defer: 2026-12-14 (builder) - past 0.63.5. Why not now: Deferred past 0.63.5, as it was past 0.63.4: the run-date snapshot and the schedule capture are one later round (owner ruling R14, 2026-12-12). Reopen: session S, after the release.
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — the session after the release, as the Reopen trigger of every earlier Defer line names it. Correction: the Defer line above carries F-623's Why-not-now and Reopen text, and F-623's last Defer line carries this one's (a copy slip at the 0.63.5 re-stamp); this finding's deferral was R16 to R18, reopened by session L. Session S corrects F-623's when it takes it. Owner rulings at L's kickoff, in the program plan: R24 (a merge task's fields in the dependency report are taken from the source task the merge keeps them from, the row saying so; a small caveat says what the shortcut gives and how to get the full detail, the old field-by-field run kept as an option with its time cost named) and R25 (describes and Data Design calls get their own calls-at-a-time setting, separate from the pull's, capped at 8; its default from a production measurement, brought to the owner first). First step done: a design with a union task and one with a transform task (type freeForm) recorded on the sandbox; both keep asking field by field and need no new reader.
+Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — the three parts, each on the owner's rulings. (1) Overlap (R16, R25, R27, R29): describe-batch asks up to GS_SUPERADMIN_DESCRIBE_OVERLAP describes ahead (1 to 8, default 4; its own setting, separate from the pull's) and writes and marks each entry one at a time in batch order; in designer mode the task and field drilldowns of one entry overlap through a scheduler that makes the old order at 1; a run that spawns asks for nothing ahead; the composite is written in one-at-a-time order whatever order answers land in (a defect first light found: equal data, other key order); summary cliRoute gains overlap and resent. The restated guarantees (R29): docs on disk always equal the documented marks and are the batch's first entries; an interruption leaves only the calls in flight to ask again. (2) Merge tasks (R17, R24): --merge-fields derived (default) records a join task's fields as derived from the source task its Fields row names, at no call; tenant-deps rebuilds each row from the source task's own detail (its output name, the source task's name as object), following chained merges, label-only with reason merge-source-missing when no source field with a detail carries that display name; a caveat counts the rows, names what they can lack and the cost of the full run (--merge-fields full asks only the merge fields of a derived composite; --if-changed does not skip one in that mode); setup and deps-report prose. Unions, transforms (type freeForm) and pivots keep asking field by field (a union and a transform recorded on the sandbox first: no new reader needed). data/reader-shapes.json did not move, so gs-fortress owes nothing for it. (3) Version check (R18): the transport sets GS_SKIP_VERSION_CHECK=1 on every CLI start after one spawn has run past the check (exited 0), never before; a user's own value is kept.
+Judge: (1) D-4 arms: docs, entries and summary equal at 1, 4 and 8 with answers landing out of order (FAKE_MCP_SKEW; the designer arm FAILS on the code before the order fix), the cap held, stops mark what a one-at-a-time run marks, a kill at 4 leaves docs equal to marks and a batch prefix, the spawn route makes no start ahead of a stop; the whole earlier suite unchanged at 1 on both routes. Live, CLI 1.0.14: production 500 rules 134.0 s at 1, 55.7 s at 4, 55.3 s at 8, marks identical; sandbox 4 Data Designs 178.3 / 67.4 / 50.2 s. (2) l3-merge-judge over recorded sandbox designs where every merge field was also asked: of 107 merge fields in 3 complete designs, 101 rows equal the per-field answer's, 1 lacks the merge's new output name, 1 carries the name a previous merge renamed, 4 label-only; live 4 designs 137 calls derived vs 334 full. (3) cli-transport arms with the fake's version log (ran, skipped, skipped; an outdated CLI refused on call 1 is checked again; a failed first call proves nothing); live, 20 spawned describes 31.4 / 30.9 s released vs 25.5 / 24.0 s. Mutation sweeps (predictions written first): describe-batch 7 of 7 killed, transport 7 of 8 (T3 survived as predicted: equivalent for the arm's value), merge reader 6 of 6, doc-lib 3 of 3.
 
 ## F-623 — DEFERRED (past 0.63.5)
 Reported: 2026-12-12 (builder)

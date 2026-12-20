@@ -2413,6 +2413,9 @@ const GATE_WRITE_METHODS = new Set(["PUT", "DELETE", "PATCH"]);
 // catalog, so no path string can be forged into it. An entry is added only
 // when the gate ran to its end with no refusal — a `fail` that returns
 // (a collecting caller) admits nothing.
+// ONE set per process, so one gate POLICY per process (bus F-634 item 5, dropped by the owner's ruling 2026-12-19:
+// every script gates its own command line under one policy, so nothing reaches it): a script that ever holds two
+// gates with different rules in one process must key this set by the policy that admitted the entry.
 /** @type {WeakSet<object>} */
 const GATE_ADMITTED = new WeakSet();
 // The CLI's global flags that change WHERE it talks (owner ruling R26 of the one-process-describe program; bus
@@ -2705,6 +2708,9 @@ export const CLI_OVERLAP_DEFAULT = 4;
 // 2026-12-19: describes and designer drilldowns were measured scaling to 8 on
 // one sandbox, where report runs queue past 4, and lowering the pull's setting
 // for its server timeouts must not slow describes). 1 is one call at a time.
+// The default, 4, is the owner's ruling R27 (2026-12-19) on a production run at
+// CLI 1.0.14: 500 rules in 134 s one at a time, 56 s at 4, 55 s at 8 (marks
+// identical); 8 gained only on Data Designs (sandbox: 67 s at 4, 50 s at 8).
 export const DESCRIBE_OVERLAP_ENV = "GS_SUPERADMIN_DESCRIBE_OVERLAP";
 export const DESCRIBE_OVERLAP_MAX = 8;
 export const DESCRIBE_OVERLAP_DEFAULT = 4;

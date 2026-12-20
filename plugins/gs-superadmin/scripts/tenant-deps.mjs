@@ -2100,7 +2100,7 @@ export async function run(argv) {
       `${DOMAIN_TABLE[dk].title}: ${n} merge-task field row(s)${designs ? ` in ${designs} design(s)` : ""} were not asked one by one — a merge only keeps fields of the tasks it joins, so each row is taken from the task the field comes from and says so. ` +
         `What such a row can lack: a NEW output name a merge gives the field, and a display name it changes (those rows carry the label only and say so). ` +
         `Measured on three recorded sandbox designs: of 107 merge-task fields, 101 rows were what asking each field gives, 2 lacked a merge's new output name, 4 carried the label only. ` +
-        `To capture it, re-document those designs in full (the setup skill's Data Designs step, or describe-batch.mjs --merge-fields full): one more CLI call per merge-task field — ${n} here.`
+        `To capture it, re-document those designs in full (the setup skill's Data Designs step, or describe-batch.mjs --merge-fields full): one more CLI call per merge-task field — ${n} here, about ${Math.max(1, Math.round(n * 0.1))} s at the default 4 calls in flight, about ${Math.max(1, Math.round(n * 1))} s one at a time (measured on one sandbox at CLI 1.0.14: 197 such calls cost 20 s at 4).`
     );
   }
   // The "Read by" section's honesty line: how many matching designs the

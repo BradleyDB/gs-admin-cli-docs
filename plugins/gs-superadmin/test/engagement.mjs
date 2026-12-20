@@ -37,7 +37,7 @@ import { STEP_REMAINDER,
   SAMPLES_PER_PROGRAM, SAMPLE_PROGRAM_CAP, SAMPLE_PAGE, MAX_PAGES, sampleTargets, matchCategory,
   templatesReferenced, templateGap, templateContentOf, TEMPLATE_GAP_LIST_FILE, TEMPLATE_GAP_STALE_FILE, TEMPLATE_GAP_KEYS_FILE,
   resolveAccountParams, reduceAccountTimeline, loadAccountRun, parseLast, accountResolutionText, reconcileWithDashboard,
-  rankFromStore, accountStoreText, decodeAccountStore, sharedSecondsTable,
+  rankFromStore, accountStoreText, decodeAccountStore, sharedSecondsTable, pullSpeedup, UNPRICED_FAMILY_SECONDS, CALL_SECONDS,
 } from "../scripts/engagement.mjs";
 import { readLinkTracking, CLI_OVERLAP_DEFAULT } from "../scripts/doc-lib.mjs";
 import { buildReport } from "../scripts/engagement-report.mjs";
@@ -636,31 +636,33 @@ try {
       dropped.flight.most === 3 && dropped.flight.mostAfterDrop === 1 && dropped.summary.status === "ok" && isDeepStrictEqual(dropped.snapshot, base.snapshot) &&
         dropped.progressLines.length >= 2 && !/calls at a time/.test(dropped.progressLines.at(-1).line),
       [dropped.flight, dropped.summary.status, dropped.progressLines.at(-1)?.line]);
-    // The PLAN is priced for the calls the pull holds in flight: a family the pull asks for side by side at a third
-    // of its one-at-a-time price with three in flight; the reads that always run one after another, and what the
-    // plan proposes describe-batch should fetch (one after another too), at their own.
+    // The PLAN is priced for the calls the pull holds in flight: a family the pull asks for side by side at its
+    // one-at-a-time price over the MEASURED speedup at three in flight (pullSpeedup, bus F-627: calls side by side share
+    // the server, so three at once is never three times as fast); the reads that always run one after another, and what
+    // the plan proposes describe-batch should fetch (one after another too), at their own.
     const planOne = (await pull({ kb: true, phase: "plan" })).summary.estimate;
     const planThree = (await pull({ kb: true, phase: "plan", overlap: 3, delayMs: 5 })).summary.estimate;
     const sideBySide = ["account", "template", "uniques-window", "click-json", "health-bounce-sample", "account-names"];
     const oneAfterAnother = ["whoami", "programs", "schema", "describe", "sent-since", "account-lookup", "account-pick", "account-days"];
     // A shared price is kept to the millisecond.
     const near = (a, b) => Math.abs(a - b) < 0.001 * 600;
-    const third = (s) => Math.round((s / 3) * 1000) / 1000;
-    check("overlap plan: with three calls in flight the plan prices each family the pull asks for side by side at a third of its one-at-a-time seconds, the one-after-another reads and the proposed describes and template fetches at their own, and says so (atATime); one at a time nothing moves",
-      planThree.atATime === 3 && planOne.atATime === undefined && sideBySide.filter((f) => f in planOne.secondsPerCall).length >= 4 && sideBySide.every((f) => !(f in planOne.secondsPerCall) || planThree.secondsPerCall[f] === third(planOne.secondsPerCall[f])) &&
+    const third = (s) => Math.round((s / pullSpeedup(3)) * 1000) / 1000;
+    check("overlap plan: with three calls in flight the plan prices each family the pull asks for side by side at its one-at-a-time seconds over the measured speedup at three, the one-after-another reads and the proposed describes and template fetches at their own, and says so (atATime); one at a time nothing moves",
+      pullSpeedup(3) > 1 && pullSpeedup(3) < 3 && planThree.atATime === 3 && planOne.atATime === undefined && sideBySide.filter((f) => f in planOne.secondsPerCall).length >= 4 && sideBySide.every((f) => !(f in planOne.secondsPerCall) || planThree.secondsPerCall[f] === third(planOne.secondsPerCall[f])) &&
         oneAfterAnother.every((f) => planThree.secondsPerCall[f] === planOne.secondsPerCall[f]) &&
         // The plan's own figure sums back from its recorded table and its calls by family.
         Object.keys(planThree.full.byFamily).every((f) => f in planThree.secondsPerCall) && near(Object.entries(planThree.full.byFamily).reduce((s, [f, n]) => s + n * planThree.secondsPerCall[f], 0), planThree.full.seconds) && isDeepStrictEqual(planThree.thisRun.byFamily, planOne.thisRun.byFamily) &&
-        planThree.thisRun.seconds < planOne.thisRun.seconds * 0.5 && planThree.thisRun.seconds > planOne.thisRun.seconds / 3 - 1 &&
+        planThree.thisRun.seconds < planOne.thisRun.seconds && planThree.thisRun.seconds > planOne.thisRun.seconds / pullSpeedup(3) - 1 &&
         planThree.kb.refreshSeconds === planOne.kb.refreshSeconds && planThree.templates.secondsEach === planOne.templates.secondsEach && planThree.templates.seconds === planOne.templates.seconds,
       [planThree.atATime, planThree.thisRun.seconds, planOne.thisRun.seconds, planThree.kb.refreshSeconds, planOne.kb.refreshSeconds]);
     // The table itself, family by family (the plan's recorded table names only the families it counts, so the
     // report runs a pull never asks for side by side are held here): shared, a family the pull runs in its lanes;
     // at its own length, every read that decides what is asked next, named in the table or not.
     const sharedAt3 = sharedSecondsTable({ account: 6, "sent-since": 6, "account-lookup": 6, "account-pick": 6, "account-days": 6, whoami: 6, programs: 6, schema: 6, describe: 6 }, 3);
-    check("the price table for three calls in flight: a family the pull asks for side by side at a third; sent-since, the account timeline's lookup, pick and day reads, the token read, the program list, the schemas and the describes at their own; a report-run family no table names at a third of the unpriced 7 s; and with one call in flight the table as it was given",
-      sharedAt3.account === 2 && ["sent-since", "account-lookup", "account-pick", "account-days", "whoami", "programs", "schema", "describe"].every((f) => sharedAt3[f] === 6) &&
-        sharedAt3["click-json"] === Math.round((7 / 3) * 1000) / 1000 && isDeepStrictEqual(sharedSecondsTable({ account: 6 }, 1), { account: 6 }),
+    const at3 = (s) => Math.round((s / pullSpeedup(3)) * 1000) / 1000;
+    check("the price table for three calls in flight: a family the pull asks for side by side over the measured speedup at three; sent-since, the account timeline's lookup, pick and day reads, the token read, the program list, the schemas and the describes at their own; a report-run family no table names at the unpriced price over that speedup; and with one call in flight the table as it was given",
+      sharedAt3.account === at3(6) && ["sent-since", "account-lookup", "account-pick", "account-days", "whoami", "programs", "schema", "describe"].every((f) => sharedAt3[f] === 6) &&
+        sharedAt3["click-json"] === at3(UNPRICED_FAMILY_SECONDS) && isDeepStrictEqual(sharedSecondsTable({ account: 6 }, 1), { account: 6 }),
       sharedAt3);
     // Failures are listed in the plan's order, not in the order the answers landed. Two kinds of fact call fail (the
     // click detail, and every read of the survey object); the kind the plan makes FIRST is made to land last.
@@ -1110,7 +1112,8 @@ try {
     check("the cost is shown up front, on or off: plan prints what the account grain adds in calls and seconds either way, the same figure, and it is the difference between the two plans",
       off.summary.estimate.accounts.on === false && base.summary.estimate.accounts.on === true && isDeepStrictEqual({ ...off.summary.estimate.accounts, on: null }, { ...base.summary.estimate.accounts, on: null }) &&
         base.summary.estimate.accounts.addsCalls > 0 && base.summary.estimate.accounts.addsSeconds > 0 && base.summary.estimate.thisRun.calls - off.summary.estimate.thisRun.calls === base.summary.estimate.accounts.addsCalls &&
-        base.summary.estimate.thisRun.seconds - off.summary.estimate.thisRun.seconds === base.summary.estimate.accounts.addsSeconds, [off.summary.estimate.accounts, base.summary.estimate.accounts]);
+        // to the hundredth: the re-fitted constants (bus F-627) carry tenths, so a difference of sums is a float
+        Math.abs(base.summary.estimate.thisRun.seconds - off.summary.estimate.thisRun.seconds - base.summary.estimate.accounts.addsSeconds) < 0.01, [off.summary.estimate.accounts, base.summary.estimate.accounts]);
     const AUG = { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" };
     const prevOff = copyOf((await pull({ variant: { cutoff: "2026-08-16" }, raw: { ...AUG, ...OFF } })).snapshot);
     const later = (await pull({ previous: prevOff }));
@@ -1810,7 +1813,7 @@ try {
       capped: CM.sampled === 1 && CM.notSampled.length === refusedPrograms.length - 1 && CM.notSampled.every((x) => x.reason === "cap"),
       caveat: capped.snapshot.caveats.some((c) => c.id === "failure-samples-capped" && c.detail.part === "participantFailures" && c.detail.notSampled === CM.notSampled.length && c.detail.cap === 1 && c.detail.secondsEach > 0),
       plan: capped.summary.estimate.health.samples.cap === 1 && capped.summary.estimate.health.samples.participantFailures.planned === 1 && capped.summary.estimate.health.samples.participantFailures.beyondCap === refusedPrograms.length - 1 && capped.summary.estimate.health.samples.participantFailures.secondsBeyondCap > 0,
-      basePlan: isDeepStrictEqual(base.summary.estimate.health.samples.participantFailures, { withFailures: refusedPrograms.length, planned: refusedPrograms.length, carried: 0, beyondCap: 0, secondsEach: 12, secondsBeyondCap: 0, family: "health-reasons-sample" }),
+      basePlan: isDeepStrictEqual(base.summary.estimate.health.samples.participantFailures, { withFailures: refusedPrograms.length, planned: refusedPrograms.length, carried: 0, beyondCap: 0, secondsEach: CALL_SECONDS["health-reasons-sample"], secondsBeyondCap: 0, family: "health-reasons-sample" }),
       carried: again.snapshot.meta.health.samples.participantFailures.sampled === 0 && again.snapshot.meta.health.samples.participantFailures.carried === refusedPrograms.length && again.snapshot.meta.health.samples.bounceReasons.sampled === 0,
       sameRows: isDeepStrictEqual(again.snapshot.facts.health.failureSamples, H.failureSamples) && isDeepStrictEqual(again.snapshot.facts.health.entrySamples, H.entrySamples),
       noCall: !rpRuns(again.argv).some((a) => a.includes("--order-by")),
@@ -2086,8 +2089,8 @@ try {
     // category call is priced at its measured 2.5 s (3), not the 7 s default that priced a 55-category refresh twice too high.
     const priced = (await pull({ kb: true, raw: { health: HEALTH, internalDomains: ["acme.com", "acme.co.uk"], testAccounts: ["co-03"] }, phase: "plan" }));
     const cc = priced.summary?.estimate?.health?.categoryCalls?.bounce;
-    check("F-504 the plan says what the bounce categories cost: the category count, the recipient classes (1 + 2 domains + 1 test + 2 test-on-domain = 6), the calls as categories × classes on a first pull, and the seconds at 3 a call",
-      cc != null && cc.categories === FIXTURE_BOUNCE_CATEGORIES.length && cc.classes === 6 && cc.calls === cc.categories * 6 && cc.secondsEach === 3 && cc.seconds === cc.calls * 3 &&
+    check("F-504 the plan says what the bounce categories cost: the category count, the recipient classes (1 + 2 domains + 1 test + 2 test-on-domain = 6), the calls as categories × classes on a first pull, and the seconds at the fitted price a call (CALL_SECONDS, re-fitted at bus F-627)",
+      cc != null && cc.categories === FIXTURE_BOUNCE_CATEGORIES.length && cc.classes === 6 && cc.calls === cc.categories * 6 && cc.secondsEach === CALL_SECONDS["health-bounce-cat"] && Math.abs(cc.seconds - cc.calls * CALL_SECONDS["health-bounce-cat"]) < 0.01 &&
         (await pull({ kb: true, raw: { health: HEALTH, internalDomains: [] }, phase: "plan" })).summary.estimate.health.categoryCalls.bounce.classes === 1 && (await pull({ kb: true, raw: { health: { pull: true } }, phase: "plan" })).summary.estimate.health.categoryCalls.bounce.calls === 0,
       cc);
     const bare = (await pull({ kb: true, variant: { noHealthObjects: true } }));
@@ -2258,10 +2261,12 @@ try {
     {
       const margin = resolveParams({}).tokenMarginSeconds;
       const e0 = planned.summary.estimate;
-      const tight = (await pull({ kb: KB_GAP, phase: "plan", variant: { token: { state: "valid", seconds: e0.thisRun.seconds + margin + 5 } } }));
+      // A token's life is whole seconds (the CLI prints it so); the plan's estimate carries tenths since the constants'
+      // re-fit (bus F-627), so the 5 s to spare carry the fraction the round-up adds.
+      const tight = (await pull({ kb: KB_GAP, phase: "plan", variant: { token: { state: "valid", seconds: Math.ceil(e0.thisRun.seconds) + margin + 5 } } }));
       const t = tight.summary.estimate;
-      check("F-507 the plan prices the gap-fill with the pull: on a login the pull alone fits with 5 s to spare, token.fits is true, token.afterPullSeconds is 5, token.withProposals.seconds is the pull plus the knowledge-base re-documentation plus the template gap-fill, and token.withProposals.fits is false; on a roomy login both fit",
-        t.token.fits === true && t.token.afterPullSeconds === 5 && t.token.withProposals.seconds === t.thisRun.seconds + t.kb.refreshSeconds + t.templates.seconds && t.templates.seconds === 15 && t.token.withProposals.fits === false &&
+      check("F-507 the plan prices the gap-fill with the pull: on a login the pull alone fits with 5 s to spare, token.fits is true, token.afterPullSeconds is 5 (and the round-up of a whole-second token), token.withProposals.seconds is the pull plus the knowledge-base re-documentation plus the template gap-fill, and token.withProposals.fits is false; on a roomy login both fit",
+        t.token.fits === true && t.token.afterPullSeconds >= 5 && t.token.afterPullSeconds < 6 && Math.abs(t.token.withProposals.seconds - (t.thisRun.seconds + t.kb.refreshSeconds + t.templates.seconds)) < 0.01 && t.templates.seconds === 15 && t.token.withProposals.fits === false &&
           e0.token.fits === true && e0.token.withProposals.fits === true && e0.token.afterPullSeconds >= e0.token.withProposals.seconds - e0.thisRun.seconds, t.token);
     }
     check("TPL-1 plan: its inputs are written beside plan.json in the shapes email-report's gap-fill commands take — the missing ids as [{<idField>: id}] for manifest upsert-batch --partial, the keys to mark stale (the behind docs and the unread ones), and every key in fetch order (missing first) for describe-batch --keys-file; nothing is written to the KB",

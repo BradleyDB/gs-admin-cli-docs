@@ -672,11 +672,17 @@ sandbox: 1.47–1.59 s per asset over the first 100 assets of five domains). The
 `GS_SUPERADMIN_CLI_ROUTE=spawn` (`requested: "spawn"`), which is the rollback if the
 long-lived process ever misbehaves after a CLI upgrade, and on a run whose summary
 reads `ran: null` after making calls: its describe command is one the long-lived
-process cannot carry (a one-off `--base-url`, a list-valued flag), so every call was a
-CLI start by plan. A fallback is only known once a
-summary prints, and 100 describes at the slower pace outrun the shell timeout: if an
-invocation is cut off with no summary, nothing is lost (each asset was marked as its doc
-landed) — re-invoke at ~25 and read `cliRoute` there.
+process cannot carry (a list-valued flag, a value that starts with a dash), so every call
+was a CLI start by plan. (A describe command that carries `--base-url` is refused
+outright: these scripts describe the tenant the CLI is logged in to.) A fallback is only
+known once a summary prints, and 100 describes at the slower pace outrun the shell
+timeout: if an invocation is cut off with no summary, nothing is lost — the docs on disk
+always equal the documented marks, and only the calls that were in flight are asked
+again — so re-invoke at ~25 and read `cliRoute` there. On the long-lived process the
+script holds several calls in flight (`cliRoute.overlap`; the workspace setting
+`GS_SUPERADMIN_DESCRIBE_OVERLAP`, 1 to 8, default 4; 1 is one at a time, the first thing
+to try if a tenant's server struggles), and still writes and marks one asset at a time,
+in order.
 `data-designer` runs **1–2** templates because each costs 1 + tasks + fields calls
 under the script's own per-invocation call budget (`--spawn-budget`) — sizing rationale in the
 domain reference; for a bigger chunk raise that one call's timeout parameter,

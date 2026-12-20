@@ -2128,7 +2128,9 @@ const ddRefusalSaid = (template, task, field) => template.replace("{task}", () =
       const m = workspace(ws);
       register(m, md.domain, md.idField, md.rows, md.nameField);
       // Each answer outlasts a manifest mark (about 0.1 s), so the window refills before the calls in it land.
-      const r = routed("process", m, describeArgs(m, md.domain, md.command), { FAKE_DD: md.fx, [OV_ENV]: n, FAKE_MCP_DELAY_MS: "300" });
+      // With calls in flight the answers land OUT of order (FAKE_MCP_SKEW), as a real server's do: what is written
+      // must not depend on it (first light, 2026-12-19: design composites differed in key order before the fix).
+      const r = routed("process", m, describeArgs(m, md.domain, md.command), { FAKE_DD: md.fx, [OV_ENV]: n, FAKE_MCP_DELAY_MS: "300", FAKE_MCP_SKEW: n === "1" ? "0" : "1" });
       const { cliRoute, ...summary } = r.json ?? {};
       const out = outOf(m, md.domain);
       const docs = Object.fromEntries((existsSync(out) ? readdirSync(out).filter((f) => f.endsWith(".md")).sort() : []).map((f) => [f, readFileSync(join(out, f), "utf8")]));
