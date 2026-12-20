@@ -7452,3 +7452,24 @@ level (see `re c` commands)". R34 already rules the case. Owner: "that's fine". 
 vendor bug report (the CLI sets a chain schedule it cannot read back), owner the owner via
 `/gs-superadmin:report-bug`. Probe: `schedule-due.mjs --doc <chain member>` prints
 `schedules: []` with no note saying why (the session supplies it from the snapshot).
+
+**Arm 3 — PASS (F-623 requirement 4, R14).** The owner changed the scheduled rule's schedule in
+the Gainsight UI (to cron `0 28 14 ? * TUE,FRI *`), touching nothing else, then typed
+`/gs-superadmin:refresh --document --budget 25`. Baseline before any list read: stored
+modified_date 1785007424175 (July), schedule fingerprint 20f551fe….
+MEASURED (the builder's open question): the schedule edit DID bump the rule's modified date: its
+`re r list` row read modifiedDate 2026-12-20T18:50:14Z, so step 3's upsert marked it stale (rules
+page 1: 1 stale, 199 unchanged) before step 3c ran. Step 3c as written: selected 99, checked 99,
+unchanged 99, changed 0, marked 0 (a stale rule is skipped by design): every other rule read
+unchanged and none was marked. The bar's literal "3c reports changed 1" therefore cannot occur on
+this tenant for a UI edit; 3c's own changed path was probed live instead: a scratch copy of the
+manifest beside the real one (`sandbox/_probe-sv-manifest.json`, deleted after; the real manifest
+not written) with the entry set back to documented: schedule-check selected 100, checked 100,
+changed 1, unchanged 99, marked 1 (that rule), others newly stale 0, schedule fingerprint not
+rewritten. Documenting (the same Phase 5 order deviation as arm 1: rules batch limited by
+`--keys-file` to the stale key, `--if-changed`): selected 1, documented 1, skippedUnchanged 0,
+schedulesRead 1, process route; the doc's bullet moved from cron `0 25 14 ? * MON-FRI *` to "cron
+`0 28 14 ? * TUE,FRI *`, time zone America/Los_Angeles", next run "2026-12-22 14:28"; schedule
+fingerprint 20f551fe… → 90d635dd…; `schedule-due --doc` next due 2026-12-22 14:28, equal.
+Observed: schedule-check's summary carries no list of the keys it marked (counts only).
+Sandbox arms done; token 1956 s left.
