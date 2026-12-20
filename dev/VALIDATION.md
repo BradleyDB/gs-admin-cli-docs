@@ -7424,3 +7424,31 @@ time-based — cron `0 25 14 ? * MON-FRI *`, time zone America/Los_Angeles", "In
 sandbox/rules-engine-chains/<id>.md)" with "Schedule: none of its own — it runs through its rule
 chain". (d) `schedule-check.mjs --manifest sandbox/_manifest.json --domain rules-engine` by hand:
 selected 100, checked 100, unchanged 100, changed 0, notOnFile 0, marked 0. Token 2857 s after.
+
+**Arm 2 — PASS (F-623, R34).** The workspace's own operating model (and its waiting `.new`)
+predates the branch and has no "When a rule last ran" section, so the walk answered by the
+branch's `templates/operating-model.md` lines 514–541 (a workspace gets it when setup refreshes
+the scaffold). Scheduled rule (the one in arm 1's 100, a weekday 14:25 Los Angeles cron): the
+owner asked "when did <rule> last run and when's it next?"; the answer, three parts in order: (1)
+"On file (read 2026-12-20): it last ran Friday 2026-12-18 at 14:25 Los Angeles time (SUCCESS),
+and its next run was set for Monday 2026-12-21 at 14:25." (2) "From its schedule (cron `0 25 14
+? * MON-FRI *`, weekdays at 14:25 Los Angeles time, in effect since Jul 29, 2026, no end date):
+it was last due Friday 2026-12-18 at 14:25 and is next due Monday 2026-12-21 at 14:25" (from
+`schedule-due.mjs --doc`, dueSinceRead 0). (3) "The knowledge base is almost always behind on run
+dates. Want me to read the tenant …?" with the describe read named. Owner: "Reads right". Against
+the tenant (`re r describe --id <id>`, read after the answer): lastRunDate 2026-12-18T22:25:41Z
+SUCCESS, nextScheduledRun 2026-12-21T22:25:00Z; due last 22:25:00Z Fri, next 22:25:00Z Mon: equal
+(the run started 41 s after due).
+Chain member (in arm 1's 100; its chain's doc dates from 2026-09-15, before snapshots, so the
+template's no-section rule applied too): the answer gave the member's own "none on file", no
+schedule of its own, the chain's name; no due time ("the CLI has no read for a chain's
+schedule"); the chain's dates from its doc's JSON with the captured date (last ran 2025-12-09
+19:34 UTC, FAILURE, no next run, inactive); the offer of both describe reads. The owner asked
+whether a chain's schedule could be read; checked: the catalog has `re c schedule-basic`,
+`re c schedule-event`, `re c schedule-s3` and `re c delete-schedule` (writers) and no chain
+schedule read; the chain payload's only schedule key is `nextScheduledRun`; the member's live
+`re r schedules` answers `data: []`, `_partOfChain: true`, "Its execution is managed at the chain
+level (see `re c` commands)". R34 already rules the case. Owner: "that's fine". Noticed: a
+vendor bug report (the CLI sets a chain schedule it cannot read back), owner the owner via
+`/gs-superadmin:report-bug`. Probe: `schedule-due.mjs --doc <chain member>` prints
+`schedules: []` with no note saying why (the session supplies it from the snapshot).
