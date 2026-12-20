@@ -23,7 +23,7 @@
 // Run:  node plugins/gs-superadmin/test/relationships-build.mjs
 // Zero dependencies — Node built-ins only.
 // ─────────────────────────────────────────────────────────────────────────────
-import { mkdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -550,6 +550,21 @@ check(
     !p2tForced.includes(MOVED) && !(r.json?.warnings ?? []).some((w) => w.includes("jo-programs-x")) && p2tForced.includes("Built from full docs of: journey ("),
     { warnings: r.json?.warnings, head: p2tForced.slice(0, 500) }
   );
+}
+
+// ── F-638: a rule the tenant's complete list no longer shows ────────────────
+// Marked absent (absent_since, doc_path kept): its doc stays on disk and the
+// maps leave it out; the summary counts it.
+{
+  const MF = buildWorkspace("acme-f638");
+  const base = run(["--manifest", MF, "--out-dir", join(ROOT, "acme-f638", "relationships")]);
+  const mf = JSON.parse(readFileSync(MF, "utf8"));
+  mf.inventory[`rules-engine/${RULES[0].id}`].absent_since = "2026-12-19";
+  writeFileSync(MF, JSON.stringify(mf));
+  const after = run(["--manifest", MF, "--out-dir", join(ROOT, "acme-f638", "relationships")]);
+  check("F-638: an absent rule's doc is left out of the maps (one fewer rule doc read), counted in absentLeftOut; nothing marked reads 0",
+    base.json?.absentLeftOut === 0 && after.json?.absentLeftOut === 1 && after.json?.rules?.docs === base.json?.rules?.docs - 1 &&
+      existsSync(join(ROOT, "acme-f638", "rules-engine", `${RULES[0].id}.md`)), { base: base.json?.rules, after: after.json?.rules, left: after.json?.absentLeftOut });
 }
 
 rmSync(ROOT, { recursive: true, force: true });

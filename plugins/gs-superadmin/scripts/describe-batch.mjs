@@ -114,6 +114,28 @@
 // change from ONE describe per entry — it saves the doc write and the
 // doc-churn, not the describe call itself.
 //
+// Rule schedules (bus F-623; owner rulings R14, R33 and R34 of the
+// one-process-describe program). When the describe command resolves to a
+// row of doc-lib's RULE_SCHEDULE_READS (`re r describe`), every rule whose
+// describe in this run SUCCEEDED and is not a Power List gets one more call,
+// `re r schedules --id <id>` — gated on its own resolution like the
+// designer's dependency check, asked as its describe settles so both calls of
+// an entry overlap with the rest. A deleted rule answers that read with an
+// empty list, so it is never asked without a describe that succeeded. The
+// answer's canonicalFingerprint is recorded BESIDE the content fingerprint
+// (mark --schedule-fingerprint), never inside it (frozen contract C-4), and
+// --if-changed skips a rule only when both match: a schedule change is an
+// edit, a run is not, and an entry with no schedule recorded (documented
+// before this) is documented once. A failed or unreadable schedules answer
+// fails the ENTRY (no doc written on no evidence); a dead token stops the run.
+// Every raw doc whose payload carries a row of doc-lib's RUN_STATE_FIELDS (a
+// rule, a rule chain) gets the run snapshot section between its bullets and
+// its JSON (renderRunSnapshot; the read date is the provenance line's). The
+// summary's ADDITIVE `schedulesRead` (present only when the read applies)
+// counts the rules whose schedules were read and accepted. A rule whose
+// schedule changed while nothing listed it stale is found by
+// scripts/schedule-check.mjs (refresh step 3c), which marks it stale.
+//
 // {id} / {name} tokens in --command are substituted per entry as real argv —
 // no shell is ever involved, so pipes and spaces in asset names are safe, and
 // the Windows .cmd-shim ENOENT trap never applies (the CLI's JS entry is
@@ -243,7 +265,9 @@
 //   { requested, ran, fellBack, fallbackWhy, calls: { spawn, process }, processStarts, overlap, resent }
 // `requested` is the switch's value; `ran` the route the run settled on (null
 // when no call settled it: nothing was selected, or every call failed its
-// spawn or could only be spawned); `fellBack` true with `fallbackWhy` when a
+// spawn or could only be spawned; "spawn" from the start when the switch asks
+// for the spawn route — requested "spawn" is never a fallback, bus F-633;
+// the skills read all of this by setup Phase 5's one rule); `fellBack` true with `fallbackWhy` when a
 // run asked for the process and spawned instead; `calls` the CLI calls per
 // route, the run's first call counted once on each; `processStarts` the
 // long-lived processes started, restarts included; `overlap` the calls the
@@ -309,6 +333,7 @@ import {
   canonicalFingerprint, docNameClaimer, renderTemplateDoc, renderProgramDoc, renderRawDescribeDoc,
   renderDesignerDoc, designerDocProgress, designerDrilldownStats, designerTaskFieldLabels, splitTrailingGroup,
   parseDocJson, normalizeText, writeFileAtomicSync,
+  RULE_SCHEDULE_READS, POWER_LIST_RULE_TYPE, ruleSchedulesFromPayload, renderRunSnapshot,
   readJsonFile, makeCliHelpers, findWorkspaceCatalog, makeCommandResolver,
   assertReadOnlyCommand, assertPlainGsAdminCommand, resolveCliArgv, resolveCliRoute, resolveDescribeOverlap, makeCliTransport, isDescribeRead, isAuthDeath, docPathFor, DESCRIBE_NONE, RECORDED_LANES, DESIGNER_DESCRIBES, designInboundFromPayload } from "./doc-lib.mjs";
 // R18's link classification, the one home: the template doc's link-tracking
@@ -591,6 +616,83 @@ if (docMode === "designer" && designerDescribe && "inbound" in designerDescribe)
   inboundArgv = (id) => [...lead, ...pathTokens, ib.idFlag, id];
 }
 
+// A rule's schedules (bus F-623; owner ruling R14 of the one-process-describe
+// program: capture each rule's schedule into the knowledge base). The resolved
+// command's row of doc-lib's RULE_SCHEDULE_READS names the sibling read — a
+// DIFFERENT catalog command, so it passes the same read-only gate on its own
+// resolution before any call, and its id flag is verified against the catalog,
+// exactly as the designer's dependency check above. One more call per rule,
+// asked only after the rule's describe in the same run succeeded (a deleted
+// rule answers the schedules read with an empty list, which would read as "no
+// schedule") and never for a Power List (doc-lib POWER_LIST_RULE_TYPE says
+// why). Its answer is fingerprinted BESIDE the content fingerprint (mark
+// --schedule-fingerprint), never inside it (frozen contract C-4): a schedule
+// change re-documents the rule under --if-changed, and adding the read does not
+// move any content fingerprint. Raw doc-mode only (a rule doc is a raw doc).
+/** @type {((id: string) => string[]) | null} */
+let scheduleArgv = null;
+const scheduleRead = docMode === "raw" && typeof matched?.path === "string" && Object.hasOwn(RULE_SCHEDULE_READS, matched.path) ? RULE_SCHEDULE_READS[matched.path] : null;
+if (scheduleRead) {
+  const pathTokens = scheduleRead.path.split(" ");
+  const probe = ["--json", ...pathTokens, scheduleRead.idFlag, "{id}"];
+  const res = makeCommandResolver(catalog).resolveTokens(probe);
+  assertReadOnlyCommand({
+    matched: res.cmd, rest: res.rest, argv: probe, hooksDir: join(here, "..", "hooks"), fail, printable,
+    isRead: isDescribeRead,
+    shapeNoun: "a describe-shaped read",
+    runsNoun: "read-only describes",
+  });
+  const declared = new Set((Array.isArray(res.cmd?.flags) ? res.cmd.flags : []).map((f) => String(f?.flag ?? "").split(/\s+/)[0]));
+  if (res.cmd?.path !== scheduleRead.path || !declared.has(scheduleRead.idFlag))
+    fail(
+      `a rule describe reads the rule's schedules through "${scheduleRead.path} ${scheduleRead.idFlag} <id>", and the catalog ` +
+        `${res.cmd?.path !== scheduleRead.path ? `resolves that to ${res.cmd?.path ?? "nothing"}` : `declares [${[...declared].join(", ")}] for it`} — ` +
+        `the command changed at this CLI pin: re-derive doc-lib's RULE_SCHEDULE_READS before documenting rules.`
+    );
+  // Under the same global flags as the describe it accompanies (the designer
+  // dependency check's rule above, for the same reason).
+  const all = tokens.slice(1);
+  const pathStart = rest.length ? all.indexOf(rest[0]) : -1;
+  const globals = pathStart > 0 ? all.slice(0, pathStart) : [];
+  const lead = globals.includes("--json") ? globals : ["--json", ...globals];
+  scheduleArgv = (id) => [...lead, ...pathTokens, scheduleRead.idFlag, id];
+}
+// A rule in a chain names its chain; the snapshot points at that chain's doc
+// when this knowledge base holds one. Read once, lazily, read-only, from the
+// manifest: the entries of every domain recorded from `re chains describe`.
+/** @type {Map<string, string> | null} */
+let chainDocs = null;
+/** @param {string} name @returns {?string} */
+const chainDocFor = (name) => {
+  if (chainDocs === null) {
+    chainDocs = new Map();
+    try {
+      const m = readJsonFile(resolve(manifestPath));
+      const resolver = makeCommandResolver(catalog);
+      const chainDomains = new Set(
+        Object.entries(m.domains_indexed ?? {})
+          .filter(([, st]) => st && typeof st === "object" && typeof st.describeCommand === "string" && resolver.resolveLine(st.describeCommand)?.path === "rules-engine chains describe")
+          .map(([d]) => d)
+      );
+      for (const e of Object.values(m.inventory ?? {}))
+        if (e && chainDomains.has(e.domain) && typeof e.name === "string" && typeof e.doc_path === "string" && !chainDocs.has(e.name)) chainDocs.set(e.name, e.doc_path);
+    } catch { /* no map: the snapshot says the chain has no doc here */ }
+  }
+  return chainDocs.get(name) ?? null;
+};
+// Whether a describe answer is a rule the schedules read is asked for: parsed,
+// a rule describe (data.ruleDetails), and not a Power List.
+/** @param {import("./doc-lib.mjs").CliTransportResult} r */
+const scheduleWanted = (r) => {
+  if (!scheduleArgv || !r.ok) return false;
+  try {
+    const rd = JSON.parse(r.stdout)?.data?.ruleDetails;
+    return !!rd && typeof rd === "object" && rd.ruleType !== POWER_LIST_RULE_TYPE;
+  } catch {
+    return false;
+  }
+};
+
 // ── Resolve how to run the CLI (no shell — argv is passed verbatim) ─────────
 // The resolution rule (JS-entry via npm root -g; shim refusals F-119/F-150;
 // PATH-checked POSIX fallback F-192) is the shared resolveCliArgv in doc-lib
@@ -694,7 +796,8 @@ const domainProgress = () => {
     return null;
   }
   if (!by) return null;
-  const total = Object.values(by).reduce((a, b) => a + b, 0);
+  // Entries marked absent (report's "absent" bucket, F-638) are never selected: not part of the work.
+  const total = Object.entries(by).filter(([k]) => k !== "absent").reduce((a, [, b]) => a + b, 0);
   return total > 0 ? { documented: by.documented ?? 0, total } : null;
 };
 const PROGRESS_EVERY = 5;
@@ -706,6 +809,8 @@ const failures = [];
 const unchangedKeys = [];
 const claimBaseName = docNameClaimer(resolve(outDir)); // shared disk-keyed collision rule (F-125/F-156)
 let skippedUnchanged = 0;
+// Rules whose schedules this run read and accepted (F-623).
+let schedulesRead = 0;
 let processed = 0;
 let lastProgress = null; // final tick's snapshot doubles as the summary value — no duplicate report spawn
 // Designer mode's per-invocation accounting (header comment): every CLI spawn
@@ -1101,11 +1206,28 @@ const argsFor = (entry) =>
 const asked = new Map();
 let askedUpTo = 0;
 /** @param {number} end  ask for every entry before this index not yet asked for */
+// A rule's schedules read (F-623) rides its describe: asked as that describe
+// settles, when scheduleWanted says so, inside the same window, so the two
+// calls of one entry stay in flight together and the entry is still written in
+// batch order. A stop asks for nothing more here either.
+/** @type {Map<number, Promise<import("./doc-lib.mjs").CliTransportResult | null>>} */
+const schedAsked = new Map();
+/** @param {number} index @param {Promise<import("./doc-lib.mjs").CliTransportResult>} describing */
+const askSchedule = (index, describing) => {
+  if (!scheduleArgv) return;
+  const id = String(batch.entries[index].id);
+  const sched = scheduleArgv;
+  schedAsked.set(index, describing.then((r) => (!aborted && scheduleWanted(r) ? callCli(sched(id)) : null)));
+};
 const askUpTo = (end) => {
   if (docMode === "designer" || aborted) return;
   for (const stop = Math.min(end, batch.entries.length); askedUpTo < stop; askedUpTo++) {
     const a = argsFor(batch.entries[askedUpTo]);
-    if (a !== null) asked.set(askedUpTo, callCli(a));
+    if (a !== null) {
+      const p = callCli(a);
+      asked.set(askedUpTo, p);
+      askSchedule(askedUpTo, p);
+    }
   }
 };
 /** @param {number} index @param {string[]} args */
@@ -1114,7 +1236,16 @@ const describeEntry = async (index, args) => {
   askUpTo(index + inFlight());
   const pending = asked.get(index);
   asked.delete(index);
-  return await (pending ?? callCli(args));
+  if (pending) return await pending;
+  const p = callCli(args);
+  askSchedule(index, p);
+  return await p;
+};
+/** @param {number} index @returns {Promise<import("./doc-lib.mjs").CliTransportResult | null>} */
+const scheduleOf = async (index) => {
+  const p = schedAsked.get(index);
+  schedAsked.delete(index);
+  return p ? await p : null;
 };
 
 for (const [index, entry] of batch.entries.entries()) {
@@ -1159,6 +1290,32 @@ for (const [index, entry] of batch.entries.entries()) {
   // Content fingerprint of the PARSED payload (never the rendered doc — see
   // doc-lib.mjs). Raw-mode non-JSON stdout has nothing to fingerprint.
   const fp = payload !== null ? canonicalFingerprint(payload) : null;
+  // The rule's schedules (F-623; header "Rule schedules"): asked beside the
+  // describe when scheduleWanted said so. A failed read fails the ENTRY (its
+  // doc would say "no schedule" on no evidence), a dead token stops the run as
+  // a describe's does, and an answer not in the shape read at the pin fails the
+  // entry naming the reader to re-derive.
+  /** @type {?string} */
+  let schedFp = null;
+  /** @type {ReturnType<typeof ruleSchedulesFromPayload>} */
+  let schedules = null;
+  const sres = await scheduleOf(index);
+  if (sres) {
+    if (!sres.ok) {
+      if (isAuthDeath(sres)) { abort("auth", sres.why); break; }
+      markFailed(`schedules read failed: ${sres.why}`);
+      continue;
+    }
+    let sp = null;
+    try { sp = JSON.parse(sres.stdout); } catch { /* not JSON: refused just below */ }
+    schedules = sp === null ? null : ruleSchedulesFromPayload(sp, String(entry.id));
+    if (!schedules) {
+      markFailed("schedules answer is not the shape read at the 1.0.14 adoption (re r schedules --id): re-derive doc-lib ruleSchedulesFromPayload");
+      continue;
+    }
+    schedFp = canonicalFingerprint(sp);
+    schedulesRead++;
+  }
   // Ids are unique within the single-domain batch (inventory is keyed
   // <domain>/<id>), but distinct ids can still collide as FILENAMES on the
   // case-folding filesystems (Windows/macOS): "Company" and "company" are two
@@ -1177,6 +1334,7 @@ for (const [index, entry] of batch.entries.entries()) {
   const markDocumented = () => {
     const markArgs = ["mark", "--key", entry.key, "--status", "documented", "--depth", "full", "--doc-path", relPath];
     if (fp) markArgs.push("--fingerprint", fp);
+    if (schedFp) markArgs.push("--schedule-fingerprint", schedFp);
     runManifest(markArgs);
     consecutiveFailures = 0;
     docs.push(relPath);
@@ -1199,6 +1357,11 @@ for (const [index, entry] of batch.entries.entries()) {
   if (
     ifChanged && fp && typeof entry.fingerprint === "string" && entry.fingerprint.toLowerCase() === fp &&
     typeof entry.doc_path === "string" && existsSync(resolve(entry.doc_path)) &&
+    // A rule whose schedules this run read skips only when the schedules answer
+    // fingerprints as recorded too: a schedule change is an edit (owner ruling
+    // R14), and an entry with none recorded (documented before the read
+    // existed) is documented once to put its schedule on file.
+    (schedFp === null || (typeof entry.schedule_fingerprint === "string" && entry.schedule_fingerprint.toLowerCase() === schedFp)) &&
     (docMode !== "designer" || (prior !== null && prior.complete && prior.kb.templateFingerprint === fp && (!inboundArgv || prior.inbound === "ok") &&
       // `--merge-fields full` asks for every merge-task field: a composite that took some from their source tasks is not that
       (mergeFields !== "full" || prior.fieldsDerived === 0)))
@@ -1306,14 +1469,18 @@ for (const [index, entry] of batch.entries.entries()) {
     markDocumented();
     continue;
   } else {
-    // Describe payloads commonly wrap the asset in a `data` envelope.
+    // Describe payloads commonly wrap the asset in a `data` envelope. A rule or
+    // rule chain gets its run snapshot (F-623; doc-lib renderRunSnapshot), read
+    // at the instant the provenance line names.
+    const capturedAt = new Date().toISOString();
     doc = renderRawDescribeDoc({
       name: entry.name ?? null,
       key: entry.key,
       id: String(entry.id),
       core: unwrapOnce(payload),
       fenceText: payload !== null ? JSON.stringify(payload, null, 2) : res.stdout.trim(),
-      provenance: `> Full describe doc — generated by describe-batch.mjs, captured ${new Date().toISOString()}.`,
+      provenance: `> Full describe doc — generated by describe-batch.mjs, captured ${capturedAt}.`,
+      snapshot: payload !== null ? renderRunSnapshot({ payload, schedules, schedulesRead: schedFp !== null, readAt: capturedAt, chainDocFor }) : null,
     });
   }
   writeFileSync(resolve(outDir, `${base}.md`), doc, "utf8");
@@ -1366,6 +1533,10 @@ console.log(
       documented: docs.length,
       skippedUnchanged,
       unchangedKeys,
+      // ADDITIVE (bus F-623): present only on a run whose describe carries the
+      // schedules read (doc-lib RULE_SCHEDULE_READS) — how many rules' schedules
+      // it read and accepted.
+      ...(scheduleArgv ? { schedulesRead } : {}),
       failed: failures.length,
       failures,
       docs,

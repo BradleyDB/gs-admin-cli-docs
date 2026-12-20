@@ -505,8 +505,40 @@ version past the one it bundles. Until setup re-runs:
 | Objects / Schema | ~90 days |
 
 Before relying on a KB doc, check `last_verified` in the manifest. If it exceeds the TTL, run `/gs-superadmin:refresh` or fetch live via CLI.
+`last_verified` dates the asset's CONTENT, never its run dates: a refresh that finds a
+rule unchanged re-marks it without re-reading it, so the doc's run dates stay as old as the
+doc's own read.
 
 Always **separate confirmed (from CLI output) from assumed (inferred)**. Label accordingly when presenting information to the user.
+
+### When a rule last ran, or runs next
+
+A rule doc (and a rule chain's) carries a section headed `Runs and schedule — as read
+<date>`: the last run with its result, the next scheduled run as set on that day, each
+schedule with its cron and time zone, and the rule chain it runs in. The knowledge base is
+almost always behind on run dates. Asked when a rule last ran or runs next, answer in three
+parts, in this order:
+
+1. **On file, with its read date.** "On file (read 2026-12-14): it last ran 2026-12-13
+   16:37 Los Angeles time (SUCCESS); its next run was set for 2026-12-14 08:36." Quote the
+   section's own date, never `last_verified`.
+2. **When it was due, from the schedule.** Work it out with
+   `node .gs-superadmin/plugin/scripts/schedule-due.mjs --doc <the rule's doc>`, which reads
+   the schedule from the doc and needs no tenant call. Say the cron it came from, its time
+   zone, and an end date if it has one: "From its schedule (cron `0 36 8-17/2 1/1 * ? *`,
+   Los Angeles time, no end date) it was last due today at 10:36 and is next due at 12:36."
+   A rule with no schedule of its own runs in its rule chain. Give the chain's run dates
+   from the chain's doc, with that doc's read date, and say the CLI has no chain schedule
+   read, so there is no due time to work out. A rule with no schedule and no chain is not
+   due on any clock: say so.
+3. **The offer of a tenant read**, with the reason: "The knowledge base is almost always
+   behind on run dates. Want me to read the tenant for when it actually last ran?"
+   (`gs-admin --json re r describe --id <id>` for the run dates; `gs-admin --json re r
+   schedules --id <id>` for the schedule as it is now). Both are reads.
+
+A doc with no `Runs and schedule` section was written before the plugin captured
+schedules. Give the run dates from its JSON with the date on the doc's `captured` line,
+and offer the same reads.
 
 ---
 
@@ -515,6 +547,11 @@ Always **separate confirmed (from CLI output) from assumed (inferred)**. Label a
 When answering a question about the tenant:
 - Cite the KB file (e.g., `acme-sbx/rules/churn-alert.md`) and its `last_verified` date, **or**
 - State that you're fetching live via `gs-admin` and show the command.
+- For a rule's run dates or schedule, cite the doc's `Runs and schedule` read date, not
+  `last_verified` (see "When a rule last ran, or runs next" above).
+- An asset whose manifest entry carries `absent_since` is one the tenant's complete list
+  stopped showing on that day (most often deleted). Its doc is kept and the reports leave it
+  out. Say so if you cite it, and never present it as live.
 
 ---
 

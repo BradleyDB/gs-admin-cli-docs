@@ -1130,6 +1130,33 @@ const runObj = (term, dir) => {
   }
 }
 
+// ── e2e F-638: an asset the tenant's complete list no longer shows ──────────
+// Owner ruling 2026-12-19: marked absent (manifest.mjs absent), its doc kept,
+// and the reports leave it out with a caveat — a deleted rule must not read as
+// a live dependent. The mark is the manifest's absent_since with the doc_path.
+{
+  const before = runObj("company", "rep-f638-before");
+  const mPath = join(KB, "_manifest.json");
+  const saved = readFileSync(mPath, "utf8");
+  const m = JSON.parse(saved);
+  m.inventory["rules-engine/rule-ext-1"] = { ...m.inventory["rules-engine/rule-ext-1"], doc_path: "acme-prod/rules-engine/rule-ext-1.md", absent_since: "2026-12-19" };
+  writeFileSync(mPath, JSON.stringify(m));
+  try {
+    const after = runObj("company", "rep-f638-after");
+    check("e2e F-638: the rule named before the mark is not named after it, and the doc stays on disk",
+      // (the report escapes the name's pipes in its table cells, so the match is on the words)
+      before.md.includes("CSM to Company") && !after.md.includes("CSM to Company") && after.s.counts.rulesScanned === before.s.counts.rulesScanned - 1 &&
+        existsSync(join(KB, "rules-engine", "rule-ext-1.md")),
+      { lines: after.md.split("\n").filter((l) => l.includes("CSM to Company")), rulesScanned: [before.s.counts.rulesScanned, after.s.counts.rulesScanned] });
+    check("e2e F-638: the caveat says one asset was left out, the date it was marked, and how to remove it on a yes",
+      /1 asset the tenant's lists no longer show \(marked absent, the earliest on 2026-12-19\) is left out/.test(after.md) && /remove --keys-file/.test(after.md),
+      after.md.split("\n").filter((l) => /absent/.test(l)));
+    check("e2e F-638: with nothing marked there is no such caveat", !/lists no longer show/.test(before.md));
+  } finally {
+    writeFileSync(mPath, saved);
+  }
+}
+
 // ── e2e DS-45: a LABEL-ONLY designer source object ───────────────────────────
 // The live-summary doc's pivot task carries `_object: "Sponsor Tracking"` — a
 // label with no system name behind it. A term spelled as the label matches,

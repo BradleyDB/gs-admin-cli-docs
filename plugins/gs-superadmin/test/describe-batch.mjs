@@ -143,8 +143,11 @@ writeFileSync(
       // CP-4 (CLI 1.0.6 adoption rider): scheduling/Events-Framework reads
       // admitted by READ_VERB_EXACT, and a schedule-subscribe POST that must
       // stay refused (it is on the real ask-overrides list).
-      { path: "rules-engine rules schedules", shortPath: "re r schedules", mutating: false,
-        endpoints: [{ method: "GET", path: "/v1/api/scheduler/schedule/RULES/{{ruleId}}" }] },
+      // F-623: the rule describe's sibling read — flags and tool as the 1.0.14
+      // catalog declares them (list-rule-schedules), so the process route maps it.
+      { path: "rules-engine rules schedules", shortPath: "re r schedules", mutating: false, actionKey: "list-rule-schedules", mcpTool: "rules_engine_list_rule_schedules",
+        flags: [sf("--id", "ruleId"), sf("--name", "ruleName")],
+        endpoints: [{ method: "GET", path: "/v1/api/eventrule/{{ruleId}}/{{jobType}}/schedules" }, { method: "GET", path: "/v1/rulesengine/workflow/getexternalids" }] },
       { path: "rules-engine rules s3-tasks", shortPath: "re r s3-tasks", mutating: false,
         endpoints: [{ method: "GET", path: "/v1/api/describe/s3/tasks" }] },
       { path: "rules-engine rules event-curl", shortPath: "re r event-curl", mutating: false,
@@ -633,6 +636,109 @@ check("if-changed: deleted doc regenerates despite an unchanged fingerprint", r.
   restale();
   r = runBatch({ FAKE_RULE_RUNS: "4", FAKE_RULE_RESULT: "FAILURE", FAKE_RULE_ACTIVE: "0" });
   check("F-614: an edit to the rule still re-documents it", r.code === 0 && r.json?.documented === 2 && r.json?.skippedUnchanged === 0, r.json);
+}
+
+// ── F-623: a rule's schedule, read beside its describe ───────────────────────
+// One `re r schedules --id` per rule whose describe succeeded and is not a
+// Power List; the answer's fingerprint is recorded BESIDE the content
+// fingerprint (schedule_fingerprint), so a schedule change re-documents the rule
+// and a run does not; the doc carries the run snapshot. Two rules again, so one
+// rule's two calls travel the run's route.
+{
+  const SCH_KEYS = ["sch-rules/sch-1", "sch-rules/sch-2"];
+  const schList = join(ROOT, "sch-rules.json");
+  writeFileSync(schList, JSON.stringify({ data: [{ ruleId: "sch-1", name: "Weekday Rule" }, { ruleId: "sch-2", name: "Second Weekday Rule" }] }));
+  manifest("upsert-batch", ["--file", schList, "--domain", "sch-rules", "--id-field", "ruleId", "--name-field", "name"]);
+  // A chain domain recorded from `re chains describe`, holding the chain the
+  // chain-member arm names, with a doc path: the snapshot points at that doc.
+  const chainList = join(ROOT, "sch-chains.json");
+  writeFileSync(chainList, JSON.stringify({ data: [{ workflowId: "chain-1", name: "Acme nightly chain" }] }));
+  manifest("upsert-batch", ["--file", chainList, "--domain", "sch-chains", "--id-field", "workflowId", "--name-field", "name", "--describe-command", "gs-admin --json re chains describe --id {id}"]);
+  manifest("mark", ["--key", "sch-chains/chain-1", "--status", "documented", "--doc-path", "acme-sbx/sch-chains/chain-1.md"]);
+  const SCH_OUT = join(ROOT, "acme-sbx", "sch-rules");
+  const SCH_LOG = join(ROOT, "sch-calls.log");
+  const schBatch = (/** @type {Record<string, string>} */ env, extra = ["--if-changed"]) => {
+    rmSync(SCH_LOG, { force: true });
+    return batch(["--domain", "sch-rules", "--out-dir", SCH_OUT, "--bin", FAKE, "--command", DESCRIBE, ...extra], { FAKE_RULE_RUNS: "0", FAKE_SCHEDULE_LOG: SCH_LOG, ...env });
+  };
+  const schCalls = () => (existsSync(SCH_LOG) ? readFileSync(SCH_LOG, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+  const schInv = () => JSON.parse(readFileSync(M, "utf8")).inventory;
+  const schRestale = () => { for (const k of SCH_KEYS) manifest("mark", ["--key", k, "--status", "stale"]); };
+  const schDoc = (/** @type {string} */ id) => readFileSync(join(SCH_OUT, `${id}.md`), "utf8");
+  const sentinel = () => { for (const id of ["sch-1", "sch-2"]) writeFileSync(join(SCH_OUT, `${id}.md`), "# schedule sentinel — survives only a skip\n"); };
+
+  r = schBatch({}, []);
+  const fps = SCH_KEYS.map((k) => schInv()[k].schedule_fingerprint);
+  check("F-623: each rule's schedules are read once, by id, after its describe, and the summary counts them",
+    r.code === 0 && r.json?.documented === 2 && r.json?.schedulesRead === 2 && schCalls().length === 2 &&
+      isDeepStrictEqual(schCalls().map((a) => a[a.indexOf("--id") + 1]).sort(), ["sch-1", "sch-2"]), { json: r.json, calls: schCalls() });
+  check("F-623: the schedules answer's fingerprint is recorded beside the content fingerprint, never in its place",
+    fps.every((f) => /^[0-9a-f]{40}$/.test(f ?? "")) && SCH_KEYS.every((k) => /^[0-9a-f]{40}$/.test(schInv()[k].fingerprint ?? "") && schInv()[k].fingerprint !== schInv()[k].schedule_fingerprint), schInv()[SCH_KEYS[0]]);
+  const d1 = schDoc("sch-1");
+  check("F-623: the doc carries the run snapshot between its bullets and its JSON: read date, last and next run in the schedule's zone, the schedule with its cron, no chain",
+    /\n## Runs and schedule — as read \d{4}-\d{2}-\d{2}\n/.test(d1) && d1.indexOf("## Runs and schedule") < d1.indexOf("```json") &&
+      d1.includes("- Last run: 2023-11-14 15:13 America/Los_Angeles — SUCCESS") && d1.includes("- Schedule: Basic (CRON), time-based — cron `0 0 5 ? * MON-FRI *`, time zone America/Los_Angeles") &&
+      d1.includes("- Rule chain: none"), d1.slice(0, 900));
+
+  schRestale(); sentinel();
+  r = schBatch({ FAKE_RULE_RUNS: "3" });
+  check("F-623: a rule that ran with its schedule unchanged is skipped, both fingerprints kept (the schedule read again)",
+    r.code === 0 && r.json?.documented === 0 && r.json?.skippedUnchanged === 2 && schCalls().length === 2 &&
+      ["sch-1", "sch-2"].every((id) => schDoc(id).includes("schedule sentinel")) && isDeepStrictEqual(SCH_KEYS.map((k) => schInv()[k].schedule_fingerprint), fps), r.json);
+
+  schRestale(); sentinel();
+  r = schBatch({ FAKE_RULE_SCHEDULE_CRON: "0 30 6 ? * MON-FRI *" });
+  check("F-623 (owner ruling R14): a schedule change alone re-documents the rule — the content fingerprint unchanged, the schedule fingerprint moved, the new cron in the doc",
+    r.code === 0 && r.json?.documented === 2 && r.json?.skippedUnchanged === 0 &&
+      SCH_KEYS.every((k, i) => schInv()[k].schedule_fingerprint !== fps[i]) && schDoc("sch-1").includes("cron `0 30 6 ? * MON-FRI *`"), r.json);
+
+  // An entry documented before the read existed: same content fingerprint, no
+  // schedule fingerprint. It is documented once, to put its schedule on file.
+  const legacy = JSON.parse(readFileSync(M, "utf8"));
+  for (const k of SCH_KEYS) delete legacy.inventory[k].schedule_fingerprint;
+  writeFileSync(M, JSON.stringify(legacy, null, 2));
+  schRestale(); sentinel();
+  r = schBatch({ FAKE_RULE_SCHEDULE_CRON: "0 30 6 ? * MON-FRI *" });
+  check("F-623: an entry with no schedule fingerprint on file (documented before the read) is documented once, then skipped",
+    r.code === 0 && r.json?.documented === 2 && SCH_KEYS.every((k) => /^[0-9a-f]{40}$/.test(schInv()[k].schedule_fingerprint ?? "")), r.json);
+  schRestale();
+  r = schBatch({ FAKE_RULE_SCHEDULE_CRON: "0 30 6 ? * MON-FRI *" });
+  check("F-623: …and the next pass skips it", r.code === 0 && r.json?.skippedUnchanged === 2, r.json);
+
+  schRestale();
+  r = schBatch({ FAKE_RULE_SCHEDULE: "chain" }, []);
+  check("F-623: a rule in a chain says it has no schedule of its own and names the chain with the chain's doc path from the manifest",
+    r.code === 0 && r.json?.documented === 2 && schDoc("sch-1").includes("- Schedule: none of its own") &&
+      schDoc("sch-1").includes('- Rule chain: "Acme nightly chain" (its doc: acme-sbx/sch-chains/chain-1.md)'), schDoc("sch-1").slice(0, 900));
+
+  schRestale(); sentinel();
+  r = schBatch({ FAKE_RULE_SCHEDULE: "fail" }, []);
+  check("F-623: a failed schedules read fails the entry naming it and writes no doc (never a doc saying no schedule on no evidence)",
+    r.code === 0 && r.json?.failed === 2 && r.json?.documented === 0 && r.json?.failures.every((f) => /^schedules read failed:/.test(f.error)) &&
+      ["sch-1", "sch-2"].every((id) => schDoc(id).includes("schedule sentinel")), r.json);
+  schRestale();
+  r = schBatch({ FAKE_RULE_SCHEDULE: "junk" }, []);
+  check("F-623: a schedules answer outside the captured shape fails the entry naming the reader to re-derive",
+    r.code === 0 && r.json?.failed === 2 && r.json?.failures.every((f) => /ruleSchedulesFromPayload/.test(f.error)), r.json);
+
+  schRestale();
+  r = schBatch({ FAKE_RULE_TYPE: "ADVANCED_OUTREACH_QUERY_BUILDER" }, []);
+  check("F-623: a Power List rule is documented with no schedules read, and its snapshot says why",
+    r.code === 0 && r.json?.documented === 2 && r.json?.schedulesRead === 0 && schCalls().length === 0 &&
+      schDoc("sch-1").includes("- Schedule: not read — a Power List rule") && SCH_KEYS.every((k) => schInv()[k].schedule_fingerprint !== undefined), r.json);
+
+  // A describe that fails asks no schedules read (a deleted rule answers one
+  // with an empty list); an auth death on the schedules read stops the run.
+  schRestale();
+  r = schBatch({ FAKE_SPAWN_LOG: join(ROOT, "sch-auth.log"), FAKE_AUTH_AFTER: "1" }, []);
+  check("F-623: a dead token on the schedules read stops the run as a describe's does — nothing marked for that rule",
+    r.code === 0 && r.json?.aborted?.reason === "auth" && r.json?.documented === 0 && r.json?.failed === 0, r.json);
+  rmSync(join(ROOT, "sch-auth.log"), { force: true }); rmSync(join(ROOT, "sch-auth.log.n"), { force: true });
+
+  // Not a rule describe: no schedules read, whatever the payload.
+  r = batch(["--domain", "sch-chains", "--out-dir", join(ROOT, "acme-sbx", "sch-chains"), "--bin", FAKE, "--statuses", "documented", "--limit", "1"], { FAKE_SCHEDULE_LOG: SCH_LOG });
+  check("F-623: a command outside RULE_SCHEDULE_READS (a chain describe) reads no schedules and its summary carries no schedulesRead",
+    r.code === 0 && !("schedulesRead" in (r.json ?? {})) && schCalls().length === 0, r.json);
 }
 
 // F-143 (mechanism as rewritten by F-156, comment corrected by F-209): a

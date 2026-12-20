@@ -5,8 +5,43 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
-## 0.63.6 — 2026-12-19
+## 0.63.6 — 2026-12-20
 
+- **Rule schedules are in the knowledge base.** Documenting a rule now also reads its
+  schedule (`re r schedules --id`, one more read-only call per rule; never for a Power
+  List). Each rule doc gains a **"Runs and schedule — as read <date>"** section between its
+  bullets and its JSON: the last run with its result, the next scheduled run as set that
+  day, each schedule with its cron, time zone and the dates it is in effect, and the rule
+  chain it runs in (with that chain's doc). A rule chain's doc gets its own section of run
+  dates. (F-623)
+- **A schedule change counts as an edit.** Refresh has a new step 3c (`schedule-check.mjs`)
+  that reads every documented rule's schedule and marks a rule stale when its schedule
+  changed; `--if-changed` re-documents it even when nothing else did. A rule that only ran
+  is still skipped. **One-time cost after updating:** no rule has a schedule on file yet,
+  so the first refresh marks every documented rule (not Power Lists) stale and the next
+  documentation pass re-documents each once. Measured on one production tenant: about 0.1 s a
+  rule's schedule, so about 2 minutes per thousand rules.
+- **A rule chain re-documents once** on its first `--if-changed` run: its last-run and
+  next-run dates no longer count as content (frozen contract C-4 amended; they moved on most
+  of one production tenant's chains over five days, never between two back-to-back reads).
+- **"When did this rule last run?"** The operating model now answers in three parts: what
+  is on file with its read date, when the rule was due from its schedule (worked out by the
+  new `schedule-due.mjs`, no tenant call), and the offer of a tenant read, because the
+  knowledge base is almost always behind on run dates. The change-request and audit skills
+  cite run dates by that read date, never `last_verified`.
+- **Deleted assets are marked, not reported as live.** Refresh now lists every domain whole
+  (the rules list's recency filter and `--days` are gone; the whole rules list took about 3
+  s on one production tenant), and marks every asset a complete list no longer shows
+  (`manifest.mjs absent`). Its doc stays, describe batches skip it, and the deps report, the
+  email reports and the relationship maps leave it out and say how many. An asset that
+  comes back is picked up as changed. Removing marked entries stays a step you confirm.
+  Email templates' list cannot see every template, so a deleted template is not marked.
+  (F-638)
+- Setup reads a describe batch that stops on five failures in a row correctly when those
+  are deleted assets: run refresh first (F-637). The skills read a describe summary's
+  `cliRoute` by one rule, and the engagement pull and account timeline say when they fell
+  back (F-633). The engagement template and program fills run in chunks of 100 (F-635).
+  check-stale-facts no longer fails a plugin version written as its release tag (F-639).
 - **Describes and Data Designs run several calls at once.** The describe loop setup and
   refresh run (`describe-batch.mjs`) now keeps up to 4 calls in flight on its one CLI
   process. Docs and marks are still written one at a time in batch order, so the docs on

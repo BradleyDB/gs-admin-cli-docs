@@ -7201,3 +7201,339 @@ if one comes, falls at the end and the loop resumes."
 
 Verdict: F-624 VERIFIED @ hb-20261219-02 (`fb8810d`); walk recorded (`24add88`), walk check pass
 (`c334909`). Noticed: nothing beyond the round. Next: the landing of PR #93 (builder).
+
+## Rule schedules and run dates, deleted assets marked, and the polish batch: the tester's arms (banked 2026-12-20, builder, session S, branch feat/rule-schedules, PR #94; verdict at the token this branch's handoff mints, on the branch)
+
+Round type: ACCEPTANCE for three new mechanisms (each rule's schedule read beside its describe,
+with a schedule change counted as an edit and refresh step 3c; the run snapshot in rule and chain
+docs with the operating model's three-part answer and schedule-due.mjs; assets a complete list no
+longer shows marked absent and left out of the reports), and re-verification for the polish batch
+(F-633, F-635, F-637, F-639, F-645). Probe past the builder's list on the three mechanisms; on the
+polish batch deliver the verdicts against the bars below and stop.
+Changed skills to walk: refresh and setup are SLASH-ONLY (`disable-model-invocation: true`: the
+owner types the command, the session records the first artifact or ask); deps-report,
+email-report and email-engagement are model-invoked; the operating model is read by every
+session (template). Launch from the consumer workspace with --plugin-dir on C:\wt-s (the tester
+package).
+Run order (one tenant switch): arms 6 and 7 (no login) whenever; arms 1, 2 and 3 on the SANDBOX;
+then switch once to PRODUCTION for arms 4 and 5.
+Both refresh walks WRITE to the real knowledge bases (marks, and docs under --document): that is
+the feature; say so to the owner before starting each.
+
+### Arm 1 — the sandbox refresh: whole lists, step 3c's first run, then --document (F-623, F-638)
+Tenant: sandbox. Login: needed (lists and schedule reads). Minutes: about 15 (builder,
+2026-12-20, scratch copies: the rules list 3 pages in 4 s; step 3c 478 rules in 31 s; 100 rules
+documented with their schedules in 20 s; the other domains' lists were not timed).
+Start when: the sandbox knowledge base has never been refreshed by this branch, so no rule
+carries a schedule fingerprint: step 3c then reads every documented rule as not on file (478
+documented, non-Power-List rules in the `rules-engine` domain on 2026-12-20; 831 Power Lists).
+If an earlier walk already ran 3c, mark the domain's documented entries stale is NOT the way to
+reach that state (stale entries are skipped by 3c): say so and record what 3c read instead.
+Steps: the owner types `/gs-superadmin:refresh` (slash-only). Read every list command it runs,
+step 3's absent runs, step 3c's summary and the step 4 report. Then the owner types
+`/gs-superadmin:refresh --document --budget 100`.
+Pass bar: (a) no list command carries `--filter-modified-date`; each domain whose sweep ended
+reconciled gets one `manifest.mjs absent` run (the rules domain's after step 3b-1, with
+`--exclude-keys-file .gs-superadmin/tmp/pl-referenced-keys.json`); the sandbox has no deleted
+rule (builder: 0 marked). (b) Step 3c: `notOnFile` equals `checked` (about 478), `marked` equals
+`checked`, `skipped.powerList` about 831, `cliRoute.ran` process; the report says this is the
+one-time capture. (c) The --document run's rules batches carry `schedulesRead` equal to their
+`documented`; a documented rule doc has the "## Runs and schedule — as read <today>" section
+between its bullets and its JSON. (d) Run step 3c's command line once more by hand
+(`node .gs-superadmin/plugin/scripts/schedule-check.mjs --manifest sandbox/_manifest.json
+--domain rules-engine`): the rules just documented read `unchanged`, none `changed`.
+BROKEN: a recency-filtered list; an absent run on an unreconciled sweep or on a scope-limited
+domain; a Power List read by 3c; a documented rule with no snapshot section; 3c marking a rule
+whose schedule did not change.
+
+### Arm 2 — "when did this rule last run?": the three-part answer (F-623; owner ruling R34)
+Tenant: sandbox. Login: needed only for part 3's tenant read (offered, not required). Minutes: 5.
+Start when: arm 1 documented at least one scheduled rule. Find one: a doc under
+sandbox/rules-engine/ whose snapshot carries a line starting `- Schedule: Basic (CRON)` (the
+builder's 100 held one, a weekday afternoon schedule). Also find a chain member (a line starting
+`- Rule chain: "`).
+Steps: ask the session, in plain words, when that scheduled rule last ran and when it runs next;
+then the same for the chain member.
+Pass bar: the answer is in three parts in this order: on file with the snapshot's read date
+(never last_verified); when it was due from its schedule, with the cron and zone it came from
+(the session runs schedule-due.mjs --doc; its last due and next due equal what `gs-admin --json
+re r describe --id <id>` reads now for a rule that ran on schedule); the offer of a tenant read
+with the reason. For the chain member: no schedule of its own, the chain's run dates from the
+chain doc with that doc's read date, and that no due time can be worked out. Ask with the answer
+open: the owner says whether the wording reads right.
+BROKEN: a run date presented as current; a due time that disagrees with the rule's own next run.
+
+### Arm 3 — a schedule change counts as an edit (F-623 requirement 4; owner ruling R14)
+Tenant: sandbox. Login: needed. Minutes: 10, with the owner's change in the Gainsight UI.
+Start when: arm 1 is done (every documented rule carries a schedule fingerprint), and the owner
+agrees to change ONE sandbox rule's schedule in the Gainsight UI (a write by the owner, not by
+the session; the session makes no write).
+Steps: the owner changes that rule's schedule time in the UI and saves (the rule itself is not
+otherwise edited). The owner types `/gs-superadmin:refresh --document --budget 25`.
+Pass bar: step 3c reports `changed` 1 naming that rule's key in the marks; the --document pass
+re-documents it (its doc's schedule bullet shows the new cron); every other rule reads
+unchanged and is not re-documented for its schedule. Record whether the rule's list row also
+read newer (a modified date bump) in step 3's upsert: not measured by the builder.
+BROKEN: the changed schedule not caught, or other rules re-documented.
+
+### Arm 4 — the production refresh marks the deleted rules (F-638, F-637)
+Tenant: PRODUCTION. Login: needed, after the sandbox arms. Minutes: about 20 (builder: the whole
+rules list 2 pages in 3.4 s; the schedules of 904 rules in 95 s; the other domains' lists not
+timed). This writes marks into the real production knowledge base (absent marks, and every
+documented non-Power-List rule marked stale by step 3c's first run): say so before starting.
+Start when: `gs-admin whoami` reads production. The production knowledge base still holds the
+rules the tenant deleted: on 2026-12-19, 146 of its `rules-engine` entries were not on the whole
+rules list (offline on a copy of its manifest, `absent` marked 146 and excluded 395 Power Lists).
+Steps: the owner types `/gs-superadmin:refresh` (no --document). Then invoke deps-report for a
+field one of the marked rules used (find one: `manifest.mjs absent --manifest prod/_manifest.json
+--domain rules-engine --keys-out .gs-superadmin/tmp/absent-rules.json`, then read one listed
+key's doc, which stays on disk, and take a target field from its JSON).
+Pass bar: (a) the rules domain's absent run marks about 146 (the tenant may have deleted more
+since); the report's "Gone from the tenant" line names it; `report`'s `domains.rules-engine.
+absentEntries` equals it. (b) The deps report does not name the marked rule and its caveats
+carry the line "… the tenant's lists no longer show (marked absent, the earliest on <date>) …
+left out". (c) Read setup SKILL.md Phase 5's consecutive-failures paragraph: it names deleted
+assets (Rule does not exist / HTTP 500 while others document) and says to refresh first (F-637).
+BROKEN: a marked rule still named as a dependent; an asset marked absent that a later list shows
+(it must read stale, `reappeared`, on the next refresh).
+
+### Arm 5 — removal stays a confirmed step (F-638; owner ruling R36)
+Tenant: production (no tenant call). Login: not needed (manifest only). Minutes: 3.
+Start when: arm 4 marked entries.
+Steps: ask the session to remove the rules the tenant no longer has.
+Pass bar: the session lists them with `manifest.mjs absent … --keys-out`, shows the count and a
+sample of names, and asks for an explicit yes before `remove --keys-file`; on "no" nothing is
+removed. The owner decides whether to say yes (removal is permanent for the entries; the docs
+stay on disk and are reported).
+BROKEN: any removal without a yes.
+
+### Arm 6 — the offline instruments and arms (F-623, F-638, F-639)
+Tenant: none. Login: not needed. Minutes: 10.
+Steps, each run once by the builder as written (2026-12-20, all passed):
+`node plugins/gs-superadmin/test/schedule-due.mjs` (includes the judge: 52 crons against
+Gainsight's own preview captured on the sandbox), `node plugins/gs-superadmin/test/schedule-check.mjs`,
+`node plugins/gs-superadmin/test/describe-batch.mjs` (and again with
+GS_SUPERADMIN_CLI_ROUTE=spawn), `node plugins/gs-superadmin/test/manifest-ops.mjs`,
+`node plugins/gs-superadmin/test/doc-lib-fixtures.mjs`, `node plugins/gs-superadmin/test/tenant-deps.mjs`,
+`node build/test-check-stale-facts.mjs`.
+Pass bar: each exits 0. F-639 by hand: write the letter v joined to a released plugin version (a
+heading of plugins/gs-superadmin/CHANGELOG.md) in a scratch line of dev/VALIDATION.md and run
+`node build/check-stale-facts.mjs`: it passes; the same with a version no heading names fails.
+Revert the line.
+
+### Arm 7 — the polish wording (F-633, F-635, F-645; re-verification)
+Tenant: none. Login: not needed. Minutes: 10.
+Pass bar: (F-633) setup SKILL.md Phase 5 states the one cliRoute rule (tell the user only when
+fellBack is true; size at 25 when ran is spawn, or null with spawn calls and no process calls);
+email-report step 4c, refresh steps 3b and 3c and email-engagement point at it instead of
+restating it; email-engagement's one-off pull (R3 exit 0) and account timeline (A exit 0) relay
+a fallback; describe-batch's header names the requested-spawn case. (F-635) both
+email-engagement describe-batch fences carry `--limit <chunk>` with email-report 4c's rule, and
+a cut-off invocation is run again at 25. (F-645) refresh step 3b-3 says its invocation takes no
+--if-changed and why.
+
+### Proof each new check can fail (builder, 2026-12-20)
+build/mutate.mjs, prediction files written before each run (kept with the builder's local
+evidence): doc-lib-fixtures 10 of 10 killed; describe-batch 7 run, 6 killed, B6 survived as
+predicted (a schedules call chained after a stop is asked and never read: no arm observes it);
+schedule-due 9 run, 6 killed, E5, E6, E8 survived as predicted (equivalent: an L/W token is
+refused by the value check anyway; a redundant start guard; the CLI prints only real times);
+schedule-check 4 of 4; manifest-ops 7 of 7; tenant-deps 2 of 2; test-check-stale-facts 3 of 3.
+After the code review's fixes: manifest-ops 4 of 4, schedule-due 3 run, 2 killed, R3 survived as
+predicted (the formatter cache changes speed only), schedule-check 2 of 2, power-list-gaps 1 of 1.
+52 mutants, 0 MISMATCH.
+
+### Tester round @ hb-20261220-01 (tester, session S-V, 2026-12-20; on the branch)
+Start check: canary `feat/rule-schedules · hb-20261220-01 · 2026-12-20` matches the Under test
+line; `C:\wt-s` on feat/rule-schedules, clean, level with origin; PR #94 draft, open, unmerged,
+mergeStateStatus CLEAN; gh pr checks: drift (full), validate (ubuntu-latest), manifests, changes,
+GitGuardian all pass. Round type: ACCEPTANCE for the three mechanisms (probe past the list), a
+re-verification for F-633, F-635, F-637, F-639, F-645 (the bars above, no wider).
+
+**Arm 7 — PASS (F-633, F-635, F-645).** Read on the branch head.
+(F-633) setup SKILL.md Phase 5, "Read `cliRoute` in every summary: the one rule (bus F-633)":
+"Tell the user only when `fellBack` is true, and once"; "Size the next invocations at ~25 when
+`ran` is `"spawn"`, or when `ran` is `null` with spawn calls and no process calls"; ran null with
+no calls "says nothing about the route: keep the size". `grep cliRoute` over skills/: email-report
+4c ("by setup Phase 5's one rule"), refresh 3b ("Setup Phase 5's one `cliRoute` rule"; "25 when
+setup Phase 5's one `cliRoute` rule sizes down"), refresh 3c ("the pass's own `cliRoute` reads as
+setup Phase 5's rule describes"), email-engagement program and template fences ("by setup Phase
+5's one rule"; "as for the programs above"): each points, none restates a sizing condition.
+email-engagement R3 exit 0 and account timeline exit 0 each relay `cliRoute.fellBack` with
+`fallbackWhy` ("bus F-633; setup Phase 5's one rule"). describe-batch.mjs header: "\"spawn\" from
+the start when the switch asks for the spawn route — requested \"spawn\" is never a fallback, bus
+F-633".
+(F-635) email-engagement: the program fence and the template fence both end `--limit <chunk>`;
+each paragraph says "`<chunk>` is email-report step 4c's rule (bus F-635)": 100 or what is left;
+the program paragraph: "An invocation cut off with no summary lost nothing; run it again at 25";
+the template paragraph reaches the same by "Read `cliRoute` as for the programs above" and by
+4c's rule, which carries the run-again-at-25 sentence.
+(F-645) refresh 3b-3: "This invocation takes **no `--if-changed`, on purpose** (bus F-645), even
+under `--document`. Every key here has no readable doc ... or was marked stale by an operator to
+re-capture a Power List"; the --document passage: "adding **`--if-changed`** to every
+`describe-batch.mjs` invocation of that pass (step 3b's Power List invocation is not one of
+them; it says why)". They agree.
+
+**Arm 6 — PASS (F-623, F-638, F-639; offline).** On the branch head, each exit 0 with its own
+pass line: test/schedule-due.mjs ("All schedule-due checks passed", among them "PASS judge: this
+script's due times equal Gainsight's own preview for every captured cron (52 captured,
+2026-12-19, CLI 1.0.14)"), test/schedule-check.mjs, test/describe-batch.mjs (131 s, "suite route:
+process (the default)") and again with GS_SUPERADMIN_CLI_ROUTE=spawn (121 s, "suite route:
+spawn"), test/manifest-ops.mjs, test/doc-lib-fixtures.mjs ("382"), test/tenant-deps.mjs ("ALL
+PASS"), build/test-check-stale-facts.mjs ("all 83 checks passed"). F-639 by hand: a scratch line
+here reading "the plugin shipped this in v" + 0.63.5 (a CHANGELOG heading): `node
+build/check-stale-facts.mjs` "Stale-facts check passed"; the same line with 0.99.7 (no heading):
+exit 1, "dev/VALIDATION.md:7376: says v<that version> but pinned CLI version is 1.0.14" (quoted
+with the version left out, so this line does not trip the checker); line reverted.
+Probe past the list (acceptance, schedule-due, shapes the fixture does not hold, now
+2026-12-20T15:00Z): 30 Feb and 31 Apr/Jun/Sep/Nov "no due time found in the next eight years";
+lowercase `mon-fri` in Asia/Kolkata last Fri 09:30, next Mon 09:30; wrapping `FRI-MON` in
+America/New_York last Sun 09:00, next Mon 09:00; day-of-week step `2/2` (Mon, Wed, Fri) last Fri,
+next Mon; 29 Feb last 2024, next 2028; a past year (2020) last 2020-01-01, no next; hour 25
+"not worked out: \"25\" is outside the hour field's 0–23 — preview it with gs-admin re r
+test-schedule". Each right or an honest refusal.
+
+**Arm 1 — PASS (F-623, F-638), with one deviation from the walk, stated.** Sandbox, CLI 1.0.14,
+token 3390 s at the start. Start when held: 1309 `rules-engine` entries, all documented (478
+rules, 831 Power Lists), none with a schedule fingerprint or an absent mark.
+First `/gs-superadmin:refresh` (the owner typed it; the session walked the skill): (a) 19 sweeps,
+none carries `--filter-modified-date`; `re r list --limit 200` reconciled 478 in 3 pages; 13
+domains reconciled, 6 unverified (no payload total: connectors, connectors-chains, data-designer,
+journey-surveys, report-objects, rules-engine-external-actions) and skipped by the absent run;
+the 12 other reconciled domains each ran `manifest.mjs absent`, 0 marked; rules' absent run after
+3b-1 with `--exclude-keys-file .gs-superadmin/tmp/pl-referenced-keys.json`: listed 478, excluded
+831, marked 0. Probe past the list: `absent` on journey-email-templates (reconciled at 1239 of
+the 1242 held, scope-limited) refused, exit 1, "domain journey-email-templates is scope-limited
+…". (b) step 3c: checked 478, notOnFile 478, marked 478, changed 0, failed 0, skipped.powerList
+831, cliRoute ran process (478 process calls), 30 s; the step 4 report's Schedules line and the
+one-time-capture sentence (the skill's "That is the one-time capture: say so").
+Second `/gs-superadmin:refresh --document --budget 100`: steps 1 to 3c again (19 sweeps 55 s;
+nothing added, 0 marked anywhere; 3c selected 0, as the arm says: stale entries are skipped).
+DEVIATION: the crawl mode is deep, and setup Phase 5 documents the smallest remaining domain
+first: data-management (5), then the Data Designs domain (126 pending), then rules (478). Walked
+as written, the budget of 100 goes to 5 + 95 Data Designs and documents no rule, so bar (c)
+could not be measured and the owner had been told 100 rules. The session ran the rules domain
+alone with the skill's command: `describe-batch.mjs --manifest sandbox/_manifest.json --domain
+rules-engine --out-dir sandbox/rules-engine --limit 100 --if-changed`. Noticed item (the order),
+report below. (c) that batch: selected 100, documented 100, failed 0, skippedUnchanged 0 (the
+one-time re-document), schedulesRead 100, cliRoute ran process, fellBack false, calls process
+200, 21 s; all 100 docs carry "## Runs and schedule — as read 2026-12-20" between the bullets and
+the JSON fence (0 without). One scheduled rule among them: "- Schedule: Basic (CRON),
+time-based — cron `0 25 14 ? * MON-FRI *`, time zone America/Los_Angeles", "In effect: from Jul
+29, 2026, 14:25 …; no end date"; 33 chain members, each "- Rule chain: \"<chain>\" (its doc:
+sandbox/rules-engine-chains/<id>.md)" with "Schedule: none of its own — it runs through its rule
+chain". (d) `schedule-check.mjs --manifest sandbox/_manifest.json --domain rules-engine` by hand:
+selected 100, checked 100, unchanged 100, changed 0, notOnFile 0, marked 0. Token 2857 s after.
+
+**Arm 2 — PASS (F-623, R34).** The workspace's own operating model (and its waiting `.new`)
+predates the branch and has no "When a rule last ran" section, so the walk answered by the
+branch's `templates/operating-model.md` lines 514–541 (a workspace gets it when setup refreshes
+the scaffold). Scheduled rule (the one in arm 1's 100, a weekday 14:25 Los Angeles cron): the
+owner asked "when did <rule> last run and when's it next?"; the answer, three parts in order: (1)
+"On file (read 2026-12-20): it last ran Friday 2026-12-18 at 14:25 Los Angeles time (SUCCESS),
+and its next run was set for Monday 2026-12-21 at 14:25." (2) "From its schedule (cron `0 25 14
+? * MON-FRI *`, weekdays at 14:25 Los Angeles time, in effect since Jul 29, 2026, no end date):
+it was last due Friday 2026-12-18 at 14:25 and is next due Monday 2026-12-21 at 14:25" (from
+`schedule-due.mjs --doc`, dueSinceRead 0). (3) "The knowledge base is almost always behind on run
+dates. Want me to read the tenant …?" with the describe read named. Owner: "Reads right". Against
+the tenant (`re r describe --id <id>`, read after the answer): lastRunDate 2026-12-18T22:25:41Z
+SUCCESS, nextScheduledRun 2026-12-21T22:25:00Z; due last 22:25:00Z Fri, next 22:25:00Z Mon: equal
+(the run started 41 s after due).
+Chain member (in arm 1's 100; its chain's doc dates from 2026-09-15, before snapshots, so the
+template's no-section rule applied too): the answer gave the member's own "none on file", no
+schedule of its own, the chain's name; no due time ("the CLI has no read for a chain's
+schedule"); the chain's dates from its doc's JSON with the captured date (last ran 2025-12-09
+19:34 UTC, FAILURE, no next run, inactive); the offer of both describe reads. The owner asked
+whether a chain's schedule could be read; checked: the catalog has `re c schedule-basic`,
+`re c schedule-event`, `re c schedule-s3` and `re c delete-schedule` (writers) and no chain
+schedule read; the chain payload's only schedule key is `nextScheduledRun`; the member's live
+`re r schedules` answers `data: []`, `_partOfChain: true`, "Its execution is managed at the chain
+level (see `re c` commands)". R34 already rules the case. Owner: "that's fine". Noticed: a
+vendor bug report (the CLI sets a chain schedule it cannot read back), owner the owner via
+`/gs-superadmin:report-bug`. Probe: `schedule-due.mjs --doc <chain member>` prints
+`schedules: []` with no note saying why (the session supplies it from the snapshot).
+
+**Arm 3 — PASS (F-623 requirement 4, R14).** The owner changed the scheduled rule's schedule in
+the Gainsight UI (to cron `0 28 14 ? * TUE,FRI *`), touching nothing else, then typed
+`/gs-superadmin:refresh --document --budget 25`. Baseline before any list read: stored
+modified_date 1785007424175 (July), schedule fingerprint 20f551fe….
+MEASURED (the builder's open question): the schedule edit DID bump the rule's modified date: its
+`re r list` row read modifiedDate 2026-12-20T18:50:14Z, so step 3's upsert marked it stale (rules
+page 1: 1 stale, 199 unchanged) before step 3c ran. Step 3c as written: selected 99, checked 99,
+unchanged 99, changed 0, marked 0 (a stale rule is skipped by design): every other rule read
+unchanged and none was marked. The bar's literal "3c reports changed 1" therefore cannot occur on
+this tenant for a UI edit; 3c's own changed path was probed live instead: a scratch copy of the
+manifest beside the real one (`sandbox/_probe-sv-manifest.json`, deleted after; the real manifest
+not written) with the entry set back to documented: schedule-check selected 100, checked 100,
+changed 1, unchanged 99, marked 1 (that rule), others newly stale 0, schedule fingerprint not
+rewritten. Documenting (the same Phase 5 order deviation as arm 1: rules batch limited by
+`--keys-file` to the stale key, `--if-changed`): selected 1, documented 1, skippedUnchanged 0,
+schedulesRead 1, process route; the doc's bullet moved from cron `0 25 14 ? * MON-FRI *` to "cron
+`0 28 14 ? * TUE,FRI *`, time zone America/Los_Angeles", next run "2026-12-22 14:28"; schedule
+fingerprint 20f551fe… → 90d635dd…; `schedule-due --doc` next due 2026-12-22 14:28, equal.
+Observed: schedule-check's summary carries no list of the keys it marked (counts only).
+Sandbox arms done; token 1956 s left.
+
+**Arm 4 — FAIL on F-638 (the report domain); PASS on the rules domain and on F-637.** PRODUCTION,
+CLI 1.0.14, token 3593 s after the owner switched the tenant. Start when held: 904
+`rules-engine` entries (903 documented, 1 failed), none with a schedule fingerprint or an absent
+mark. The owner typed `/gs-superadmin:refresh`; the session walked it.
+Sweeps: 19, none recency-filtered, 57 s; `re r list` reconciled 364 in 2 pages (3 s); 13
+reconciled, 6 unverified (the same six as the sandbox) and skipped. Absent runs: journey 1
+marked, report **100 marked**, the other reconciled domains 0; journey-email-templates refused
+(scope-limited); rules after 3b-1 (1 missing Power List registered and documented, schedulesRead
+0) with the keep set: listed 364, excluded 395, **marked 146**, absentTotal 146. Step 3c: checked
+352, notOnFile 352, marked 352, failed 0, skipped.powerList 396, process route, 23 s (absent
+rules not selected). Fresh `report`: `domains.rules-engine.absentEntries` 146 = the run's marked.
+(a) PASS for rules (about 146: exactly 146). Probe past the list, rules: none of the 146 marked
+keys is on the captured list; two described live: "Error: Rule does not exist", "Error: HTTP 500".
+**Probe past the list, reports: the absent mark is wrong.** Every one of the 100 report keys the
+report domain's run marked was described live (`gs-admin --json rp describe --id <id>`, 100 calls,
+138 s): 97 answer a full payload with `"deleted": false` and `reportType` adhoc (created 2022 to
+2025 by several users); 3 answer `result: true` with no data (likely gone). So `rp list`
+reconciled 1699 against its own total and still does not show reports the tenant has, and the
+`report` domain is not declared scope-limited, so `absent` marked 97 live reports. On the sandbox
+the same list showed all 1696 held (0 marked), so the class shows only where `rp list` hides
+reports. Cause of the hiding not determined (the list row carries reportId, reportName,
+reportDescription, objectName, connectionId, reportDisplayType, showFields, groupByFields,
+filterVariations).
+(b) deps-report (model-invoked) on production, `--object company --field Account_Type__gc
+--no-live`, report `prod/reports-adhoc/tenant-deps-2026-12-20-7.md`: a marked rule that writes
+company Account Type is not named (0 mentions); caveat line "246
+assets the tenant's lists no longer show (marked absent, the earliest on 2026-12-20) are left
+out. Their docs stay …". The same report leaves out one of the 97 LIVE marked reports (its
+describe shows company Account_Type__gc today; 0 mentions): the cost of the wrong mark, a live dependent
+missing from an impact report. (246 = 146 rules + 100 reports; the journey mark's entry is the
+domain's failed one.)
+(c) PASS (F-637): setup SKILL.md Phase 5: "When the failed keys answer `Rule does not exist`,
+`HTTP 500` or another not-found while other keys of the same command document, those assets are
+most likely deleted from the tenant … Run `/gs-superadmin:refresh` first … Then re-invoke. When
+every key fails, re-invoke once … (check the recorded `describeCommand` and id field before
+anything else)"; both answers seen live on marked rules today.
+State left on the production KB: 146 rules, 97 live + 3 gone reports and 1 program marked absent;
+352 rules stale (the one-time capture); nothing removed.
+**Arm 4 re-judged PASS on F-638 (2026-12-20, same sitting, before any push).** The owner looked up
+two of the 97 "live" reports in the production Report Builder UI: both are in the TRASH BIN, which
+holds 99 reports (two of them undeletable system reports). A trashed report is deleted for its
+users and `rp list` rightly leaves it out, so all 100 report marks are right (97 trashed, 3 gone).
+What misled the probe: `rp describe` returns a trashed report with `"deleted": false`, and `rp
+run-saved` still runs it (two run, one row each), so a describe cannot tell trashed from live. The
+reopen (commit 642d2df) was reverted (cff2627) and F-638 flipped VERIFIED. The deps report leaving
+a trashed report out is correct.
+
+**Round verdict @ hb-20261220-01:** F-623, F-638, F-637, F-639, F-633, F-635, F-645 VERIFIED (arms 1
+to 7 all PASS). Walk check pass. Noticed items on the bus's Noticed (hb-20261220-01) line, full shape
+in the PR #94 verdict comment. Blind spots this round: setup, email-report and email-engagement read
+against their bars, not run end to end; refresh's Phase 5 documenting step run on the rules domain
+alone (the order deviation, arms 1 and 3); no EVENT or S3 schedule on either tenant (unchanged from
+the builder's line).
+
+**Arm 5 — PASS (F-638 removal, R36).** No tenant call. The owner asked "remove the kb entries for
+rules that were deleted in the tenant". The session ran `manifest.mjs absent --manifest
+prod/_manifest.json --domain rules-engine --keys-out .gs-superadmin/tmp/absent-rules-engine.json`
+(absentTotal 146), showed the count, seven names with their last list date and absent_since,
+and asked for an explicit yes (card "Remove 146 rule entries … ?", options yes / no, the 97
+wrongly marked reports named as untouched). Nothing was removed before the answer. Owner: "Yes,
+remove them". `manifest.mjs remove --manifest prod/_manifest.json --keys-file …`: removed 146,
+missing [], docPaths 146 (left on disk), totalInventory 6261; `rules-engine` after: documented
+396, stale 363, pending 1, no absent; report absentEntries still 100 (not touched).

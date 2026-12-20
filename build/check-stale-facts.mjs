@@ -11,6 +11,11 @@
 // upgrade, forcing a re-check. Bare `X.Y.Z` = historical vintage ("observed on
 // 1.0.4"), deliberately NOT matched — true as written forever. Don't "fix" the
 // v-regex to catch bare forms; the blindness is the design.
+// One exception (F-639, owner ruling 2026-12-19): a `vX.Y.Z` equal to a heading
+// of plugins/gs-superadmin/CHANGELOG.md is the PLUGIN's own version spelled the
+// way its release tag is, not a CLI claim — it passes. The CHANGELOG is the one
+// home for plugin versions (no hand list here). Accepted cost: once the plugin
+// reaches 1.0.x, a CLI claim equal to a past plugin version passes too.
 //
 // Two further checks ride along (decided at the 1.0.6 E2 rider, 2026-07-28):
 // - Flag spellings (the F-093 class): a doc token like `--showFields` is a
@@ -27,7 +32,7 @@
 //
 // Zero dependencies: Node built-ins only. Runs in .github/workflows/docs-drift.yml.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { ROOT, readJsonFile, assertScanCoverage } from "./lib.mjs";
@@ -80,7 +85,7 @@ const CHECKS = [
   { re: /(\d+)\s+MCP tools/g, expect: String(meta.counts.mcpTools), what: "MCP tools" },
   { re: /(\d+)\s+named operations/g, expect: String(meta.counts.mcpTools), what: "MCP tools" },
   { re: /(\d+)\s+defined tools/g, expect: String(meta.counts.mcpTools), what: "MCP tools" },
-  { re: /\bv(\d+\.\d+\.\d+)\b/g, expect: meta.cliVersion, what: "pinned CLI version" },
+  { re: /\bv(\d+\.\d+\.\d+)\b/g, expect: meta.cliVersion, what: "pinned CLI version", pluginOwnPasses: true },
   { re: /@gainsight\/gs-admin-cli@(\d+\.\d+\.\d+)/g, expect: meta.cliVersion, what: "pinned CLI version" },
   // The Gainsight currency notice (going-public GP-17, 2026-09-04): its "last
   // updated on <date>" is the day the pinned catalog was generated — the date the
@@ -89,6 +94,15 @@ const CHECKS = [
   // timestamp, so the date is stable between adoptions.
   { re: /last updated on (\d{4}-\d{2}-\d{2})/g, expect: String(meta.generatedAt ?? "").slice(0, 10), what: "catalog generation date (meta.generatedAt)" },
 ];
+
+// The plugin's own versions (F-639): every `## X.Y.Z` heading of its CHANGELOG.
+// An absent CHANGELOG (a scratch rig) yields none, so every v-version is a CLI claim.
+const PLUGIN_CHANGELOG = join(ROOT, "plugins", "gs-superadmin", "CHANGELOG.md");
+const PLUGIN_VERSIONS = new Set(
+  existsSync(PLUGIN_CHANGELOG)
+    ? [...readFileSync(PLUGIN_CHANGELOG, "utf8").matchAll(/^## (\d+\.\d+\.\d+)\b/gm)].map((m) => m[1])
+    : [],
+);
 
 // Coverage floor (F-101): build/lib.mjs's assertScanCoverage — one copy for both
 // markdown-scanning checks (GP-B5 W10).
@@ -194,9 +208,9 @@ for (const file of files) {
       }
     }
     if (!skipCitations && !inCodeContext) {
-      for (const { re, expect, what } of CHECKS) {
+      for (const { re, expect, what, pluginOwnPasses } of CHECKS) {
         for (const m of line.matchAll(re)) {
-          if (m[1] !== expect) {
+          if (m[1] !== expect && !(pluginOwnPasses && PLUGIN_VERSIONS.has(m[1]))) {
             failures++;
             console.error(`${file}:${i + 1}: says ${m[0]} but ${what} is ${expect} (catalog meta, CLI v${meta.cliVersion})`);
           }

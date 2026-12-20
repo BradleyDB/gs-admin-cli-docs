@@ -74,7 +74,7 @@ import { join, resolve, basename, dirname } from "node:path";
 import {
   normalizeText, extractFencedJson, topBullets, listMdFiles, NO_NAME,
   stripBom, isMainModule, STUB_MARKER_RE, makeCliHelpers, readKbIdentity,
-  shq, POSIX_QUOTE_CAVEAT, needsPosixQuoteCaveat, readJsonFile, resolveRecordedDomains, laneTable } from "./doc-lib.mjs";
+  shq, POSIX_QUOTE_CAVEAT, needsPosixQuoteCaveat, readJsonFile, resolveRecordedDomains, laneTable, absentDocs, absentCaveat } from "./doc-lib.mjs";
 import { fileURLToPath } from "node:url";
 import { FORMULA_START } from "./dashboard-runtime.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1074,7 +1074,19 @@ export function buildIndex({ kbDir, liveListFiles = [] }) {
   const programs = {};
   const joDomains = resolveJoDirs(kbDir, inventory, warnings);
   const joDirs = joDomains.dirs;
-  const journeyFiles = listMdFiles(join(kbDir, joDirs.journey));
+  // F-638: programs and templates the tenant's complete lists no longer show
+  // are left out of the index (doc-lib absentDocs, the one reader of the mark),
+  // and the index's warnings say how many — every email report relays them.
+  const absent = absentDocs(kbDir);
+  /** @type {Array<{key: string, since: string}>} */
+  const absentLeftOut = [];
+  /** @param {?string[]} files */
+  const present = (files) => files == null ? null : files.filter((f) => {
+    const hit = absent.get(resolve(f));
+    if (hit) absentLeftOut.push(hit);
+    return !hit;
+  });
+  const journeyFiles = present(listMdFiles(join(kbDir, joDirs.journey)));
   if (journeyFiles == null) warnings.push(`no ${joDirs.journey}/ dir under ${kbDir}`);
   for (const file of journeyFiles ?? []) {
     const docPath = `${slug}/${joDirs.journey}/${basename(file)}`;
@@ -1097,8 +1109,10 @@ export function buildIndex({ kbDir, liveListFiles = [] }) {
   }
 
   const templates = {};
-  const templateFiles = listMdFiles(join(kbDir, joDirs.templates));
+  const templateFiles = present(listMdFiles(join(kbDir, joDirs.templates)));
   if (templateFiles == null) warnings.push(`no ${joDirs.templates}/ dir under ${kbDir}`);
+  const absentNote = absentCaveat(absentLeftOut);
+  if (absentNote) warnings.push(absentNote);
   for (const file of templateFiles ?? []) {
     const docPath = `${slug}/${joDirs.templates}/${basename(file)}`;
     let res;

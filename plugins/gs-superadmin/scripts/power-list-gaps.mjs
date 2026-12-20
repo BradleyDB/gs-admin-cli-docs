@@ -30,6 +30,12 @@
 //          subset as keys, for `manifest.mjs mark --keys-file … --status stale`
 //          (describe-batch selects pending/stale/failed; a documented entry
 //          must be marked before the keys file can reach it)
+//        → .gs-superadmin/tmp/pl-referenced-keys.json — EVERY Power List rule a
+//          live program references, plus every rules entry whose doc reads as a
+//          Power List rule, as keys: no list ever shows them, so the rules
+//          domain's `manifest.mjs absent --exclude-keys-file` never marks them
+//          and clears a mark they carry (F-638). A program marked absent is
+//          skipped as a referrer (it adds no work item).
 //   2. manifest.mjs upsert-batch --partial --domain <rules-domain> --file … --id-field <idField> --name-field ruleName
 //      (+ manifest.mjs mark --keys-file pl-gap-redoc.json --status stale when redoc > 0)
 //   3. describe-batch.mjs --domain <rules-domain> --keys-file … (the recorded `re r describe --id {id}`), until moreRemaining is false
@@ -53,7 +59,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { makeCliHelpers, readJsonFile, resolveRecordedDomains, laneTable, listMdFiles } from "./doc-lib.mjs";
+import { makeCliHelpers, readJsonFile, resolveRecordedDomains, laneTable, listMdFiles, absentDocs } from "./doc-lib.mjs";
 import { parseJourneyDoc } from "./jo-report.mjs";
 import { classifySource, powerListRuleId, locateKbDoc, parsePowerListDoc } from "./jo-report-deps.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -65,6 +71,7 @@ const TMP = ".gs-superadmin/tmp";
 const OUT = `${TMP}/pl-gap-rules.json`;
 const OUT_KEYS = `${TMP}/pl-gap-keys.json`;
 const OUT_REDOC = `${TMP}/pl-gap-redoc.json`;
+const OUT_REFERENCED = `${TMP}/pl-referenced-keys.json`;
 let mf;
 try {
   mf = readJsonFile(argv[0]);
@@ -88,7 +95,14 @@ const recorded = (mf.domains_indexed ?? {})[LANES.rules];
 const idField = recorded && typeof recorded === "object" && typeof recorded.idField === "string" ? recorded.idField : "ruleId";
 const inventory = mf.inventory && typeof mf.inventory === "object" ? mf.inventory : {};
 
-const files = listMdFiles(join(slugDir, LANES.journey));
+// F-638: a program the tenant's complete list no longer shows is skipped as a
+// referrer: it asks for no Power List to be documented. Its lists stay
+// protected from `absent` by their own docs (the keep set below). doc-lib
+// absentDocs is the one reader of the mark.
+const absent = absentDocs(slugDir);
+let absentPrograms = 0;
+const listed = listMdFiles(join(slugDir, LANES.journey));
+const files = listed == null ? null : listed.filter((f) => (absent.has(resolve(f)) ? (absentPrograms++, false) : true));
 const journeyDirMissing = files == null;
 let programsScanned = 0;
 let stubPrograms = 0;
@@ -171,6 +185,19 @@ mkdirSync(TMP, { recursive: true });
 writeFileSync(OUT, JSON.stringify(missing));
 writeFileSync(OUT_KEYS, JSON.stringify(keys));
 writeFileSync(OUT_REDOC, JSON.stringify(redoc));
+// The keys no list ever shows, so the rules domain's `manifest.mjs absent` run
+// leaves them alone and clears a mark they carry (--exclude-keys-file, F-638):
+// every Power List rule a live program references, documented or not, AND
+// every rules entry whose doc on disk reads as a Power List rule (a list a
+// stub program or a program marked absent references is still a Power List,
+// and a list could never prove it gone — review of session S).
+const keep = new Set([...rules.keys()].map(byKey));
+for (const [k, e] of Object.entries(inventory)) {
+  if (!e || typeof e !== "object" || e.domain !== LANES.rules || keep.has(k)) continue;
+  if (docReadable(String(e.id))) keep.add(k);
+}
+const referenced = [...keep].sort(byId);
+writeFileSync(OUT_REFERENCED, JSON.stringify(referenced));
 console.log(JSON.stringify({
   domains: LANES,
   domainBasis: RESOLVED.basis,
@@ -190,4 +217,7 @@ console.log(JSON.stringify({
   workList: OUT,
   keysFile: OUT_KEYS,
   redocFile: OUT_REDOC,
+  // ADDITIVE (F-638)
+  absentProgramsSkipped: absentPrograms,
+  referencedFile: OUT_REFERENCED,
 }));
