@@ -4068,7 +4068,7 @@ Repro: Read plugins/gs-superadmin/skills/email-engagement/SKILL.md, the re-docum
 Expected: email-report step 4c's chunk rule applied to both fences (100 an invocation or what is left of the budget, 25 after a fallback, a cut-off invocation run again at 25). Owner: session S
 Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-634 — FIXED
+## F-634 — VERIFIED
 Reported: 2026-12-13 (builder)
 Severity: polish — robustness and wording only
 Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict (1) CONFIRMED, (2) PLAUSIBLE and latent, (3) to (5) by the finders' reading, not separately verified
@@ -4079,6 +4079,7 @@ Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN poli
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
 Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — (2) only a RESPONSE settles a call (no method, a result or an error); (3) both timers clamp a timeout to 2^31-1 ms; (4) the account timeline's comment no longer says one call at a time. (1) and (5) dropped by the owner's rulings (2026-12-19, "Drop it (Recommended)" each): a server's warning belongs to no one call (F-615's rule), and one gate policy per process (a sentence beside GATE_ADMITTED says so).
 Judge: arms in test/cli-transport.mjs: a server request carrying a pending call's id (FAKE_MCP_NOISE) is not taken as its answer; a --timeout-ms above 2^31-1 answers on the process route. Mutants T4 and T5 KILLED.
+Verified: 2026-12-19 (tester, feat/describe-overlap @ hb-20261219-01) — Arm 7: node plugins/gs-superadmin/test/cli-transport.mjs exit 0, All cli-transport checks passed, with F-634 (2) a server request carrying a pending call's id is not taken as its answer and F-634 (3) a timeout above 2^31-1 ms does not time every call out, both PASS; (1) and (5) dropped by the owner's rulings stand.
 
 ## F-633 — DEFERRED (past 0.63.5)
 Reported: 2026-12-13 (builder)
