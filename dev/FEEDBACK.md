@@ -16,7 +16,7 @@ Version: plugins/gs-superadmin/.claude-plugin/plugin.json
 Canary: plugins/gs-superadmin/skills/dev-canary/SKILL.md description
 Dev-only: dev plugins/gs-superadmin/skills/dev-canary
 Checks: battery review ci walk
-Pointer: none — close-out 2026-12-20 (builder): feat/rule-schedules merged (PR #94) at 9431e46abf4f; next free F-649; F-623, F-638, F-637, F-639, F-633, F-635, F-645 VERIFIED @ hb-20261220-01; F-646 to F-648 OPEN polish; CI on a3f5409: validate (ubuntu-latest) pass, drift (full) pass, manifests pass, changes pass, GitGuardian pass; ships in 0.63.6 (unreleased)
+Pointer: none — close-out 2026-12-20 (builder): feat/rule-schedules merged (PR #94) at 9431e46abf4f; next free F-649; F-623, F-638, F-637, F-639, F-633, F-635, F-645 VERIFIED @ hb-20261220-01; F-646 to F-648 OPEN polish; CI on a3f5409: validate (ubuntu-latest) pass, drift (full) pass, manifests pass, changes pass, GitGuardian pass; plugin 0.63.6 RELEASED 2026-12-20 (PR #95, main 52769d7, tag [v]0.63.6); dev stages nothing; next free F-651 (F-649, F-650 logged at the cut)
 Hooks: dev/hooks/pre-push is the tracked source of this clone's .git/hooks/pre-push (install: cp dev/hooks/pre-push .git/hooks/pre-push — LF, executable); it blocks main, runs the two doc gates (check-doc-drift, check-stale-facts) on dev's pushed tip, and runs check-instance-data on EVERY ref (F-423) — each gate over the TREES BEING PUSHED, checked out one by one into a temporary worktree, never over the checkout the hook runs in; WHICH commits are gated is read from the receiving remote itself (git ls-remote --heads --tags), never from tracking refs, and the hook refuses when it cannot establish the set, naming the recovery (F-584). Beside each tree the push's other text is gated too (F-588): every gated commit's message (every check) and its author and committer identities (the private patterns alone), a pushed annotated tag's message and tagger line, and every pushed ref's NAME — gated first, before the hook prints it, refused unprinted. The checker is staged once per push in a temporary folder of its own OUTSIDE every worktree and pointed at each tree with --root, so the pushed tree cannot pre-plant it (F-589). A worktree shares the hooks and the checker reads the main checkout's private-pattern config from there; the hook inherits PRIVATE_INSTANCE_PATTERNS from the shell (from Git Bash, set MSYS2_ENV_CONV_EXCL=PRIVATE_INSTANCE_PATTERNS beside it — AGENTS.md § Data hygiene). After editing dev/hooks/pre-push, re-copy it into .git/hooks (cmp the two).
 Release checklist: dev/RELEASE-CHECKLIST.md (repo-specific gates + the fill-in close-out note; the /dev-loop skill Step 4 remains the procedure of record)
 Walk hint (DS-44, 2026-09-07; procedure fixed by F-415, 2026-09-08): no CI suite executes
@@ -191,6 +191,52 @@ Noticed (hb-20261024-02): 2026-10-25 (tester) — (1) Git Bash rewrites a PRIVAT
 Noticed (hb-20261024-01): 2026-10-24 (tester) — (1) arm D's bar reads "a line ending 'in the file path'", but the path finding goes on with the hint every finding carries (" — org-specific string — remove it before committing"); the mechanics met the bar → builder, reword the bar if arm D is re-run in F-583's next round; (2) with PRIVATE_INSTANCE_PATTERNS holding only "# only a comment" the refusal says "PRIVATE_INSTANCE_PATTERNS is empty" (it held a line, all of it comment) → builder, polish wording in F-583's next fix round (same file), not a reopen; (3) the kickoff's cited memory "verdict-bar-vs-expected-when-live-arm-clears" is not in this workspace's memory folder → owner, write it or drop the citation from the next kickoff. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #73 @ hb-20261024-01.
 Noticed (hb-20261021-02): 2026-10-21 (tester) — (1) VALIDATION § R16's banked F-576 line and the kickoff carry `PROCESSING,PAUSED`, but PAUSED is not a status the writer accepts (`must be one of PROCESSING, PAUSE, NEW, STOP`), so the line as banked exits 1 even on the fixed tree → builder, correct the banked value at the next round touching R16; (2) the fast path saved a dashboard that selects 0 programs on the sandbox with no word of it (the closing ask priced "about 40 calls and about 5 minutes"; the pull summary's `pull.programs` 0 and the pages empty) → owner ruling: polish finding or WONTFIX, at the next round touching the fast path or the closing step; (3) R1 case (a)'s bar reads the last line's measured part, which is 0 whenever the tail is all unseen families (it was here: 0 s for 0 s), so case (a) checks the split's honesty, not the live pace → builder, reword the bar if case (a) is re-run. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #71 @ hb-20261021-02.
 Noticed (hb-20261021-01): 2026-10-21 (tester) — (1) VALIDATION § R16 R1's BROKEN list names "status.progress null while the run holds the lock", the designed state through the plan's reads (step P: null until the first fact call) → builder, reword the bar in the next round touching R16; (2) F-581's whoami re-read and retry never ran live (no call died on the login wording in R3; both pulls small, re-documentation 0) → builder, bank a re-run of R3 with both pulls re-documenting, at the next round touching engagement.mjs's auth path or the pull lock per knowledge base; (3) the refusal sample is unreachable on the sandbox (0 entry refusals in the last 30 days) → builder, bank it for a tenant with recent refusals; (4) the accounts add-on's price moved from 3 calls / 21 s (A's first plan) to 14 calls / 94.70 s (A's second), unexplained, and change --dry-run quotes it → builder, explain or log at the next round touching F-575's pricing. Full shape (what, where, owner, trigger, check): the tester's verdict comment on PR #71 @ hb-20261021-01.
+
+<!-- builder 2026-12-20 (0.63.6 RELEASED — post-release housekeeping):
+     Payload: Node 24 as the floor and in CI (PR #92); describes and Data Design drilldowns several in flight on the
+       one CLI process, the merge-task shortcut, repeat starts skipping the version check, a base-url flag refused
+       (PR #93, session L); rule schedules and run dates in the knowledge base, a schedule change counted as an edit,
+       the three-part run-date answer, deleted assets marked absent and left out of the reports (PR #94, session S).
+       Staged versions folded in: 0.63.6 alone.
+     Gate 1 (bus): terminal; step 0 re-opened nothing and auto-deferred F-646, F-647, F-648 once, past 0.63.6 (bus
+       commit ced3abc); open PRs to dev: none.
+     Gate 2 (review): /code-review requested medium, ran high (4 inline angles) over origin/main...dev: two important
+       items, read not reproduced, in the transport's second-death spawn fallback (a CLI start overlapping a fresh
+       process start; the --no- flag semantics of the spawn route) reopened F-624 and were deferred past 0.63.6 under
+       the two-rounds valve (part 1 had hb-20261219-01 and -02), with the process finding F-649 logged and
+       auto-deferred (bus commit a6c28ec); two minor items not logged. /security-review (one cold finder, read-only):
+       nothing at confidence 8 or more; one LOW note at confidence 3 (a manifest id starting with a dash is not
+       re-checked against the host-flag refusal after substitution; the pattern predates this payload) held off the
+       bus beside the earlier held base-url note for the owner's ruling.
+     Cut: release/[v]0.63.6 from dev @ a6c28ec, ONE commit beyond (the strip, 73c520f); claude plugin validate PASS on
+       the stripped tree (plugin and marketplace); battery 60/60 full on ced3abc (44m28s) and 59/59 stripped on
+       73c520f (41m47s). The first matrix went red on validate (windows-latest), run 50677182831: F-650, a test regex
+       that refused a shq-quoted temp path (RUNNER~1); fixed test-only on dev (03305b1) and the branch recut as
+       465a2dc (one strip commit beyond 03305b1) and force-pushed; the full stripped battery was not re-run for the
+       one-file change (tenant-deps run with a ~ temp folder and without, validate PASS on the recut tree).
+     CI on the release PR #95 (465a2dc), QUOTED per job after completion:
+         validate-plugin 50679892100: changes pass / manifests pass / validate (ubuntu-latest) pass /
+           validate (windows-latest) pass / validate (macos-latest) pass
+         docs-drift 50679891980: drift (full) pass
+         pr-target-guard 50679891991: guard pass
+     Merged by Bradley (main @ 52769d7, 2026-12-20T21:40:38Z); tag [v]0.63.6 pushed at origin/main by hand; release
+       branch deleted remote by GitHub at the merge and local by hand; release worktree removed; checkout on dev.
+     Housekeeping: F-622, F-623, F-625..F-629, F-631..F-635, F-637..F-642 and F-645 moved VERBATIM to the archive with
+       3 header Walk lines (live 27 -> 8, archive 175 -> 194, sum 202; 249 lines removed equal the 249 added; block
+       sha256 c949982b1b5fb16ca8a61cf3a5d1d6a8edbf5d86a32a54be109946364b8dad0c); entry hint updated; Under test +
+       canary -> dev · hb-20261220-02, left open: F-650 is FIXED and its verdict is the next tester round's. Next free
+       number F-651. Released: 0.63.6; dev stages nothing.
+     Now live from main: the payload's edits to two workflow files (Node 24 in both, the two schedule suites in
+       validate-plugin.yml) and the dependabot.yml comment naming 24 (comment only; no policy change).
+     GitHub Release: https://github.com/BradleyDB/gs-admin-cli-docs/releases/tag/v0.63.6 (Latest; notes = the 0.63.6
+       CHANGELOG entry behind .github/release-intro.md).
+     Consumer refresh: claude plugin marketplace update gs-admin-cli-docs; claude plugin update
+       gs-superadmin@gs-admin-cli-docs.
+     Carried forward: F-650's verdict (next tester round; judge already measured green on the matrix); the seven
+       DEFERRED (past 0.63.6), back at the next ceremony or at their triggers (F-624: the next change to the
+       transport's retry rule; F-643, F-644: the next guard change); the owner's ruling on the two held LOW notes;
+       gs-fortress F-040 (its read of the new re r schedules reader-shapes row) and its close-out --release items;
+       the retro, by the owner's word. -->
 
 <!-- builder 2026-12-14 (homes for the live sections after release 0.63.5; no status changed):
      All seventeen live sections read DEFERRED (past 0.63.5) and each has a builder round that names it in its
