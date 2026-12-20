@@ -4007,6 +4007,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-647 — OPEN
+Reported: 2026-12-20 (builder)
+Severity: polish — a Known CLI issues line in the operating model; the absent mark the plugin writes is right
+Source: Noticed (hb-20261220-01), S-V verdict comment on PR #94, item 3
+What: No CLI read tells a report in the Report Builder trash bin from a live one: rp describe answers deleted: false and rp run-saved still runs it
+Repro: Trash a saved report in Report Builder; gs-admin --json rp describe on its id answers "deleted": false and rp run-saved runs it; only rp list leaves it out.
+Expected: templates/operating-model.md Known CLI issues names it: only the report list tells a trashed report from a live one; trust manifest.mjs absent's mark over a describe.
+
 ## F-646 — OPEN
 Reported: 2026-12-20 (builder)
 Severity: polish — the rule docs land on a later refresh; nothing shipped is wrong, the skill's sentence over-promises
