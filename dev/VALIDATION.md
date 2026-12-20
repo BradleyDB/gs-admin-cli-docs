@@ -7176,3 +7176,16 @@ matched block `mergeMatched = matched.filter((r) => typeof r.takenFrom === "stri
 when it is non-zero are the rows counted and the design added to `takenFromDesigns` (the work list's
 source); `takenFromFieldsToAsk` still counts every merge row of that design (`out.rows`), which prices
 the full re-run as R32 says. Singular form at `n === 1`; "re-run this design" at one design.
+
+Arm 2 — PASS. Wording: the owner was shown both forms quoted from tenant-deps.mjs (several rows:
+"Data designs: 2 fields in this report, in 2 design(s), come from merge tasks. To save time, they
+weren't looked up one by one. Each was copied from the task it came from. …"; one row: "Data designs:
+1 field in this report comes from a merge task. To save time, it wasn't looked up on its own. It was
+copied from the task it came from. … re-run this design (about N seconds here): …"). Owner's word,
+2026-12-19: "Accept both". Walk (deps-report, model-invoked, run in this session): `gs-admin whoami`
+named the production base URL, slug `prod` from its manifest (no token used); terms file
+`{"objects": ["company"], "fields": ["SfdcAccountId"]}`, `--no-live`; `tenant-deps.mjs --kb prod
+--terms-file … --report prod/reports-adhoc` exit 0, report `tenant-deps-2026-12-20-6.md`, 12 caveats,
+no warnings; Data designs 98 scanned, 61 matched, 500 rows. The report holds 0 merge-caveat lines,
+0 "taken from task" rows, 0 "merge task" mentions, and no `-6-merge-` work list was written beside it.
+The skill's step 5 summary was printed.
