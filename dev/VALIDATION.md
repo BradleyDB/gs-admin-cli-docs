@@ -7189,3 +7189,12 @@ named the production base URL, slug `prod` from its manifest (no token used); te
 no warnings; Data designs 98 scanned, 61 matched, 500 rows. The report holds 0 merge-caveat lines,
 0 "taken from task" rows, 0 "merge task" mentions, and no `-6-merge-` work list was written beside it.
 The skill's step 5 summary was printed.
+
+Arm 3 — PASS. document-domain-notes.md § Data Designs, "A design costs" (L259–L268): "At the shipped
+defaults (4 calls in flight, merge fields derived; 2026-12-19, production, CLI 1.0.14): 98 designs in
+about 23.5 minutes (2861 calls, 0.49 s a call), and 69 of them re-run with `--merge-fields full` in
+821 s." Checked against L-V's ledger entry (the independent source: 98 designs, 2861 calls, about
+1410 s, 0.49 s a call; 69 designs 821 s). The pre-`15a17c5` text "more than one token's hour on its
+own: run it after the other domains, expect to log in again" is gone; it now reads "A domain of a
+hundred designs fits in one token's hour; still run it after the other domains, so that a re-login,
+if one comes, falls at the end and the loop resumes."
