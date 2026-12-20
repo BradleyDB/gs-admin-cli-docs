@@ -204,10 +204,15 @@ file's prefix format.) Build step 3's plan table the same way.
    schedule object exists" (measured live 2026-07-25: null on all 67 SCHEDULE-type rules
    of one tenant, 32 of them active). The catalog DOES carry two schedule read commands —
    `re r schedules --id` (the schedules configured on a rule) and `re r test-schedule` (a
-   CRON preview) — but `re r schedules` returned an EMPTY list for every rule tested at CLI
-   1.0.9, including active SCHEDULE-type rules (measured on one tenant; a tenant whose rules
-   carry individual non-chain schedules may differ), so the filter is the read surface that
-   actually answers the question. `--search` matches substrings — ignore
+   CRON preview). `re r schedules` returned an EMPTY list for every rule tested at CLI
+   1.0.9. At CLI 1.0.14 it answers in full: every rule of one production tenant was read on
+   2026-12-19, and 45 of 904 carried a schedule, 8 of them with no `nextScheduledRun` in the
+   rule's describe. A rule in a chain answers an empty list and names the chain; a rule
+   deleted from the tenant also answers an empty list, so read it only for a rule whose
+   describe succeeded. It is an equal check beside the filter: run
+   `gs-admin --json re r schedules --id <id>` and a non-empty `data` means a schedule exists.
+   The knowledge base's rule doc carries the same answer in its `Runs and schedule` section,
+   as of that section's read date. `--search` matches substrings — ignore
    rows whose `ruleId` differs — and only a sweep that ends `reconciled` (or `unverified`
    with its disclaimer carried, per the canon; `re r list` carries a total, so expect
    `reconciled`) has searched every page; a non-zero verdict has not proved the rule

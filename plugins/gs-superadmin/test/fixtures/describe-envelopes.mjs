@@ -90,7 +90,7 @@ export const chainDescribe = (opts = {}) => ({
 const BASIC_FIELDS = (cron, tz, start, end = "—") => [
   { label: "Frequency", value: "—" }, { label: "Run", value: "Once at 05:00" }, { label: "Cron", value: cron },
   { label: "Timezone", value: tz }, { label: "Start", value: start }, { label: "End", value: end },
-  { label: "Past runs also", value: "no" }, { label: "Email alerts", value: "failure: ops@acme.example" }, { label: "Skip write locks", value: "no" },
+  { label: "Past runs also", value: "no" }, { label: "Email alerts", value: "failure: cs@acme.com" }, { label: "Skip write locks", value: "no" },
 ];
 /**
  * `re r schedules --id` answers (bus F-623), as the CLI returns them. The
@@ -111,7 +111,7 @@ export const ruleSchedules = (shape, opts = {}) => {
     fields: [
       { label: "Cron", value: "0 45 10 1/1 * ? *" }, { label: "Cadence", value: "—" }, { label: "Timezone", value: "UTC" },
       { label: "Start", value: "Nov 21, 2025, 18:44 UTC" }, { label: "End", value: "Dec 15, 2025, 18:44 UTC" },
-      { label: "Past runs also", value: "no" }, { label: "Email alerts", value: "failure: ops@acme.example" }, { label: "Skip write locks", value: "no" },
+      { label: "Past runs also", value: "no" }, { label: "Email alerts", value: "failure: cs@acme.com" }, { label: "Skip write locks", value: "no" },
     ],
   };
   const data = shape === "basic" ? [basic] : shape === "two" ? [basic, advanced] : [];

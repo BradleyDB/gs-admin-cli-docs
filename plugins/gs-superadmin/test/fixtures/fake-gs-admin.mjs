@@ -299,6 +299,7 @@ function lastLoggedCall() {
   const lastLine = (p) => (existsSync(p) ? readFileSync(p, "utf8").split("\n").filter(Boolean).pop() ?? null : null);
   if (E.FAKE_SPAWN_LOG) return lastLine(E.FAKE_SPAWN_LOG);
   if (E.FAKE_DD_LOG) { const l = lastLine(E.FAKE_DD_LOG); try { return l === null ? null : JSON.parse(l).join(" "); } catch { return null; } }
+  if (E.FAKE_SCHEDULE_LOG) { const l = lastLine(E.FAKE_SCHEDULE_LOG); try { return l === null ? null : JSON.parse(l).join(" "); } catch { return null; } }
   return null;
 }
 

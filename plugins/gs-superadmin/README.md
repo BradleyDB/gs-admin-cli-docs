@@ -144,11 +144,14 @@ topic relevant to the task at hand.
 
 ```
 /gs-superadmin:refresh
-/gs-superadmin:refresh --document --days 14
+/gs-superadmin:refresh --document --budget 100
 ```
 
-Looks back to the last refresh and marks changed assets stale. Pass `--document` to also
-re-document them (fingerprint-gated: unchanged payloads aren't rewritten).
+Lists every domain whole and marks changed assets stale. It also marks rules whose
+schedule changed, and marks assets the tenant no longer lists as gone: their docs stay,
+and the reports leave them out. Pass `--document` to also re-document what changed
+(fingerprint-gated: unchanged payloads aren't rewritten). Each rule doc says when its run
+dates were read, and the operating model works out when a rule was due from its schedule.
 
 ## Audit naming conventions
 

@@ -114,6 +114,28 @@
 // change from ONE describe per entry — it saves the doc write and the
 // doc-churn, not the describe call itself.
 //
+// Rule schedules (bus F-623; owner rulings R14, R33 and R34 of the
+// one-process-describe program). When the describe command resolves to a
+// row of doc-lib's RULE_SCHEDULE_READS (`re r describe`), every rule whose
+// describe in this run SUCCEEDED and is not a Power List gets one more call,
+// `re r schedules --id <id>` — gated on its own resolution like the
+// designer's dependency check, asked as its describe settles so both calls of
+// an entry overlap with the rest. A deleted rule answers that read with an
+// empty list, so it is never asked without a describe that succeeded. The
+// answer's canonicalFingerprint is recorded BESIDE the content fingerprint
+// (mark --schedule-fingerprint), never inside it (frozen contract C-4), and
+// --if-changed skips a rule only when both match: a schedule change is an
+// edit, a run is not, and an entry with no schedule recorded (documented
+// before this) is documented once. A failed or unreadable schedules answer
+// fails the ENTRY (no doc written on no evidence); a dead token stops the run.
+// Every raw doc whose payload carries a row of doc-lib's RUN_STATE_FIELDS (a
+// rule, a rule chain) gets the run snapshot section between its bullets and
+// its JSON (renderRunSnapshot; the read date is the provenance line's). The
+// summary's ADDITIVE `schedulesRead` (present only when the read applies)
+// counts the rules whose schedules were read and accepted. A rule whose
+// schedule changed while nothing listed it stale is found by
+// scripts/schedule-check.mjs (refresh step 3c), which marks it stale.
+//
 // {id} / {name} tokens in --command are substituted per entry as real argv —
 // no shell is ever involved, so pipes and spaces in asset names are safe, and
 // the Windows .cmd-shim ENOENT trap never applies (the CLI's JS entry is
@@ -243,7 +265,9 @@
 //   { requested, ran, fellBack, fallbackWhy, calls: { spawn, process }, processStarts, overlap, resent }
 // `requested` is the switch's value; `ran` the route the run settled on (null
 // when no call settled it: nothing was selected, or every call failed its
-// spawn or could only be spawned); `fellBack` true with `fallbackWhy` when a
+// spawn or could only be spawned; "spawn" from the start when the switch asks
+// for the spawn route — requested "spawn" is never a fallback, bus F-633;
+// the skills read all of this by setup Phase 5's one rule); `fellBack` true with `fallbackWhy` when a
 // run asked for the process and spawned instead; `calls` the CLI calls per
 // route, the run's first call counted once on each; `processStarts` the
 // long-lived processes started, restarts included; `overlap` the calls the

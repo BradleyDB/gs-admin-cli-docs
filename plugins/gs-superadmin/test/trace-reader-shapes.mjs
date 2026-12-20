@@ -72,7 +72,11 @@ import { parseJourneyDoc } from "../scripts/jo-report.mjs";
 import {
   renderTemplateDoc, collectScorecardMeasures, parseLiveDepsAreas, depsCaptureReadiness,
   findItemsArray, extractIds, decideEntryArray, renderProgramDoc, designerTaskFieldLabels, designInboundFromPayload,
+  ruleSchedulesFromPayload, renderRunSnapshot,
 } from "../scripts/doc-lib.mjs";
+import { ruleSchedules, chainDescribe } from "./fixtures/describe-envelopes.mjs";
+// The run snapshot over one describe (F-623), as describe-batch renders it with no schedules read.
+const snapshotOf = (/** @type {*} */ p) => renderRunSnapshot({ payload: p, schedulesRead: false, readAt: "2026-01-01T00:00:00.000Z" });
 import { ROW_READERS, buildQuery, rpRunArgv, schemaTypes, listedPrograms, listHasMore, describedProgram } from "../scripts/engagement.mjs";
 import { NON_CONTENT_LINK_RULES } from "../scripts/engagement-query.mjs";
 import { buildTenant, answer } from "./fixtures/engagement/acme-tenant.mjs";
@@ -194,6 +198,8 @@ const ENTRIES = [
     calls: [
       { reader: "extractRuleUsages", mode: "object", fn: extractRuleUsages },
       { reader: "extractPowerList", mode: "object", fn: extractPowerList },
+      // F-623: the doc's run snapshot reads the rule's run state (doc-lib RUN_STATE_FIELDS) and its type
+      { reader: "renderRunSnapshot", mode: "object", fn: snapshotOf },
     ],
     fixtures: [FX.RULE_EXT, FX.RULE_SC_LEVEL, FX.RULE_ALIAS, FX.RULE_INACTIVE, FX.RULE_CALLOUT, FX.RULE_MIXED, FX.RULE_DOLLAR, FX.RULE_POWER_LIST],
     floor: [
@@ -207,10 +213,10 @@ const ENTRIES = [
   },
   {
     command: "re c describe",
-    readers: ["relationships-build.mjs chain walk (spawn-traced)"],
+    readers: ["relationships-build.mjs chain walk (spawn-traced)", "doc-lib.mjs renderRunSnapshot (F-623: the chain doc's run snapshot, its run state at the top of data)"],
     modules: ["scripts/relationships-build.mjs"],
-    calls: [],
-    fixtures: [],
+    calls: [{ reader: "renderRunSnapshot", mode: "object", fn: snapshotOf }],
+    fixtures: [chainDescribe(), chainDescribe({ ran: 2, lastRunStatus: "FAILURE" })],
     floor: ["data.chainDetails.tasks[]._ruleName", "data.chainDetails.tasks[].type", "data.chainDetails.tasks[].name"],
   },
   {
@@ -293,6 +299,21 @@ const ENTRIES = [
       "data.references[].collectionId", "data.references[].columnReferences[].displayName",
     ],
     note: "Shape captured live on a sandbox at CLI 1.0.14 (2026-11-28, 20 designs) and fictionalized. `data.eligible` false means the check could not run for the design — unknown, never none. A column is named displayName, then name, then dbName (the CLI's own flattening order).",
+  },
+  {
+    // F-623 (owner ruling R14): each rule's schedules, read beside its describe by
+    // describe-batch and on every refresh by schedule-check, through doc-lib
+    // ruleSchedulesFromPayload. The whole answer is also fingerprinted (the
+    // schedule fingerprint), so every key of it counts toward "changed".
+    command: "re r schedules",
+    readers: [
+      "doc-lib.mjs ruleSchedulesFromPayload (describe-batch calls it on the schedules stdout beside each rule describe; schedule-check.mjs on every refresh)",
+    ],
+    modules: ["scripts/describe-batch.mjs", "scripts/schedule-check.mjs"],
+    calls: [{ reader: "ruleSchedulesFromPayload", mode: "object", fn: (/** @type {*} */ p) => ruleSchedulesFromPayload(p, p?._ruleId) }],
+    fixtures: [ruleSchedules("basic"), ruleSchedules("two"), ruleSchedules("none"), ruleSchedules("chain")],
+    floor: ["data[].kind", "data[].category", "data[].schedule", "data[].fields[].label", "data[].fields[].value", "_partOfChain", "_chainName", "_ruleId"],
+    note: "Shape read from every rule of a production tenant at CLI 1.0.14 (2026-12-19, two reads 40 minutes apart, byte-equal) and fictionalized. `_count` and `message` are not read (the message repeats the rows and names the chain in prose). A deleted rule answers `data: []` too: the readers ask only after a describe that succeeded.",
   },
   {
     command: "cn jobs",

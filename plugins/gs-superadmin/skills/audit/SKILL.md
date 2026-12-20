@@ -150,7 +150,11 @@ id) when that entry is `documented`, carries a `doc_path` (metadata-era entries 
 lack one — treat those like undocumented), and
 `last_verified` is within the freshness TTL (see operating model); otherwise run
 `gs-admin --json re r describe --id <id>` captured to a tmp file via the capture helper
-(step 4's invocation shape) and read only what is needed. Infer the segments from the rule's actions (per the convention's dictionary — e.g.
+(step 4's invocation shape) and read only what is needed. `last_verified` dates the
+rule's definition, not its run dates. If the audit cites when a rule last ran or runs
+next, quote the doc's `Runs and schedule — as read <date>` section with that date (bus
+F-623), never `last_verified`. Skip an entry marked `absent_since`: the tenant no longer
+lists it. Infer the segments from the rule's actions (per the convention's dictionary — e.g.
 CTA actions → `CTA`, load-to-object → `DATA` + object name + operation) and compose a
 proposed conforming name. If the actions are ambiguous, say so rather than guessing.
 

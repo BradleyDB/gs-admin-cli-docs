@@ -251,6 +251,7 @@ node plugins/gs-superadmin/test/tenant-deps.mjs
 node plugins/gs-superadmin/test/er-count.mjs # email-report page-entry counter (GP-B5 DS-29 — shipped from the skill's inline transcription)
 node plugins/gs-superadmin/test/er-gaps.mjs  # email-report gap work-list builder (same DS-29 pair)
 node plugins/gs-superadmin/test/power-list-gaps.mjs # the Power List rule work-list builder (F-487): rule ids from the program docs on disk by the source's ruleId (collection id only as the legacy fallback), classified against the rules domain's inventory, the work list keyed by its recorded idField; failure honesty
+node plugins/gs-superadmin/test/schedule-check.mjs # a rule whose schedule changed is a changed rule (F-623): which documented rules are read (not absent, not a Power List), what is marked stale, the dead-token stop, both routes against the two-way fake CLI
 node plugins/gs-superadmin/test/schedule-due.mjs # when a rule was DUE from the schedule on file (F-623): the Quartz grammar read and refused, due times with start/end and a zone's skipped and repeated hours, the doc round trip, and the differential against answers captured from Gainsight's own evaluator (re r test-schedule)
 node plugins/gs-superadmin/test/capture.mjs # the shipped capture helper: clean-write + normalize encodings, failure honesty, and the shared read-only gate in its capture parameterization (DS-17)
 node plugins/gs-superadmin/test/doc-lib-fixtures.mjs # DIRECT suite for the portability layer + shared helpers (kills the F-113 mutant class at the definition site)

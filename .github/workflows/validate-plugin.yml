@@ -199,6 +199,9 @@ jobs:
       # captured from Gainsight's own evaluator.
       - name: Rule schedule due times (schedule-due.mjs)
         run: node plugins/gs-superadmin/test/schedule-due.mjs
+      # A rule whose schedule changed is a changed rule (F-623), both routes.
+      - name: Rule schedule check (schedule-check.mjs)
+        run: node plugins/gs-superadmin/test/schedule-check.mjs
       # The shipped capture helper (GP-B5 DS-17): clean UTF-8-no-BOM writes,
       # UTF-16/BOM normalize, failure honesty, and the shared read-only gate
       # in its capture-shaped parameterization.

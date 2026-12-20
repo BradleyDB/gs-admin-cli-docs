@@ -147,6 +147,9 @@
         "data.gsRuleMetaActionDetails[]._flatMappings",
         "data.gsRuleMetaActionDetails[].params",
         "data.gsRuleMetaActionDetails[].source",
+        "data.lastRunDate",
+        "data.lastRunStatus",
+        "data.nextScheduledRun",
         "data.ruleDetails",
         "data.ruleDetails.*",
         "data.ruleDetails._configTasks",
@@ -160,6 +163,9 @@
         "data.ruleDetails._flatMappings[].tgtField",
         "data.ruleDetails._flatMappings[].tgtObject",
         "data.ruleDetails.active",
+        "data.ruleDetails.lastRunDate",
+        "data.ruleDetails.lastRunResult",
+        "data.ruleDetails.nextScheduledRun",
         "data.ruleDetails.ruleId",
         "data.ruleDetails.ruleName",
         "data.ruleDetails.ruleType",
@@ -398,7 +404,13 @@
         "data.gsRuleMetaActionDetails[]._flatMappings",
         "data.gsRuleMetaActionDetails[].params",
         "data.gsRuleMetaActionDetails[].source",
+        "data.lastRunDate",
+        "data.lastRunStatus",
+        "data.nextScheduledRun",
         "data.ruleDetails._flatMappings[].srcField{}.data",
+        "data.ruleDetails.lastRunDate",
+        "data.ruleDetails.lastRunResult",
+        "data.ruleDetails.nextScheduledRun",
         "data.ruleDetails.taskDetails[]._connType",
         "data.ruleDetails.taskDetails[]._flatMappings",
         "data.ruleDetails.taskDetails[]._object",
@@ -430,7 +442,7 @@
       "floorMissing": [],
       "probes": {
         "fixtures": 8,
-        "runs": 680,
+        "runs": 720,
         "unprobed": 0
       }
     },
@@ -454,7 +466,8 @@
         ]
       },
       "readers": [
-        "relationships-build.mjs chain walk (spawn-traced)"
+        "relationships-build.mjs chain walk (spawn-traced)",
+        "doc-lib.mjs renderRunSnapshot (F-623: the chain doc's run snapshot, its run state at the top of data)"
       ],
       "modules": [
         "scripts/relationships-build.mjs"
@@ -472,6 +485,10 @@
         "data.*._ruleName",
         "data.*.type",
         "data._ruleName",
+        "data.lastRunDate",
+        "data.lastRunStatus",
+        "data.nextScheduledRun",
+        "data.ruleDetails",
         "data.type",
         "type"
       ],
@@ -496,6 +513,7 @@
         "data.*._ruleName",
         "data.*.type",
         "data._ruleName",
+        "data.ruleDetails",
         "data.type",
         "type"
       ],
@@ -517,8 +535,8 @@
       ],
       "floorMissing": [],
       "probes": {
-        "fixtures": 0,
-        "runs": 53,
+        "fixtures": 2,
+        "runs": 67,
         "unprobed": 0
       }
     },
@@ -1507,6 +1525,70 @@
       "probes": {
         "fixtures": 3,
         "runs": 26,
+        "unprobed": 0
+      }
+    },
+    {
+      "command": "re r schedules",
+      "catalog": {
+        "id": "rules-engine:rules:schedules",
+        "actionKey": "list-rule-schedules",
+        "mcpTool": "rules_engine_list_rule_schedules",
+        "endpoints": [
+          {
+            "name": "eventSchedules",
+            "method": "GET",
+            "path": "/v1/api/eventrule/{{ruleId}}/{{jobType}}/schedules"
+          },
+          {
+            "name": "chainExternalIds",
+            "method": "GET",
+            "path": "/v1/rulesengine/workflow/getexternalids"
+          }
+        ]
+      },
+      "readers": [
+        "doc-lib.mjs ruleSchedulesFromPayload (describe-batch calls it on the schedules stdout beside each rule describe; schedule-check.mjs on every refresh)"
+      ],
+      "modules": [
+        "scripts/describe-batch.mjs",
+        "scripts/schedule-check.mjs"
+      ],
+      "keys": [
+        "_chainName",
+        "_partOfChain",
+        "_ruleId",
+        "data",
+        "data[].category",
+        "data[].fields",
+        "data[].fields[].label",
+        "data[].fields[].value",
+        "data[].kind",
+        "data[].schedule"
+      ],
+      "walks": [],
+      "enumerated": {},
+      "alternates": {},
+      "alternatesUnmeasured": [],
+      "recognized": [],
+      "embedded": [],
+      "pluginAuthored": [],
+      "pluginKeys": [],
+      "floor": [
+        "_chainName",
+        "_partOfChain",
+        "_ruleId",
+        "data[].category",
+        "data[].fields[].label",
+        "data[].fields[].value",
+        "data[].kind",
+        "data[].schedule"
+      ],
+      "floorMissing": [],
+      "note": "Shape read from every rule of a production tenant at CLI 1.0.14 (2026-12-19, two reads 40 minutes apart, byte-equal) and fictionalized. `_count` and `message` are not read (the message repeats the rows and names the chain in prose). A deleted rule answers `data: []` too: the readers ask only after a describe that succeeded.",
+      "probes": {
+        "fixtures": 4,
+        "runs": 40,
         "unprobed": 0
       }
     },
@@ -3431,6 +3513,7 @@
       "scripts/plugin-link.mjs",
       "scripts/relationships-build.mjs",
       "scripts/render-cheatsheet.mjs",
+      "scripts/schedule-check.mjs",
       "scripts/tenant-deps.mjs"
     ]
   },
