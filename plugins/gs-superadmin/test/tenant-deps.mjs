@@ -1653,6 +1653,15 @@ check("e2e: blank term → exit 1", emptyTerm.status === 1, emptyTerm.stderr?.sl
   const dupArr = extractDesignerUsages(DESIGNER_DUP).rows.find((r) => r.usage === "show field" && /task "Merge"/.test(r.detail) && r.fieldLabel === "ARR");
   check("Merge tasks (reader): a merge field whose label the source task shows more than once is label-only with reason merge-source-missing — never the first source field's name (review, 2026-12-19)",
     !!dupArr && dupArr.fieldName === null && dupArr.fieldNamesReason === "merge-source-missing" && dupArr.takenFrom === "t1", dupArr);
+  // The same, when the duplicated label's own detail is not on file but ANOTHER source field's detail carries that
+  // display name: still label-only (the up-front check; the loop's own guard never sees this case).
+  const { ARR: arrRows, ...t1Others } = dupKb.fieldDetails.t1;
+  const DESIGNER_DUP2 = { ...DESIGNER_DERIVED, data: { ...DESIGNER_DERIVED.data, _kb: { ...dupKb,
+    fields: { ...dupKb.fields, t1: { ...dupKb.fields.t1, ARR: { ...dupKb.fields.t1.ARR, status: "failed", error: "exit 1: boom", duplicates: 1 }, "ARR Max": { status: "ok", source: "show" } } },
+    fieldDetails: { ...dupKb.fieldDetails, t1: { ...t1Others, "ARR Max": arrRows } } } } };
+  const dupArr2 = extractDesignerUsages(DESIGNER_DUP2).rows.find((r) => r.usage === "show field" && /task "Merge"/.test(r.detail) && r.fieldLabel === "ARR");
+  check("Merge tasks (reader): a duplicated source label stays label-only even when another source field's detail carries that display name",
+    !!dupArr2 && dupArr2.fieldName === null && dupArr2.fieldNamesReason === "merge-source-missing", dupArr2);
   check("Merge tasks (reader): the extract task's own rows are unchanged by the shortcut (what the merge does not touch reads exactly as before)",
     JSON.stringify(der.rows.filter((r) => /task "Companies"/.test(r.detail))) === JSON.stringify(out.rows.filter((r) => /task "Companies"/.test(r.detail))), null);
   check(
