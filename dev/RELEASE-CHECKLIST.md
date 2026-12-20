@@ -144,9 +144,14 @@ lines, never fenced blocks (F-328).
 - [ ] Ledgers that track this program: the handoff plan's session ledger line (if a
       program is in flight). (No project-memory chronicle exists; the clause that named
       one was removed, F-490.)
-- [ ] Consumer refresh reminder — BOTH commands, in order:
-          claude plugin marketplace update <marketplace>
-          claude plugin update gs-superadmin@<marketplace>
+- [ ] Consumer refresh — RUN both commands, in order, once the GitHub Release is up
+      (Bradley, 2026-12-20: after a cut the builder runs them, so this machine is on the
+      new release; not a reminder handed to him):
+          claude plugin marketplace update gs-admin-cli-docs
+          claude plugin update gs-superadmin@gs-admin-cli-docs
+      Then `claude plugin list` shows gs-superadmin at X.Y.Z; quote that line in the
+      release note. Running sessions pick the update up on restart (or /reload-plugins).
+      The terminal tester launch (--plugin-dir on the checkout) is unaffected.
 - [ ] Anything that reads its config from main is now live (Dependabot reads
       dependabot.yml from the default branch — a policy change on dev activates only
       at this point; say so if one shipped).
@@ -172,6 +177,6 @@ lines, never fenced blocks (F-328).
            <nothing | versions>.
          Now live from main: <Dependabot policy / workflow change | nothing>.
          GitHub Release: <url> (notes = the CHANGELOG entries since the previous tag).
-         Consumer refresh: claude plugin marketplace update <mp>; claude plugin update
-           gs-superadmin@<mp>.
+         Consumer refresh: RUN by the builder — marketplace update + plugin update;
+           claude plugin list reads gs-superadmin <X.Y.Z>.
          Carried forward (not in this release): <items, or none>. -->
