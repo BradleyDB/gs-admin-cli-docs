@@ -4125,7 +4125,7 @@ Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — take
 Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — measured again on production and ruled: the default of 4 stays (owner ruling R28, card "Keep 4 (Recommended)"). CLI 1.0.14, the same 12-month pull with health: 0 server timeouts in 7 passes (three at 4, three at 3, one at 1) and 0 in one real dashboard refresh at 4; with 2026-12-13's one refresh, 1 in 8 production pulls at 4. Times: about 91 s at 4, 114 s at 3, 307 s at 1.
 Judge: the pull route judge's new retries line (F-626) read on every pass: no "timed out" retry on any of the seven; the refresh's stderr held no "timed out: trying once more" line.
 
-## F-628 — FIXED
+## F-628 — VERIFIED
 Reported: 2026-12-13 (builder)
 Severity: polish — clutter only: no call is made and the timestamped run id is never reused
 Source: P-V verdict report (PR 88 comment), Noticed 3, hb-20261213-01
@@ -4137,6 +4137,7 @@ Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN poli
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
 Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — checkPullSettings reads the route switch and the overlap setting before the run directory is made, on the engine's pull verbs and its account timeline, and dashboard.mjs reads them first on every verb that can plan or pull (before a lock, a save or a run directory). A third instance of the class, found by the round's review before the handoff: describe-batch's own GS_SUPERADMIN_DESCRIBE_OVERLAP (new this round), which a refresh's re-documentation child refused only after the lock and the plan; dashboard.mjs now reads it up front with the other two.
 Judge: arms for overlap 5, route mcp and describe overlap 16: the plan and the account timeline exit 1 naming the variable with no run directory left; a refresh exits naming it with no call, no lock, no run directory and the saved spec unchanged. Mutants E6, E7 (engine) and B1 (dashboard) KILLED.
+Verified: 2026-12-19 (tester, feat/describe-overlap @ hb-20261219-01) — Arm 5: dashboard.mjs refresh on the production knowledge base's dashboard with GS_SUPERADMIN_DESCRIBE_OVERLAP=16 and with GS_SUPERADMIN_CLI_OVERLAP=5: exit 1, each error names its variable and range; the dashboard files (md5), the engagement run directories and every lock file unchanged.
 
 ## F-627 — VERIFIED
 Reported: 2026-12-13 (builder)
