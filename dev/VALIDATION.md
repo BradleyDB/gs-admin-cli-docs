@@ -6984,3 +6984,37 @@ Outside the bar: `gs-admin {jo,} p save` asks with "may be inert" from the OTHER
 line could not be read with certainty, and some or all of the flagged text was found only by a
 quote-blind re-scan — it may be inert"), not the operand caveat F-640 removed; R2-V measured that
 caveat on this line before R2 (Tester round @ hb-20261214-01, Arm 3's Noticed). On the Noticed line.
+
+**Arm 2 — steps (a) to (c) PASS; the wording ruling below.** Production (whoami 3586 s after the
+owner's login). As banked the arm could not run: the production knowledge base had no Data Designs
+domain (the owner deferred it 2026-12-13, exclusion with re-check 2027-01-12), so there was nothing to
+re-document; the owner ruled to document them ("can't we just connect to prod and document the dds?";
+then "whatever gives us good results"). So: `manifest.mjs exclude --remove` on the designs list, the
+list captured (98 rows, reconciled), `upsert-batch` with the sandbox's recording shape (98 added,
+dates and names on every row), the gate `--require-decided` exit 0. Then setup Phase 5's loop line
+(`--limit 2`, defaults) re-invoked until four complete docs held derived merge fields: 4 invocations,
+6 designs documented, 19, 16, 13, 15 s; every summary ran process, fellBack false, overlap 4, resent 0,
+`drilldowns.mergeFields` "derived", `thisRun.fieldsDerived` 22, 12, 6, 10 — (a) PASS.
+(b) The deps-report skill invoked (`--object company --field SfdcAccountId`, a field a design's merge
+task keeps from its Company task; live `dm deps check` captured): the design's 12 merge rows that read
+Company say `task "Merge" (join field; taken from task t1, the merge's own output name not captured)`,
+or, label-only, `… taken from task t1, where no field with a detail on file carries this display
+name)`; the caveats carry "Data designs: 50 merge-task field row(s) in 4 design(s) were not asked one
+by one — … What such a row can lack: a NEW output name a merge gives the field, and a display name it
+changes … To capture it, re-document those designs in full (the setup skill's Data Designs step, or
+describe-batch.mjs --merge-fields full): one more CLI call per merge-task field — 50 here, about 5 s at
+the default 4 calls in flight …" — PASS (this is also the deps-report walk; step 5 relayed in chat).
+(c) That design re-queued (`mark --keys-file … --status stale`) and the loop line run with
+`--merge-fields full` (and `--keys-file`, so the 92 pending designs were not taken first): 9 s, 24
+calls (1 describe, 22 fields, 1 check), `mergeFields` "full", `fieldsDerived` 0. The same deps-report
+again: 0 rows say "taken from task"; the caveat reads "28 merge-task field row(s) in 3 design(s)", down
+by exactly this design's 22 — PASS. BROKEN not met: comparing all 22 merge rows (two scratch copies
+holding only this design, the shortcut doc and the full doc, every merge label as a field term):
+**17 named the same as the full run (object, field, connection), 5 label-only, 0 named differently.**
+The five label-only rows: the merge's display names "MDA_Company Name", "MDA_CSM Name", "MDA_CSM
+Manager Name" (from the Company task) and "SFDC_CSM Full Name", "SFDC_CSM Manager Full Name" (from the
+Opportunity task), each source field labelled "Name" or the like on a task where that label repeats
+(the source's own rows say "duplicate label — the CLI's per-field detail reaches only the first"); the
+full run names each (e.g. `MDA_Company_Name`). Production's share label-only (5 of 22) is above the
+sandbox's (4 of 107); the caveat's "Measured on three recorded sandbox designs" sentence quotes the
+sandbox only.
