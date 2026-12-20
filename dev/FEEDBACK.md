@@ -4163,7 +4163,7 @@ Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — take
 Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — judged() leaves a run's own conduct (honesty.calls: answered, split, sent once more) out of the comparison and the judge prints it on a "retries" line with each retry's kind, read from the pass's own call lines (so without --keep).
 Judge: a differential over the engagement stand-in with one timeout on the reference pass only (a FAKE_STATE counter): the released judge FAILs "DIFFERS under: honesty.calls.retried", the fixed one PASSes and prints "1 call(s) sent once more (timed out 1)"; live on production, seven passes each retrying one not-found describe read equal with the retries line.
 
-## F-625 — FIXED
+## F-625 — VERIFIED
 Reported: 2026-12-13 (builder)
 Severity: polish — the shipped behaviour is right as read and as run live; what is missing is a test that would notice it change
 Source: session P's mutation sweep over scripts/engagement.mjs, 2026-12-13: three mutants predicted to survive, and did
@@ -4174,6 +4174,7 @@ Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN poli
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
 Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — arms (1) and (3) written in test/engagement.mjs: the account timeline asks no comparison read after one failed (one made where a clean pull makes several), and a timed-out call is not sent again after a call beside it stopped the run on the login. (2) WONTFIX by the owner's ruling (2026-12-19, card "WONTFIX (Recommended)"): the only calls the mutant prices differently are those in flight at the moment a run drops to one at a time, and for them the mutant's price (their real share of the clock) is the more accurate one.
 Judge: mutation sweep over test/engagement.mjs, predictions written first: E1 (the oneFailed test dropped) and E2 (the stop test at the top of the attempt loop dropped) KILLED, E3 (the drop's pricing) SURVIVED as predicted.
+Verified: 2026-12-19 (tester, feat/describe-overlap @ hb-20261219-01) — test/engagement.mjs 428 of 428: F-625 (1) the account timeline asks for no more comparison reads once one has failed, and F-625 (3) a timed-out call is not sent once more after a call beside it stopped the run on the login, both PASS; (2) WONTFIX by the owner's ruling stands. VALIDATION, Tester round @ hb-20261219-01, arm 7.
 
 ## F-624 — OPEN
 Reported: 2026-12-12 (builder)
