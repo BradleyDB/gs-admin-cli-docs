@@ -4113,7 +4113,7 @@ Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — take
 Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — a resumed pull whose route is still undecided at the facts settles it first on a read that cannot move: the delivery log's schema, asked again through the transport (the run already holds the answer), said on its own line; a decided run or a spawn makes no such call.
 Judge: the resume arm: the run's first call on the long-lived process is the delivery log's schema (no report run), right after the same call by a CLI start, the run stays on the process and says so; mutant E4 KILLED. Live: a real production refresh (a resumed plan directory) ran on the process route with no fallback.
 
-## F-629 — FIXED
+## F-629 — VERIFIED
 Reported: 2026-12-13 (builder)
 Severity: polish — each timed-out read is sent once more and answers; no figure is wrong, a refresh runs about 36 s longer
 Source: P-V verdict report (PR 88 comment), Noticed 4, hb-20261213-01; owner ruling 2026-12-13: Keep 4, measure later
@@ -4124,6 +4124,7 @@ Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN poli
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
 Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — measured again on production and ruled: the default of 4 stays (owner ruling R28, card "Keep 4 (Recommended)"). CLI 1.0.14, the same 12-month pull with health: 0 server timeouts in 7 passes (three at 4, three at 3, one at 1) and 0 in one real dashboard refresh at 4; with 2026-12-13's one refresh, 1 in 8 production pulls at 4. Times: about 91 s at 4, 114 s at 3, 307 s at 1.
 Judge: the pull route judge's new retries line (F-626) read on every pass: no "timed out" retry on any of the seven; the refresh's stderr held no "timed out: trying once more" line.
+Verified: 2026-12-19 (tester, feat/describe-overlap @ hb-20261219-01) — Arm 4, sandbox, passes at 1, 2, 3 and 4 in flight: no timed out, trying once more line and no retried call at any setting; the ruling R28 (keep 4) is recorded in the Fix line.
 
 ## F-628 — VERIFIED
 Reported: 2026-12-13 (builder)
