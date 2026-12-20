@@ -22,11 +22,11 @@ its landing.
   changed; `--if-changed` re-documents it even when nothing else did. A rule that only ran
   is still skipped. **One-time cost after updating:** no rule has a schedule on file yet,
   so the first refresh marks every documented rule (not Power Lists) stale and the next
-  documentation pass re-documents each once. Measured on one production tenant: 904 rules'
-  schedules read in about 95 s.
+  documentation pass re-documents each once. Measured on one production tenant: about 0.1 s a
+  rule's schedule, so about 2 minutes per thousand rules.
 - **A rule chain re-documents once** on its first `--if-changed` run: its last-run and
-  next-run dates no longer count as content (frozen contract C-4 amended; they moved on 12 of
-  19 production chains over five days, never between two back-to-back reads).
+  next-run dates no longer count as content (frozen contract C-4 amended; they moved on most
+  of one production tenant's chains over five days, never between two back-to-back reads).
 - **"When did this rule last run?"** The operating model now answers in three parts: what
   is on file with its read date, when the rule was due from its schedule (worked out by the
   new `schedule-due.mjs`, no tenant call), and the offer of a tenant read, because the

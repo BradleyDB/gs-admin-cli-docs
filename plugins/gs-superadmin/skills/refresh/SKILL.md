@@ -72,8 +72,8 @@ workspace-wide "last refresh": each domain's stamp is the one its own upsert wro
 **Every domain, rules included, is fetched whole** (owner ruling 2026-12-19, bus F-638). `re
 rules list` takes `--filter-modified-date`, but a recency-filtered list cannot show that a
 rule was deleted, and refresh marks an asset a complete list no longer shows (below). The
-whole rules list is cheap: 364 rules came back in 2 pages in about 3 seconds on one
-production tenant (CLI 1.0.14). The modified-date comparison works the same on a whole list.
+whole rules list is cheap: one page of up to 200 rules comes back in under 2 seconds
+on one production tenant (CLI 1.0.14). The modified-date comparison works the same on a whole list.
 Date flags on other list commands are not a recency filter either. `cn list`'s `--from` and
 `--to` never filtered anything at CLI 1.0.8 and do not exist from 1.0.9. `cn chains` and `cn
 jobs` filter by **created** and **last run** date, not modification. Fetch those
@@ -397,8 +397,8 @@ when the whole pass fits:
 node .gs-superadmin/plugin/scripts/schedule-check.mjs --manifest <slug>/_manifest.json --domain <rules-domain> --limit <n>
 ```
 Price it before running, from the documented rule count. One production tenant (CLI
-1.0.14, 2026-12-19) read 904 rules' schedules in about 95 s, about 0.1 s a rule through
-the batch script's long-lived process. When the CLI starts once per call (the pass's own
+1.0.14, 2026-12-19) read its rules' schedules at about 0.1 s a rule through the batch
+script's long-lived process, about 2 minutes per thousand rules. When the CLI starts once per call (the pass's own
 `cliRoute` reads as setup Phase 5's rule describes), it is about 1.6 s a rule. The
 summary's `leftUnchecked` counts the rules a `--limit` left out: say how many, and that
 the next refresh checks them.

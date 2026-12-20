@@ -441,7 +441,7 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
   const rd = (/** @type {unknown} */ v) => ({ data: { ruleDetails: v } });
   // F-623 (session S, C-4 amended): a rule CHAIN's two run dates, at the top of
   // data where only a chain carries them, are left out too — measured moving on
-  // 12 of 19 production chains over five days, never back to back.
+  // most of one production tenant's chains over five days, never back to back.
   check("fingerprint F-623: a rule chain's run dates are ignored — a chain that ran fingerprints as before it ran",
     fp(chainDescribe()) === fp(chainDescribe({ ran: 1 })) && fp(chainDescribe()) === fp(chainDescribe({ ran: 30 })));
   check("fingerprint F-623: a chain's last run status still counts (a result is not a date), and so does an edit",

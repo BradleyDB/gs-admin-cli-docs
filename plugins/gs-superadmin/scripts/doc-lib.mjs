@@ -946,7 +946,7 @@ export function renderRawDescribeDoc({ name, key, id, core, fenceText, provenanc
 // The rule type of a Power List: a hidden rule a journey program draws its
 // participants from (refresh step 3b). It runs as its program's source, never
 // on a schedule of its own: the schedules read is not asked for it (measured on
-// a production tenant at CLI 1.0.14, 2026-12-19: 0 of 395 carried a schedule;
+// a production tenant at CLI 1.0.14, 2026-12-19: no Power List carried a schedule;
 // the catalog describes the read as "the schedules configured on a Bionic rule").
 export const POWER_LIST_RULE_TYPE = "ADVANCED_OUTREACH_QUERY_BUILDER";
 // The sibling read beside a rule describe (owner ruling R14, 2026-12-12: capture
@@ -964,7 +964,7 @@ export const RULE_SCHEDULE_READS = Object.freeze({
  * payload is not the shape read at the 1.0.14 adoption (never a guessed "no
  * schedule": a shape this reader does not know is a FAILED read, said so).
  * Read from the installed package's answer and measured on a production
- * tenant, 2026-12-19, over every rule (904 answers, two reads 40 minutes apart,
+ * tenant, 2026-12-19, over every rule (two reads 40 minutes apart,
  * byte-equal): `data[]` holds one row per schedule — `kind` (BASIC, ADVANCED,
  * EVENT, S3_UPLOAD), `category` (time-based or event-based), `schedule` (the
  * CLI's title for it) and `fields[]` of {label, value} rows; the root carries

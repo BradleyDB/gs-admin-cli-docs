@@ -206,8 +206,8 @@ file's prefix format.) Build step 3's plan table the same way.
    `re r schedules --id` (the schedules configured on a rule) and `re r test-schedule` (a
    CRON preview). `re r schedules` returned an EMPTY list for every rule tested at CLI
    1.0.9. At CLI 1.0.14 it answers in full: every rule of one production tenant was read on
-   2026-12-19, and 45 of 904 carried a schedule, 8 of them with no `nextScheduledRun` in the
-   rule's describe. A rule in a chain answers an empty list and names the chain; a rule
+   2026-12-19, and about one rule in twenty carried a schedule, a few of them with no
+   `nextScheduledRun` in the rule's describe. A rule in a chain answers an empty list and names the chain; a rule
    deleted from the tenant also answers an empty list, so read it only for a rule whose
    describe succeeded. It is an equal check beside the filter: capture it through the
    shipped helper,
