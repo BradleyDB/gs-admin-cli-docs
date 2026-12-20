@@ -6746,3 +6746,89 @@ F-636): **Noticed, polish.** F-636 flips VERIFIED on the banked bars; the caveat
 for the next change to the guard and does not block the cut.
 
 **Verdict: F-636 VERIFIED @ hb-20261214-01** (all three arms pass their banked bars).
+
+## Describes and Data Designs side by side, the merge-task shortcut, repeat starts, and the polish batch: the tester's arms (banked 2026-12-19, builder, session L, branch feat/describe-overlap, PR #93; verdict at the token this branch's handoff mints, on the branch)
+
+Round type: ACCEPTANCE for three new mechanisms (describes and Data Design calls in flight on
+one CLI process; a merge task's fields taken from its source task; the version check skipped on
+repeat CLI starts), and re-verification for the polish batch (F-624 to F-629, F-631, F-632,
+F-634, F-640, F-641). Probe past the builder's list on the three mechanisms; on the polish
+batch, deliver the verdicts against the bars below and stop.
+Changed skills to walk, both model-invoked: setup (Phase 5: the calls-in-flight paragraph, the
+--base-url refusal, the Data Designs merge-task note) and deps-report (the merge-task caveat
+relay). Launch from the consumer workspace with --plugin-dir on C:\wt-l (the tester package).
+
+### Arm 1 — describes side by side on the sandbox (F-624 part 1)
+Tenant: sandbox. Login: needed (describes read the tenant). Minutes: 5 (builder, 2026-12-19:
+100 rules 32.5 s at 1, 18.3 s at 4).
+Start when: a fresh `gs-admin login` (the run needs about two minutes of token).
+Steps: in a scratch copy of the sandbox KB's rules domain, re-queue 100 rules and run the
+describe-batch loop line from setup Phase 5 twice: once with GS_SUPERADMIN_DESCRIBE_OVERLAP=1,
+once unset. Read each summary's `cliRoute` and the manifest marks.
+Pass bar: both runs document the same entries with the same marks; the second summary's
+`cliRoute.overlap` is 4 and `ran` is process with no fallback; its wall time is under the first's.
+The doc files are byte-equal apart from their capture time line. BROKEN: a mark that differs, a
+doc for an entry the manifest does not mark, or `overlap` above 4.
+
+### Arm 2 — Data Designs: the merge-task shortcut, its caveat, and the full run (F-624 part 2; owner rulings R17, R24)
+Tenant: sandbox. Login: needed. Minutes: 10 (builder, 2026-12-19: 4 designs, derived, 67 s at 4;
+full, 87 s at 4).
+Start when: Arm 1 done, or a fresh login.
+Steps: (a) re-document 4 designs that hold a merge (join) task with the setup loop as written
+(the default). (b) Invoke deps-report for a field one of those merges keeps. (c) Re-queue one of
+those designs and run the loop again with `--merge-fields full` added, as
+references/document-domain-notes.md "Merge tasks" says; run the same deps-report again.
+Pass bar: (a) the summary's `drilldowns.mergeFields` is "derived" and `thisRun.fieldsDerived` is
+above 0. (b) The merge's rows say "taken from task <id>", and the report's caveats include the
+merge-task caveat naming the count and how to get the rest; the skill relays it.
+(c) `drilldowns.mergeFields` is "full", the design's merge rows carry no "taken from task", and
+the caveat count drops by that design's rows. Ask with the report open: the owner reads the
+caveat's wording and says whether an admin would know what they are missing and how to get it.
+BROKEN: a merge row naming a field the full run does not name for that label.
+
+### Arm 3 — repeat CLI starts skip the version check (F-624 part 3; owner ruling R18)
+Tenant: sandbox. Login: needed. Minutes: 3 (builder: 20 rules on the spawn route 31.4 s released,
+25.5 s with the skip).
+Steps: run 20 rules through describe-batch with GS_SUPERADMIN_CLI_ROUTE=spawn.
+Pass bar: the run documents all 20 with no refusal, and takes less time than 20 times one
+`gs-admin --json re r describe` timed by hand. The first start is not skipped: no arm can show
+that live (an outdated CLI cannot be made on purpose); the suite's version arms hold it.
+
+### Arm 4 — the pull's price on the sandbox at the re-fitted constants (F-627, F-626, F-629)
+Tenant: sandbox. Login: needed. Minutes: 5 (builder, 2026-12-19: a 2-month window, passes at 1
+and 4, 60 s and 28 s).
+Steps: `node build/pull-route-judge.mjs --kb <sandbox kb> --from 2026-10 --to 2026-11 --passes 1,4 --progress`
+from the worktree (C:\wt-l).
+Pass bar: each pass's first progress line's "about N left" is within 1.5 times of the time the
+pass then took (either way); the judge prints a retries line only when a pass retried, with the
+kinds; no "timed out: trying once more" at 4 (F-629). BROKEN: a first line off by more than 1.5
+times. The sandbox was not re-measured at the new constants by the builder: this arm is its
+first reading.
+
+### Arm 5 — refused settings up front, describe overlap included (F-628)
+Tenant: none (refused before any call). Login: not needed. Minutes: 2.
+Steps: on an existing dashboard, run the refresh line from email-engagement with
+GS_SUPERADMIN_DESCRIBE_OVERLAP=16, then with GS_SUPERADMIN_CLI_OVERLAP=5.
+Pass bar: each exits naming its variable, with no lock file, no new run directory and the
+saved dashboard unchanged.
+
+### Arm 6 — the guard's ask for a brace in the first word (F-640)
+Tenant: none. Login: not needed. Minutes: 3.
+Steps: BEFORE running, tell the owner: "a guard prompt will appear for a line that would save a
+journey program; read me its reason and DECLINE it". Then run `gs-admin {j..j}o p save`.
+Pass bar: the owner reports the prompt, and its reason does NOT say the call "may be inert";
+the same line as another command's argument (`echo gs-admin {j..j}o p save`) keeps that caveat
+when fed to the hook alone.
+
+### Arm 7 — the offline instruments and arms of the rest of the batch
+Tenant: none. Login: not needed. Minutes: 2.
+F-632: `node build/flag-layer-judge.mjs` from C:\wt-l prints 14 DROPPED and exits 0.
+F-625, F-631, F-634, F-641: the battery's suites carry their arms (bus Judge lines); read the
+round's Checks line (battery pass) and spot-run one: `node plugins/gs-superadmin/test/cli-transport.mjs`.
+
+### Proof each new check can fail (builder, 2026-12-19)
+Mutation sweeps with prediction files written before each run (local evidence, not committed):
+nine sweeps over the guard, doc-lib, capture, the merge reader, the transport, the dashboard,
+the engine and describe-batch (34 mutants, 32 killed, 2 survived as predicted, 0 mismatch),
+then the order fix and the re-fit (5 of 5 killed) and the review fixes (results in the handoff
+note).
