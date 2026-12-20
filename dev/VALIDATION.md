@@ -7011,11 +7011,11 @@ again: 0 rows say "taken from task"; the caveat reads "28 merge-task field row(s
 by exactly this design's 22 — PASS. BROKEN not met: comparing all 22 merge rows (two scratch copies
 holding only this design, the shortcut doc and the full doc, every merge label as a field term):
 **17 named the same as the full run (object, field, connection), 5 label-only, 0 named differently.**
-The five label-only rows: the merge's display names "MDA_Company Name", "MDA_CSM Name", "MDA_CSM
-Manager Name" (from the Company task) and "SFDC_CSM Full Name", "SFDC_CSM Manager Full Name" (from the
-Opportunity task), each source field labelled "Name" or the like on a task where that label repeats
-(the source's own rows say "duplicate label — the CLI's per-field detail reaches only the first"); the
-full run names each (e.g. `MDA_Company_Name`). Production's share label-only (5 of 22) is above the
+The five label-only rows: three merge display names kept from the design's company task and two
+from its second fetch task, each from a source field whose label repeats on its task (a "Name"
+label shared by two fields; the source's own rows say "duplicate label — the CLI's per-field detail
+reaches only the first"); the full run names each (the merge's own output name). Production's share
+label-only (5 of 22) is above the
 sandbox's (4 of 107); the caveat's "Measured on three recorded sandbox designs" sentence quotes the
 sandbox only.
 Wording ruling (owner, with the report open, 2026-12-19): asked whether an admin would know what they
@@ -7040,3 +7040,68 @@ wording, both commands and the list's content; it cannot pass on the old code). 
 check-stale-facts, typecheck, `claude plugin validate` all pass. The same commit restates setup Phase
 5's batch paragraph (the walk's defect above) and names the two commands in deps-report step 3 and
 document-domain-notes "Merge tasks".
+The rest of production's designs, the same loop line (defaults) in the background: all 98 documented
+in 102 invocations, 2861 calls, about 1410 s in all (0.49 s a call), 0 failed, 0 fallbacks, 0 resent —
+the first production timing of Data Designs (R27 had none). Judge of the tester's wording fix, live:
+report `-4`'s caveat ("1856 fields in 69 design(s) … about 738 seconds here") run exactly as printed:
+`mark` 69 stale, then 75 describe-batch invocations over the work list, every one `mergeFields` "full",
+0 failed, no fallback, 821 s (1.11 times the printed estimate); the next report (`-5`) carries no merge
+caveat, no "taken from task" row and writes no work list. State left in the production knowledge base:
+the Data Designs domain recorded (98 designs, all documented; 69 in full form, 29 hold no merge task);
+deps-report files `tenant-deps-2026-12-20.md` to `-5.md` and two work lists in `prod/reports-adhoc`.
+F-624 flipped FIXED by the tester (`e7299d1`); its verdict of record is the builder's.
+
+Noticed (each in the five-field shape; also on the bus's Noticed (hb-20261219-01) line and the PR
+verdict comment):
+1. The merge caveat counts every scanned design, so its work list covers them all. What and why: the
+   count (and now the two commands and the time) run over every design doc with merge rows, not the
+   designs that matched the question: report `-4` matched 2 designs for a Company field and offered a
+   69-design, about 14-minute re-run. An admin may run a long re-run unrelated to the question, or
+   skip it as too long. Where: plugins/gs-superadmin/scripts/tenant-deps.mjs, the merge-task caveat
+   loop (takenFromRows counted over every row before matching). Owner: the builder of the landing
+   (owner ruling on scope: matched designs only, or all). Trigger: the landing of PR #93. Check: a
+   report matching 2 designs lists 2 keys in its work list, or the ruling says all.
+2. The Data Designs pace in setup prose is the pre-overlap one. What and why: document-domain-notes
+   "Data Designs" says a design "averaged about 54 calls, so close to a minute each … A domain of a
+   hundred designs is therefore more than one token's hour on its own: … expect to log in again";
+   measured today at the shipped defaults, 98 production designs took about 23.5 minutes (2861 calls,
+   0.49 s a call). setup tells an admin to plan a re-login the domain no longer needs (house rule 10:
+   numbers in shipped text re-measured on the finished code). Where:
+   plugins/gs-superadmin/skills/setup/references/document-domain-notes.md § Data Designs. Owner: the
+   builder of the landing, polish. Trigger: the landing. Check: the paragraph's figures match a run on
+   the finished code.
+3. L's banked arms carried four text defects. What and why: arm 1's bar ("byte-equal apart from the
+   capture time line") cannot hold (requestId and a nested key order vary between two identical
+   calls); arm 4's `--kb` is not a flag of pull-route-judge (`--workspace`); arm 2 assumed production
+   had a Data Designs domain (the owner had deferred it); the section header calls setup model-invoked
+   (it is slash-only). Each cost the tester a detour; house rule 8 ("a banked command line is run once
+   before it is committed") would have caught two. Where: this section's header and arms 1, 2, 4.
+   Owner: WONTFIX for the text (the record of a finished round); the lesson goes to session S's
+   kickoff: run each banked line once, read the target knowledge base's manifest before naming a
+   domain. Trigger: S's kickoff. Check: S's banked arms run as written.
+4. The guard's quote-blind caveat on a braced first word. What and why: `gs-admin {jo,} p save` (at
+   command position) asks with "… found only by a quote-blind re-scan — it may be inert"; outside
+   F-640's bar (the operand caveat) and pre-existing (R2-V measured it before R2). The guard still
+   asks; one sentence may mislead on a line built to hide its verb. Where:
+   plugins/gs-superadmin/hooks/gs-admin-guard.mjs, the quote-blind re-scan's caveat. Owner: the next
+   change to the guard (polish), or WONTFIX if the caveat is judged honest (the line is not fully
+   read). Trigger: the next guard change. Check: the hook alone on that line.
+5. A guard deny on a line whose gs-admin text is only a quoted argument. What and why: `LV_ENVLOG=$A3/
+   logp.txt NODE_OPTIONS="--require $A3/envlog.cjs" node $P/describe-batch.mjs --manifest m.json
+   --command "gs-admin --json re r describe --id {id}"` is DENIED ("The gs-admin subcommand here is a
+   shell variable (`gs-admin NODE_OPTIONS=--require $A3/envlog.cjs node $P/describe-batch.mjs m.json
+   gs-admin …`)"); the same line with literal values (`LV_ENVLOG=x NODE_OPTIONS="--require y" node
+   s.mjs …`) is silent: variables in an assignment prefix make the guard read a gs-admin call where
+   none starts. It cost one rewrite into a script file; the deny is the safe side, so nothing unsafe
+   runs. Where: plugins/gs-superadmin/hooks/gs-admin-guard.mjs (assignment-prefix handling). Owner:
+   the next change to the guard, polish. Trigger: the next guard change. Check: the hook alone on the
+   repro line reads silent.
+Blind spots (tester): describe overlap at 8 not run on production; the interruption probe ran in
+describe mode only (a designer entry killed mid-calls was not probed; mutant V6/V7's gap stands); the
+first start's version check is held by the suite alone (no outdated CLI can be made on purpose); the
+pull's price was read on the sandbox only this round (production's 19 passes are the builder's).
+
+**Verdict @ hb-20261219-01:** F-625, F-626, F-627, F-628, F-629, F-631, F-632, F-634, F-640, F-641
+VERIFIED; F-624 REOPENED for wording (mechanisms 1 and 3 and arm 2 steps a to c passed) and FIXED by
+the tester's role inversion in `737d8e3`, awaiting the builder's verdict; walks: setup executed (fail:
+it reopened F-624's wording), deps-report executed.
