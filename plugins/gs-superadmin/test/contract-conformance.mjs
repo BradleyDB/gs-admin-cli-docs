@@ -126,7 +126,7 @@ try {
   check("T-2: nameField recorded as a string once --name-field is passed (F-613; ABSENT before that, never null — manifest-ops holds the absent arm)", stamp?.nameField === "title", stamp);
 
   // Inventory entries: required keys present, every key inside the typedef.
-  const T2_ENTRY_KEYS = new Set(["id", "name", "domain", "modified_date", "status", "depth", "last_verified", "doc_path", "fingerprint", "error"]);
+  const T2_ENTRY_KEYS = new Set(["id", "name", "domain", "modified_date", "status", "depth", "last_verified", "doc_path", "fingerprint", "schedule_fingerprint", "error"]);
   const e1 = m.inventory["journey-email-templates/t-1"];
   check("T-2: inventory keyed <domain>/<id>", !!e1, Object.keys(m.inventory));
   check("T-2: entry id/domain/status present", e1?.id === "t-1" && e1?.domain === "journey-email-templates" && e1?.status === "pending");

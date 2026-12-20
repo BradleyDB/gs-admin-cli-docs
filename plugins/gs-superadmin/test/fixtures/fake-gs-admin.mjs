@@ -53,6 +53,14 @@
 //                    in the real rule shape (data.ruleDetails) after n runs:
 //                    its two run dates move with n and nothing else does; the
 //                    last run's result; an edited rule (bus F-614).
+//                    FAKE_RULE_TYPE sets ruleType (a Power List's, F-623).
+//   FAKE_RULE_SCHEDULE=basic|two|none|chain|junk|fail   how `re r schedules
+//                    --id` answers (bus F-623; default basic): the captured
+//                    shapes of describe-envelopes.mjs ruleSchedules, an answer
+//                    outside that shape (junk), or a failed call (fail).
+//                    FAKE_RULE_SCHEDULE_CRON changes the basic schedule's cron
+//                    (a schedule edit). FAKE_SCHEDULE_LOG: one line per
+//                    schedules call (its argv), so a suite can count them.
 //
 // `--mcp` mode (the process route):
 //   FAKE_CATALOG     REQUIRED: the catalog JSON whose `mcpTool`, `shortPath`
@@ -116,7 +124,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { appendFileSync, readFileSync, statSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { rulesEnvelope, ruleDescribe } from "./describe-envelopes.mjs";
+import { rulesEnvelope, ruleDescribe, ruleSchedules } from "./describe-envelopes.mjs";
 import { DESIGN_DEPS } from "./reader-payloads.mjs";
 import { serveStdio, toolCallToArgv } from "./fake-stdio-server.mjs";
 
@@ -210,6 +218,17 @@ function answer(a, repeat = false) {
     if (!rows) return fail((E.FAKE_DD_REFUSAL ?? 'No field found on task "{task}" matching: "{field}"').replace("{task}", () => task).replace("{field}", () => field));
     return ok(JSON.stringify({ result: true, data: { ...header, _tasks: [], ...empty(), _taskFieldDetail: rows, _hideHeaderFields: true } }));
   }
+  // A rule's schedules (F-623), recognised by its COMMAND WORDS: `re r
+  // schedules` (the spawn spelling) or the catalog's short path a tool call
+  // comes back as. The payload is the captured shape (header: FAKE_RULE_SCHEDULE).
+  if (pathWords(a).at(-1) === "schedules" && (a.includes("re") || a.includes("rules-engine"))) {
+    if (E.FAKE_SCHEDULE_LOG && !repeat) appendFileSync(E.FAKE_SCHEDULE_LOG, JSON.stringify(a) + "\n");
+    const shape = E.FAKE_RULE_SCHEDULE ?? "basic";
+    if (shape === "fail") return fail("boom: simulated schedules failure");
+    if (shape === "junk") return ok(JSON.stringify({ result: true, data: { schedules: "unexpected" } }));
+    if (!["basic", "two", "none", "chain"].includes(shape)) harnessFault("FAKE_RULE_SCHEDULE must be basic, two, none, chain, junk or fail — refusing", 97);
+    return ok(JSON.stringify(ruleSchedules(/** @type {"basic"|"two"|"none"|"chain"} */ (shape), { ruleId: id, ...(E.FAKE_RULE_SCHEDULE_CRON ? { cron: E.FAKE_RULE_SCHEDULE_CRON } : {}) }), null, 2));
+  }
   if (a.includes("jo") && a.includes("describe")) {
     if (id === "prog-bad") return ok(JSON.stringify({ data: { foo: 1 } }));
     return ok(JSON.stringify({ data: { programId: id, name: `Program ${id}`, status: "ACTIVE",
@@ -250,7 +269,7 @@ function answer(a, repeat = false) {
     // it is a harness fault, as the other switches' misuse is.
     if (!/^\d+$/.test(E.FAKE_RULE_RUNS)) harnessFault("FAKE_RULE_RUNS must be a whole number of runs — refusing", 97);
     return ok(JSON.stringify({
-      ...ruleDescribe(0, { id, ran: Number(E.FAKE_RULE_RUNS), lastRunResult: E.FAKE_RULE_RESULT ?? "SUCCESS", active: E.FAKE_RULE_ACTIVE !== "0" }),
+      ...ruleDescribe(0, { id, ran: Number(E.FAKE_RULE_RUNS), lastRunResult: E.FAKE_RULE_RESULT ?? "SUCCESS", active: E.FAKE_RULE_ACTIVE !== "0", ...(E.FAKE_RULE_TYPE ? { ruleType: E.FAKE_RULE_TYPE } : {}) }),
       requestId: randomUUID(),
     }));
   }

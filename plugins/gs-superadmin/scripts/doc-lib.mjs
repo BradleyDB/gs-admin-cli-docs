@@ -298,24 +298,43 @@ const PER_CALL_UNORDERED = [
   ["data", "objectStatsDto", "activeStats"],
   ["data", "objectStatsDto", "disabledStats"],
 ];
-// RUN DATES (bus F-614; part of the same frozen contract C-4, so adding a
-// path here re-documents every asset that carries it once). A rule that ran
-// is not a rule that changed (owner's ruling): the two dates a rule describe
-// carries about its own runs move every time it runs, so a refresh would
-// re-document a rule nobody edited. Measured on CLI 1.0.14: of the rules a
-// sandbox had documented two days earlier, the one whose content differed
-// differed in exactly these two values. Same scope rule as the per-call
-// fields: the full measured path and nowhere else. NOT here, on purpose:
-// lastRunResult beside them (a run that starts failing still re-documents the
-// rule — a result is not a date), and the same-named fields of a rule chain
-// (never measured differing; no chain ran between the two reads). The values
-// stay in the payload and in the doc — only the comparison leaves them out,
-// so a doc's run dates are as old as the doc (bus F-623 holds the label).
+// RUN STATE (bus F-614, F-623; part of the same frozen contract C-4, so adding
+// an ignored path here re-documents every asset that carries it once). The
+// fields a describe carries about the asset's own RUNS move every time it
+// runs, not when anyone edits it. ONE table, two readers: the fingerprint
+// leaves out every row marked `ignored` (a rule or chain that only ran is not
+// one that changed — owner's ruling), and the doc's run snapshot
+// (renderRunSnapshot, below the raw doc renderer) shows every row, so the two
+// can never disagree on which fields are run state. Same scope rule as the
+// per-call fields: the full measured path and nowhere else. Measured on CLI
+// 1.0.14:
+//   - rules (under data.ruleDetails): of the rules a sandbox had documented
+//     two days earlier, the one whose content differed differed in exactly
+//     lastRunDate and nextScheduledRun (F-614, 2026-12-12).
+//   - rule chains (top level of data): every chain of a production tenant
+//     described again five days after its doc: lastRunDate differed on 12 of
+//     19 and nextScheduledRun on 11, and no path differed between describes
+//     back to back (build/fingerprint-judge.mjs, 6 chains, 3 runs) — they move
+//     when the chain runs (F-623, 2026-12-19). Only rule chains carry these
+//     keys at the top of `data` (census of two workspaces' docs).
+// NOT ignored, on purpose: lastRunResult / lastRunStatus (a run that starts
+// failing still re-documents the asset — a result is not a date); the
+// snapshot shows each beside its date. The values stay in the payload and the
+// doc — only the comparison leaves the dates out, so a doc's run dates are as
+// old as the doc, and the snapshot's heading says so with its read date.
+// `subject` is what owns the row, `role` what the snapshot does with it.
+/** @typedef {{subject: "rule" | "chain", role: "last" | "result" | "next", path: ReadonlyArray<string>, ignored: boolean}} RunStateField */
+/** @type {ReadonlyArray<Readonly<RunStateField>>} */
+export const RUN_STATE_FIELDS = Object.freeze([
+  Object.freeze({ subject: "rule", role: "last", path: Object.freeze(["data", "ruleDetails", "lastRunDate"]), ignored: true }),
+  Object.freeze({ subject: "rule", role: "result", path: Object.freeze(["data", "ruleDetails", "lastRunResult"]), ignored: false }),
+  Object.freeze({ subject: "rule", role: "next", path: Object.freeze(["data", "ruleDetails", "nextScheduledRun"]), ignored: true }),
+  Object.freeze({ subject: "chain", role: "last", path: Object.freeze(["data", "lastRunDate"]), ignored: true }),
+  Object.freeze({ subject: "chain", role: "result", path: Object.freeze(["data", "lastRunStatus"]), ignored: false }),
+  Object.freeze({ subject: "chain", role: "next", path: Object.freeze(["data", "nextScheduledRun"]), ignored: true }),
+]);
 /** @type {ReadonlyArray<ReadonlyArray<string | null>>} */
-const RUN_DATE_IGNORED = [
-  ["data", "ruleDetails", "lastRunDate"],
-  ["data", "ruleDetails", "nextScheduledRun"],
-];
+const RUN_DATE_IGNORED = RUN_STATE_FIELDS.filter((f) => f.ignored).map((f) => f.path);
 const IGNORED_AT = new Set([...PER_CALL_IGNORED, ...RUN_DATE_IGNORED].map((p) => JSON.stringify(p)));
 const UNORDERED_AT = new Set(PER_CALL_UNORDERED.map((p) => JSON.stringify(p)));
 /**
@@ -860,13 +879,16 @@ export const scalarBullets = (obj) =>
     .filter(([, v]) => v === null || ["string", "number", "boolean"].includes(typeof v))
     .map(([k, v]) => `- ${k}: ${v === "" ? '""' : String(v)}`);
 /**
- * @param {{name: ?string, key: string, id: string, core: *, fenceText: string, provenance: string}} p
+ * @param {{name: ?string, key: string, id: string, core: *, fenceText: string, provenance: string, snapshot?: ?string[]}} p
  *   name null → H1 falls back to the id and the bullet carries NO_NAME; `core`
  *   is the caller's one-level-unwrapped body (T-3 envelope rule: the unwrap
  *   stays at the caller); `fenceText` is the fence body verbatim (pretty JSON,
- *   or the raw non-JSON stdout in raw mode); `provenance` is the blockquote line.
+ *   or the raw non-JSON stdout in raw mode); `provenance` is the blockquote line;
+ *   `snapshot` is renderRunSnapshot's lines (bus F-623), placed between the
+ *   bullets and the fence — absent or null leaves the doc byte-identical to
+ *   the shape before it.
  */
-export function renderRawDescribeDoc({ name, key, id, core, fenceText, provenance }) {
+export function renderRawDescribeDoc({ name, key, id, core, fenceText, provenance, snapshot = null }) {
   return [
     `# ${name ?? id}`,
     "",
@@ -876,12 +898,189 @@ export function renderRawDescribeDoc({ name, key, id, core, fenceText, provenanc
     `- id: ${id}`,
     `- name: ${name ?? NO_NAME}`,
     ...scalarBullets(core),
+    ...(snapshot && snapshot.length ? ["", ...snapshot] : []),
     "",
     "```json",
     fenceText,
     "```",
     "",
   ].join("\n");
+}
+
+// ── Rule schedules and the run snapshot (bus F-623) ─────────────────────────
+// The rule type of a Power List: a hidden rule a journey program draws its
+// participants from (refresh step 3b). It runs as its program's source, never
+// on a schedule of its own: the schedules read is not asked for it (measured on
+// a production tenant at CLI 1.0.14, 2026-12-19: 0 of 395 carried a schedule;
+// the catalog describes the read as "the schedules configured on a Bionic rule").
+export const POWER_LIST_RULE_TYPE = "ADVANCED_OUTREACH_QUERY_BUILDER";
+// The sibling read beside a rule describe (owner ruling R14, 2026-12-12: capture
+// each rule's schedule into the knowledge base) — the ONE table of "which
+// describe carries a schedule read, and how it is spelled". describe-batch keys
+// on it by the RESOLVED catalog command (tenet 6, as DESIGNER_DESCRIBES), gates
+// the sibling on its own resolution before any call, and records the answer's
+// fingerprint beside the content fingerprint (manifest.mjs mark
+// --schedule-fingerprint), never inside it (frozen contract C-4).
+export const RULE_SCHEDULE_READS = Object.freeze({
+  "rules-engine rules describe": Object.freeze({ path: "rules-engine rules schedules", idFlag: "--id" }),
+});
+/**
+ * One `re r schedules --id` payload → what the snapshot shows, or null when the
+ * payload is not the shape read at the 1.0.14 adoption (never a guessed "no
+ * schedule": a shape this reader does not know is a FAILED read, said so).
+ * Read from the installed package's answer and measured on a production
+ * tenant, 2026-12-19, over every rule (904 answers, two reads 40 minutes apart,
+ * byte-equal): `data[]` holds one row per schedule — `kind` (BASIC, ADVANCED,
+ * EVENT, S3_UPLOAD), `category` (time-based or event-based), `schedule` (the
+ * CLI's title for it) and `fields[]` of {label, value} rows; the root carries
+ * `_partOfChain`, `_chainName` and `_count`. A rule in a chain answers an empty
+ * list with the chain named: it cannot be scheduled on its own. CAUTION, the
+ * same day: a rule deleted from the tenant also answers `data: []` (result
+ * true), so an empty answer proves nothing unless the rule's describe in the
+ * same run succeeded — describe-batch asks for it only then.
+ * @param {*} payload  the parsed stdout
+ * @param {string} [ruleId]  when given, an answer naming another rule is refused (null)
+ * @returns {?{partOfChain: boolean, chainName: ?string, schedules: Array<{kind: string, category: string, title: string, fields: Array<{label: string, value: string}>}>}}
+ */
+export function ruleSchedulesFromPayload(payload, ruleId) {
+  const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+  if (!isObj(payload) || !Array.isArray(payload.data) || typeof payload._partOfChain !== "boolean") return null;
+  if (ruleId !== undefined && typeof payload._ruleId === "string" && payload._ruleId !== ruleId) return null;
+  const schedules = [];
+  for (const row of payload.data) {
+    if (!isObj(row) || typeof row.kind !== "string" || !Array.isArray(row.fields)) return null;
+    const fields = [];
+    for (const f of row.fields) {
+      if (!isObj(f) || typeof f.label !== "string" || (typeof f.value !== "string" && typeof f.value !== "number")) return null;
+      fields.push({ label: f.label, value: String(f.value) });
+    }
+    schedules.push({
+      kind: row.kind,
+      category: typeof row.category === "string" ? row.category : "",
+      title: typeof row.schedule === "string" && row.schedule ? row.schedule : row.kind,
+      fields,
+    });
+  }
+  const chainName = typeof payload._chainName === "string" && payload._chainName.trim() ? payload._chainName : null;
+  return { partOfChain: payload._partOfChain, chainName, schedules };
+}
+/**
+ * @param {*} root
+ * @param {ReadonlyArray<string>} path
+ * @returns {*} undefined when any step is missing
+ */
+const valueAtPath = (root, path) => {
+  let node = root;
+  for (const k of path) {
+    if (!node || typeof node !== "object" || Array.isArray(node) || !Object.hasOwn(node, k)) return undefined;
+    node = node[k];
+  }
+  return node;
+};
+// The CLI's empty-value mark in a schedule field ("End  —").
+const SCHEDULE_NONE = "—";
+// Labels the CLI derives from the cron for display; where a Cron field is
+// present they are left out of the snapshot: measured 2026-12-19, "Run" read
+// "Once at 17:00" for `0 0 17 ? * MON-FRI *` and "Once at 00:00" for a
+// Sundays-only cron, and Frequency / Cadence read "—" on every production
+// schedule. The cron and its time zone are the truth; the fingerprint still
+// covers the whole answer.
+const CRON_DERIVED_LABELS = new Set(["Run", "Frequency", "Cadence"]);
+/**
+ * An epoch-millisecond run date (number or numeric string, as the rule and
+ * chain describes carry them) in a time zone, as "YYYY-MM-DD HH:MM <zone>";
+ * null for none (null, 0, empty, unparseable).
+ * @param {*} v
+ * @param {string} zone  an IANA name; an unknown one falls back to UTC
+ * @returns {?string}
+ */
+export function formatRunDate(v, zone) {
+  const ms = typeof v === "number" ? v : typeof v === "string" && /^\d+$/.test(v.trim()) ? Number(v.trim()) : NaN;
+  if (!Number.isFinite(ms) || ms <= 0) return null;
+  const fmt = (z) => {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-CA", { timeZone: z, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+        .formatToParts(new Date(ms)).map((p) => [p.type, p.value])
+    );
+    return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute} ${z}`;
+  };
+  try {
+    return fmt(zone);
+  } catch {
+    return fmt("UTC");
+  }
+}
+/**
+ * The doc's run snapshot (owner rulings R33, R34 of 2026-12-19): a titled
+ * section between a doc's bullets and its JSON — the read date in the heading,
+ * one sentence that run dates are as old as that read, then one bullet per
+ * fact. Built from RUN_STATE_FIELDS (the rows the fingerprint ignores and the
+ * results beside them) and, for a rule, the schedules answer. Null when the
+ * payload carries no run-state row (every domain but rules and rule chains).
+ * Times read in the first schedule's own time zone, UTC for an asset with none.
+ * @param {{payload: *, schedules?: ?ReturnType<typeof ruleSchedulesFromPayload>, schedulesRead: boolean, readAt: string, chainDocFor?: (name: string) => ?string}} p
+ *   `schedulesRead` false = no schedules read was asked (a Power List, or a
+ *   chain); `readAt` the ISO instant of the describe; `chainDocFor` maps a chain
+ *   name to its doc path in this knowledge base.
+ * @returns {?string[]}
+ */
+export function renderRunSnapshot({ payload, schedules = null, schedulesRead, readAt, chainDocFor = () => null }) {
+  const rows = RUN_STATE_FIELDS.filter((f) => valueAtPath(payload, f.path) !== undefined);
+  if (!rows.length) return null;
+  const subject = rows[0].subject;
+  const mine = rows.filter((f) => f.subject === subject);
+  const val = (role) => {
+    const f = mine.find((r) => r.role === role);
+    return f ? valueAtPath(payload, f.path) : undefined;
+  };
+  const tzField = schedules?.schedules.flatMap((s) => s.fields).find((f) => f.label === "Timezone" && f.value && f.value !== SCHEDULE_NONE);
+  const zone = tzField ? tzField.value : "UTC";
+  const last = formatRunDate(val("last"), zone);
+  const result = val("result");
+  const next = formatRunDate(val("next"), zone);
+  const lines = [
+    `## Runs and schedule — as read ${String(readAt).slice(0, 10)}`,
+    "",
+    `Run dates move each time the ${subject} runs, without anyone editing it: they are as old as this read. Read the tenant for today's state.`,
+    "",
+    `- Last run: ${last ?? "none on file"}${last && typeof result === "string" && result ? ` — ${result}` : ""}`,
+    `- Next scheduled run: ${next ?? "none on file"}`,
+  ];
+  const isPowerList = valueAtPath(payload, ["data", "ruleDetails", "ruleType"]) === POWER_LIST_RULE_TYPE;
+  if (subject === "chain") {
+    lines.push("- Schedule: not readable — the CLI has no read for a rule chain's schedule; the next scheduled run above is the chain's own");
+    return lines;
+  }
+  if (!schedulesRead || !schedules) {
+    lines.push(isPowerList
+      ? "- Schedule: not read — a Power List rule runs as a journey program's participant source, not on a schedule of its own"
+      : "- Schedule: not read");
+    return lines;
+  }
+  const chainDoc = schedules.partOfChain && schedules.chainName ? chainDocFor(schedules.chainName) : null;
+  const chainRef = schedules.partOfChain
+    ? `"${schedules.chainName ?? "unnamed"}" (${chainDoc ? `its doc: ${chainDoc}` : "no doc for it in this knowledge base"})`
+    : null;
+  if (!schedules.schedules.length) {
+    lines.push(schedules.partOfChain
+      ? "- Schedule: none of its own — it runs through its rule chain (below), whose doc carries the chain's run dates"
+      : "- Schedule: none configured on this rule");
+  }
+  for (const s of schedules.schedules) {
+    const field = (label) => s.fields.find((f) => f.label === label)?.value;
+    const cron = field("Cron");
+    const tz = field("Timezone");
+    lines.push(`- Schedule: ${s.title}${s.category ? `, ${s.category}` : ""}${cron ? ` — cron \`${cron}\`${tz && tz !== SCHEDULE_NONE ? `, time zone ${tz}` : ""}` : ""}`);
+    const start = field("Start");
+    const end = field("End");
+    if (start !== undefined || end !== undefined)
+      lines.push(`  - In effect: ${start && start !== SCHEDULE_NONE ? `from ${start}` : "no start date"}; ${end && end !== SCHEDULE_NONE ? `until ${end}` : "no end date"}`);
+    const shown = new Set(["Cron", "Timezone", "Start", "End", ...(cron ? CRON_DERIVED_LABELS : [])]);
+    const other = s.fields.filter((f) => !shown.has(f.label)).map((f) => `${f.label} ${f.value}`);
+    if (other.length) lines.push(`  - Other settings: ${other.join(" · ")}`);
+  }
+  lines.push(`- Rule chain: ${chainRef ?? "none"}`);
+  return lines;
 }
 
 // Designer composite — why three levels (CLI pin 1.0.8, routed handler

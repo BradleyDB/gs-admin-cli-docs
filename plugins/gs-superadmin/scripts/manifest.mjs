@@ -172,7 +172,14 @@
 //                 canonicalFingerprint — describe-batch.mjs's --if-changed
 //                 gate compares against it). Stored only on documented marks;
 //                 failed/stale marks leave any existing fingerprint untouched.
-//   next          [--limit N] [--statuses a,b] [--domain <ns>] [--upgrade]
+//                 [--schedule-fingerprint <40-hex-sha1>] records the
+//                 fingerprint of a rule's SCHEDULES answer (bus F-623: `re r
+//                 schedules --id`, read beside the describe) — tracked BESIDE
+//                 the content fingerprint, never folded into it (frozen
+//                 contract C-4), so describe-batch's --if-changed gate counts
+//                 a schedule change as an edit. Same storage rules as
+//                 --fingerprint: documented marks only, per-asset only.
+//   next         [--limit N] [--statuses a,b] [--domain <ns>] [--upgrade]
 //                 batch to work on (default 25, pending,stale,failed; failed
 //                 entries sort after the rest so persistent failures never
 //                 starve untried assets);
@@ -353,6 +360,9 @@
  * @property {string} [last_verified]  ISO — stamped on documented marks
  * @property {string} [doc_path]       workspace-relative
  * @property {string} [fingerprint]    40-hex sha1 (canonicalFingerprint)
+ * @property {string} [schedule_fingerprint]  40-hex sha1 of a rule's schedules
+ *                                     answer (F-623); rules whose describe-batch
+ *                                     run read a schedule only
  * @property {string} [error]          failed marks only
  *
  * @typedef {object} GsDomainStamp   LEGACY NOTE: pre-recording manifests may
@@ -1633,7 +1643,7 @@ if (verb === "init") {
     if (!markDomain || !fromStatus || !isStatus(fromStatus)) fail(`mark --domain requires --from-status <${[...STATUSES].join("|")}> (and --from-status requires --domain): the re-queue names one domain and the one status it takes entries from`);
     if (status !== "stale") fail("mark --domain --from-status re-queues entries and only ever marks them stale — pass --status stale");
     if (fromStatus === "stale") fail("mark --domain --from-status stale --status stale would change nothing");
-    for (const f of ["--fingerprint", "--doc-path", "--depth", "--limit", "--error"])
+    for (const f of ["--fingerprint", "--schedule-fingerprint", "--doc-path", "--depth", "--limit", "--error"])
       if (opt(f) !== undefined) fail(`${f} is not valid with --domain/--from-status (a re-queue changes the status and nothing else)`);
   }
   const MARK_USAGE = `mark requires --key <domain/id> or --keys-file <json-array-of-keys>, and --status <${[...STATUSES].join("|")}>`;
@@ -1650,6 +1660,10 @@ if (verb === "init") {
   if (fingerprint !== undefined && !/^[0-9a-f]{40}$/i.test(fingerprint)) {
     fail("--fingerprint must be a 40-char hex sha1 digest");
   }
+  const scheduleFingerprint = opt("--schedule-fingerprint");
+  if (scheduleFingerprint !== undefined && !/^[0-9a-f]{40}$/i.test(scheduleFingerprint)) {
+    fail("--schedule-fingerprint must be a 40-char hex sha1 digest");
+  }
   const docPath = opt("--doc-path");
   // A blank value is a malformed one, like every other value-bearing mark flag
   // (review round: `--doc-path ""` walked past the F-459 refusal below and
@@ -1658,8 +1672,8 @@ if (verb === "init") {
   // A fingerprint identifies ONE describe payload and a doc_path ONE file —
   // recording the same value on a whole batch is always a corruption, so the
   // batch mode refuses rather than fans out.
-  if (keysFile && (fingerprint !== undefined || docPath !== undefined)) {
-    fail("--fingerprint/--doc-path are per-asset recordings — not valid with --keys-file");
+  if (keysFile && (fingerprint !== undefined || scheduleFingerprint !== undefined || docPath !== undefined)) {
+    fail("--fingerprint/--schedule-fingerprint/--doc-path are per-asset recordings — not valid with --keys-file");
   }
   const limitRaw = opt("--limit");
   if (limitRaw !== undefined && !keysFile) fail("--limit only applies with --keys-file");
@@ -1731,6 +1745,7 @@ if (verb === "init") {
       // Only documented marks carry a payload fingerprint; failed/stale marks
       // leave the last documented one in place for the --if-changed gate.
       if (fingerprint !== undefined) e.fingerprint = fingerprint.toLowerCase();
+      if (scheduleFingerprint !== undefined) e.schedule_fingerprint = scheduleFingerprint.toLowerCase();
       delete e.error;
     } else if (depth) {
       e.depth = depth;
