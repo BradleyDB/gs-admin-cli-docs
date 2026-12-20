@@ -6757,6 +6757,9 @@ batch, deliver the verdicts against the bars below and stop.
 Changed skills to walk, both model-invoked: setup (Phase 5: the calls-in-flight paragraph, the
 --base-url refusal, the Data Designs merge-task note) and deps-report (the merge-task caveat
 relay). Launch from the consumer workspace with --plugin-dir on C:\wt-l (the tester package).
+Run order (owner, 2026-12-19: one tenant switch): arms 5, 6 and 7 (no login) whenever; arms 1,
+3 and 4 and the setup walk on the SANDBOX; then switch once to PRODUCTION for arm 2 and the
+deps-report walk.
 
 ### Arm 1 — describes side by side on the sandbox (F-624 part 1)
 Tenant: sandbox. Login: needed (describes read the tenant). Minutes: 5 (builder, 2026-12-19:
@@ -6771,9 +6774,15 @@ The doc files are byte-equal apart from their capture time line. BROKEN: a mark 
 doc for an entry the manifest does not mark, or `overlap` above 4.
 
 ### Arm 2 — Data Designs: the merge-task shortcut, its caveat, and the full run (F-624 part 2; owner rulings R17, R24)
-Tenant: sandbox. Login: needed. Minutes: 10 (builder, 2026-12-19: 4 designs, derived, 67 s at 4;
-full, 87 s at 4).
-Start when: Arm 1 done, or a fresh login.
+Tenant: PRODUCTION (owner, 2026-12-19: the shortcut's accuracy was measured on three sandbox
+designs only; production's designs are the ones it will run on). Login: needed, a production
+login after the sandbox arms. Minutes: about 10, priced from the sandbox (4 designs, derived,
+67 s at 4; full, 87 s at 4); production's designs were never timed. This arm rewrites 4 design
+docs in the real production knowledge base in the shipped default form; (c) restores one to the
+full form, and the other three stay in the shortcut form until a full run (say so to the owner
+before starting).
+Start when: arms 1, 3 and 4 are done on the sandbox; then `gs-admin login` to production and
+`gs-admin whoami` to confirm it.
 Steps: (a) re-document 4 designs that hold a merge (join) task with the setup loop as written
 (the default). (b) Invoke deps-report for a field one of those merges keeps. (c) Re-queue one of
 those designs and run the loop again with `--merge-fields full` added, as
@@ -6785,6 +6794,9 @@ merge-task caveat naming the count and how to get the rest; the skill relays it.
 the caveat count drops by that design's rows. Ask with the report open: the owner reads the
 caveat's wording and says whether an admin would know what they are missing and how to get it.
 BROKEN: a merge row naming a field the full run does not name for that label.
+Also record, for the design re-run in full: how many of its merge rows the shortcut named the
+same as the full run, how many it left label-only, and how many named differently (the
+sandbox's figure: 101 of 107 the same, 6 label-only or without the merge's own name, 0 wrong).
 
 ### Arm 3 — repeat CLI starts skip the version check (F-624 part 3; owner ruling R18)
 Tenant: sandbox. Login: needed. Minutes: 3 (builder: 20 rules on the spawn route 31.4 s released,
