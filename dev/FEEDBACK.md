@@ -4007,6 +4007,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-646 — OPEN
+Reported: 2026-12-20 (builder)
+Severity: polish — the rule docs land on a later refresh; nothing shipped is wrong, the skill's sentence over-promises
+Source: Noticed (hb-20261220-01), S-V verdict comment on PR #94, item 1
+What: refresh --document right after the one-time schedule capture documents other domains first, not the rules step 3c marked stale
+Repro: On a knowledge base with pending Data Designs, run refresh once after updating (step 3c marks every rule stale), then refresh --document --budget 100: setup Phase 5 processes the smallest remaining domain first, so the budget goes to data-management and Data Designs and no rule is documented.
+Expected: refresh step 3c says what a budgeted --document documents first after the capture, or setup Phase 5 orders the capture's rules ahead of other domains.
+
 ## F-645 — VERIFIED
 Reported: 2026-12-19 (builder)
 Severity: polish — wording only: either reading writes a correct doc; the cost is a Power List rule re-queued by a stale mark being rewritten without the content gate
