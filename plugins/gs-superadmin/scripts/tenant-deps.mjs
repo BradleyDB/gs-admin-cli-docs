@@ -77,7 +77,7 @@
 // Zero dependencies — Node built-ins only.
 // ─────────────────────────────────────────────────────────────────────────────
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join, resolve, relative } from "node:path";
 
 import { parseDocJson, docMeta, normalizeText, listMdFiles, designerDocProgress, designerTaskFieldLabels, splitTrailingGroup, laneTable, DESIGNER_ID_KEYS } from "./doc-lib.mjs";
 // Portability primitives (doc-lib): NFC fold on term dedup (F-127), the one
@@ -2048,6 +2048,11 @@ export async function run(argv) {
   }
 
   // ── caveats ────────────────────────────────────────────────────────────────
+  // The report's path is settled here, before the caveats: the merge-task
+  // caveat names the work list written beside it (one file per designer lane).
+  const outPath = reportPath(flags.report, "tenant-deps");
+  /** @type {{ path: string, keys: string[] }[]} */
+  const mergeWorkLists = [];
   const caveats = [];
   for (const k of domainKeys) {
     const { stats } = results[k];
@@ -2097,17 +2102,32 @@ export async function run(argv) {
         `source-object and connection-type rows still match --object / --connection terms.`
     );
   }
-  // What the merge-task shortcut gives (owner rulings R17 and R24): stated
-  // whenever a designer domain carries such rows, with how to get the rest.
+  // What the merge-task shortcut gives (owner rulings R17 and R24; the wording
+  // is the owner's, L-V 2026-12-19): stated whenever a designer domain carries
+  // such rows, with the two commands that get the rest for exactly those
+  // designs (a work list beside the report: the domain-wide re-queue would
+  // re-ask every design, and the loop would take pending designs first).
+  // Priced from L-V's production run: one design in full, 22 merge fields
+  // plus its describe and dependency check, 9 s at the default 4 in flight.
   for (const dk of domainKeys.filter((k) => DOMAIN_TABLE[k].designerShaped)) {
     const n = results[dk].stats.takenFromRows;
     if (!(n > 0)) continue;
-    const designs = results[dk].stats.takenFromDesigns.size;
+    const ids = [...results[dk].stats.takenFromDesigns].sort(cmpKey);
+    const designs = ids.length;
+    const dom = DOMAIN_TABLE[dk].dir;
+    const listPath = outPath.replace(/\.md$/, `-merge-${dom}.json`);
+    mergeWorkLists.push({ path: listPath, keys: ids.map((id) => `${dom}/${id}`) });
+    const rel = (p) => relative(process.cwd(), p).split("\\").join("/");
+    const manifest = rel(join(kbDir, "_manifest.json"));
+    const seconds = Math.max(5, Math.round(designs * 8 + n * 0.1));
     caveats.push(
-      `${DOMAIN_TABLE[dk].title}: ${n} merge-task field row(s)${designs ? ` in ${designs} design(s)` : ""} were not asked one by one — a merge only keeps fields of the tasks it joins, so each row is taken from the task the field comes from and says so. ` +
-        `What such a row can lack: a NEW output name a merge gives the field, and a display name it changes (those rows carry the label only and say so). ` +
-        `Measured on three recorded sandbox designs: of 107 merge-task fields, 101 rows were what asking each field gives, 2 lacked a merge's new output name, 4 carried the label only. ` +
-        `To capture it, re-document those designs in full (the setup skill's Data Designs step, or describe-batch.mjs --merge-fields full): one more CLI call per merge-task field — ${n} here, about ${Math.max(1, Math.round(n * 0.1))} s at the default 4 calls in flight, about ${Math.max(1, Math.round(n * 1))} s one at a time (measured on one sandbox at CLI 1.0.14: 197 such calls cost 20 s at 4).`
+      `${DOMAIN_TABLE[dk].title}: ${n} fields${designs ? ` in ${designs} design(s)` : ""} come from merge tasks. To save time, they weren't looked up one by one. ` +
+        `Each was copied from the task it came from. The dependencies are still right. ` +
+        `What you might not see is the name the merge gives a field, so those rows show just the label. ` +
+        `For the full detail, re-run these designs (about ${seconds} seconds here): ` +
+        `\`node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest ${shq(manifest)} --keys-file ${shq(rel(listPath))} --status stale\`, then ` +
+        `\`node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest ${shq(manifest)} --domain ${shq(dom)} --out-dir ${shq(rel(join(kbDir, dom)))} --keys-file ${shq(rel(listPath))} --limit 2 --merge-fields full\`, ` +
+        `run again until its summary reads moreRemaining false.`
     );
   }
   // The "Read by" section's honesty line: how many matching designs the
@@ -2335,8 +2355,8 @@ export async function run(argv) {
     rerun,
   });
   mkdirSync(resolve(flags.report), { recursive: true });
-  const outPath = reportPath(flags.report, "tenant-deps");
   writeFileSync(outPath, md, "utf8");
+  for (const w of mergeWorkLists) writeFileSync(w.path, JSON.stringify(w.keys, null, 2) + "\n", "utf8");
 
   let csvDir = null;
   if (flags["csv-dir"]) {

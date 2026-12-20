@@ -2066,11 +2066,18 @@ check("e2e: blank term → exit 1", emptyTerm.status === 1, emptyTerm.stderr?.sl
       _kb: { ...kbD, fields: { ...kbD.fields, [mergeTid]: Object.fromEntries(labelsD.map((l) => [l.label, { status: "derived", source: "join", from: l.from }])) }, fieldDetails: fdNoMerge } } });
     manifest7(KB14, "acme-dsn-derived", { "zz-dataspaces": stamp("gs-admin --json dd d list") });
     const derivedRun = run7(KB14, "derived", "--field", "LAST_VISIT");
+    // The owner's wording (L-V, 2026-12-19) and the two commands that re-run exactly those designs in full,
+    // over a work list written beside the report (the domain-wide re-queue would re-ask every design).
+    const listFile = (derivedRun.s?.reportPath ?? "").replace(/\.md$/, "-merge-zz-dataspaces.json");
+    const mergeLine = derivedRun.md.match(/.*come from merge tasks.*/)?.[0] ?? "";
     check(
-      "Merge tasks (report): the caveat says how many merge-task rows were taken from their source task and in how many designs, what such a row can lack, and how to get every field asked, with its cost in calls",
-      derivedRun.r.status === 0 && derivedRun.md.includes(`Data designs: ${labelsD.length} merge-task field row(s) in 1 design(s) were not asked one by one`) &&
-        /re-document those designs in full \(the setup skill's Data Designs step, or describe-batch\.mjs --merge-fields full\): one more CLI call per merge-task field/.test(derivedRun.md) && derivedRun.md.includes("a NEW output name a merge gives the field"),
-      derivedRun.md.match(/.*merge-task field row.*/)?.[0]?.slice(0, 500) ?? derivedRun.r.stderr.slice(0, 300)
+      "Merge tasks (report): the caveat says how many fields in how many designs came from merge tasks, that the dependencies are still right, what a row can lack, and the two commands (mark the work list stale, then describe-batch over it with --merge-fields full); the work list beside the report holds exactly that design's manifest key",
+      derivedRun.r.status === 0 && mergeLine.includes(`Data designs: ${labelsD.length} fields in 1 design(s) come from merge tasks.`) &&
+        mergeLine.includes("The dependencies are still right.") && mergeLine.includes("What you might not see is the name the merge gives a field") &&
+        /manifest\.mjs mark --manifest \S+ --keys-file \S+-merge-zz-dataspaces\.json --status stale/.test(mergeLine) &&
+        /describe-batch\.mjs --manifest \S+ --domain zz-dataspaces --out-dir \S+ --keys-file \S+-merge-zz-dataspaces\.json --limit 2 --merge-fields full/.test(mergeLine) &&
+        existsSync(listFile) && JSON.stringify(JSON.parse(readFileSync(listFile, "utf8"))) === JSON.stringify(["zz-dataspaces/dsn-derived"]),
+      mergeLine.slice(0, 700) || derivedRun.r.stderr.slice(0, 300)
     );
   }
   // Done-when: a designs doc that yields NOTHING is a counted, reported caveat.

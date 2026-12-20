@@ -175,11 +175,12 @@ node .gs-superadmin/plugin/scripts/tenant-deps.mjs --kb <slug> --terms-file .gs-
   relay the reason, never a bare count.
 - A merge task's fields are, by default, not asked one by one: each row is taken from the
   task the merge keeps the field from, and says so (`taken from task <id>`). The caveat
-  counts those rows and says what they can lack — a new output name the merge gives a
-  field, a display name it changed. Relay it whenever the user's question turns on a
-  design's own output names; if they need them, offer to re-document those designs in
-  full (setup's `references/document-domain-notes.md`, "Merge tasks": re-queue, then the
-  loop with `--merge-fields full`, one more call per merge field, the count in the caveat).
+  counts those rows, says the dependencies are still right and what a row can lack (the
+  name the merge gives a field), and prints the two commands that re-run exactly those
+  designs in full over a work list written beside the report (`-merge-<domain>.json`).
+  Relay it whenever the user's question turns on a design's own output names; if they
+  need them, offer to run those two commands (setup's `references/document-domain-notes.md`,
+  "Merge tasks", is the canon).
 
 ### 4 — Workbook (only with `--xlsx`)
 

@@ -626,14 +626,14 @@ command). Applies to `--deep` runs too.**
 **Batch execution — use the sanctioned script.** The describe→doc→mark loop is
 deterministic work; run it through `describe-batch.mjs` rather than improvising an
 orchestrator or hand-chaining every call. It selects the batch (same `next` semantics
-as above), runs the describes **sequentially** through ONE long-lived CLI process it
-starts itself, so a describe after the run's first costs no CLI start (never run two
-batches at once: on CLI 1.0.9 and earlier parallel `gs-admin` calls can trip the
-token-refresh race under "Known CLI issues", and on 1.0.14 `gs-admin` processes started
-at the same time lose the stored token — some fail with "No stored token found" while
-it is valid), writes one structured doc per
-asset, and marks each entry as its doc lands, so an interruption never loses more
-than one asset:
+as above), runs the describes through ONE long-lived CLI process it starts itself,
+several calls in flight on it (below), so a describe after the run's first costs no CLI
+start (never run two batches at once: on CLI 1.0.9 and earlier parallel `gs-admin`
+calls can trip the token-refresh race under "Known CLI issues", and on 1.0.14
+`gs-admin` processes started at the same time lose the stored token — some fail with
+"No stored token found" while it is valid), writes one structured doc per asset, and
+marks each entry as its doc lands, in batch order, so the docs on disk always equal
+the documented marks and an interruption loses only the calls in flight:
 ```
 node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <domain> --command "gs-admin --json <ns> <describe-cmd> --id {id}" --out-dir <slug>/<domain> --limit <chunk>
 ```
