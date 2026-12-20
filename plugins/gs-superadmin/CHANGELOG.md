@@ -5,6 +5,15 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## Unreleased
+
+Draft for the branch `feat/rule-schedules` (session S); folded into the version it ships in at
+its landing.
+
+- Rule schedules in the knowledge base, a dated run snapshot in each rule doc, and the
+  operating model's three-part answer to "when did this rule last run" (F-623). In progress.
+- Assets the tenant no longer lists are marked, not reported as live (F-638, F-637). In progress.
+
 ## 0.63.6 — 2026-12-19
 
 - **Describes and Data Designs run several calls at once.** The describe loop setup and
