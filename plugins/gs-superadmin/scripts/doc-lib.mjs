@@ -1082,6 +1082,36 @@ export function renderRunSnapshot({ payload, schedules = null, schedulesRead, re
   lines.push(`- Rule chain: ${chainRef ?? "none"}`);
   return lines;
 }
+/**
+ * The schedules a doc's run snapshot carries, read back from the lines
+ * renderRunSnapshot above writes (the one home of the format: this reader sits
+ * beside its writer, and the suite round-trips them). For schedule-due.mjs,
+ * which works out when a rule was due from what is on file.
+ * @param {string} md  a doc's text
+ * @returns {?{readOn: string, schedules: Array<{title: string, cron: ?string, timezone: ?string, start: ?string, end: ?string}>}}
+ *   null when the doc has no snapshot section
+ */
+export function snapshotSchedules(md) {
+  const lines = String(md).replace(/\r\n/g, "\n").split("\n");
+  const head = lines.findIndex((l) => /^## Runs and schedule — as read \d{4}-\d{2}-\d{2}$/.test(l));
+  if (head === -1) return null;
+  const readOn = lines[head].slice(-10);
+  /** @type {Array<{title: string, cron: ?string, timezone: ?string, start: ?string, end: ?string}>} */
+  const schedules = [];
+  for (let i = head + 1; i < lines.length && !lines[i].startsWith("```") && !lines[i].startsWith("## "); i++) {
+    const s = /^- Schedule: (.+?)(?: — cron `([^`]+)`(?:, time zone (\S+))?)?$/.exec(lines[i]);
+    if (s && !/^(none|not read|not readable)\b/.test(s[1])) {
+      schedules.push({ title: s[1], cron: s[2] ?? null, timezone: s[3] ?? null, start: null, end: null });
+      continue;
+    }
+    const e = /^ {2}- In effect: (?:from (.+?)|no start date); (?:until (.+)|no end date)$/.exec(lines[i]);
+    if (e && schedules.length) {
+      schedules[schedules.length - 1].start = e[1] ?? null;
+      schedules[schedules.length - 1].end = e[2] ?? null;
+    }
+  }
+  return { readOn, schedules };
+}
 
 // Designer composite — why three levels (CLI pin 1.0.8, routed handler
 // handlers/data-preparation/templates/describe/index.js + common/task-detail.js;

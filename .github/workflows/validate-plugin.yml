@@ -194,6 +194,11 @@ jobs:
       # class, a suite the fence names and CI never executes.
       - name: Power List gap work-list fixtures (power-list-gaps.mjs)
         run: node plugins/gs-superadmin/test/power-list-gaps.mjs
+      # When a rule was due, from the schedule on file (F-623): the cron
+      # evaluator, the doc round trip, and the differential against answers
+      # captured from Gainsight's own evaluator.
+      - name: Rule schedule due times (schedule-due.mjs)
+        run: node plugins/gs-superadmin/test/schedule-due.mjs
       # The shipped capture helper (GP-B5 DS-17): clean UTF-8-no-BOM writes,
       # UTF-16/BOM normalize, failure honesty, and the shared read-only gate
       # in its capture-shaped parameterization.
