@@ -324,6 +324,16 @@ the whole file to the manifest script, which does the bookkeeping deterministica
 ```
 node .gs-superadmin/plugin/scripts/manifest.mjs upsert-batch --manifest <slug>/_manifest.json --file <tmp-file> --domain <ns> --id-field <idField> --name-field <nameField> --date-field <dateField> --describe-command "gs-admin --json <ns> <describe-cmd> --id {id}" --list-command "gs-admin --json <ns> <list-cmd>"
 ```
+On a re-index of a domain the manifest already holds, once its sweep ended `reconciled` and
+its last page is upserted, mark what that complete list no longer shows (bus F-638).
+Never for the rules domain here: Power List rules are on no list, and the keys that
+protect them are written later (refresh step 3b-1 marks the rules domain). Refresh step
+3's paragraph "Assets the tenant no longer lists" is the canon, refusals and removal
+included. `<sweep-pattern>` is the `--out` value the domain's sweep passed to
+capture.mjs, with its literal `{page}` kept:
+```
+node .gs-superadmin/plugin/scripts/manifest.mjs absent --manifest <slug>/_manifest.json --domain <ns> --pages '<sweep-pattern>'
+```
 The script keys entries as `<domain>/<id>`, adds new assets as `pending`, flips entries
 with a newer modified date to `stale`, leaves the rest untouched, and saves atomically
 (dot paths for nested field names; `--items-path <dot.path>` if the items array needs
@@ -590,8 +600,8 @@ greater than `lookbackDefault`, relay one line, substituting `<domain>` and the 
 stamp with no date"):
 "`<domain>` was last listed `<days>` days ago — assets created since are not in this
 queue; run `/gs-superadmin:refresh` first if that matters", then continue; when
-`days` is within the window, say nothing. A current inventory is refresh's job (its
-step 2 owns the per-domain window) — never run Phase 4 for it here. Then select the
+`days` is within the window, say nothing. A current inventory is refresh's job (it lists
+every domain whole) — never run Phase 4 for it here. Then select the
 stubs awaiting full ingest with the
 `next --upgrade` invocation (`references/document-mechanics.md` §2), then follow
 the standard describe path below, overwriting each stub file (the entry's
@@ -626,14 +636,14 @@ command). Applies to `--deep` runs too.**
 **Batch execution — use the sanctioned script.** The describe→doc→mark loop is
 deterministic work; run it through `describe-batch.mjs` rather than improvising an
 orchestrator or hand-chaining every call. It selects the batch (same `next` semantics
-as above), runs the describes **sequentially** through ONE long-lived CLI process it
-starts itself, so a describe after the run's first costs no CLI start (never run two
-batches at once: on CLI 1.0.9 and earlier parallel `gs-admin` calls can trip the
-token-refresh race under "Known CLI issues", and on 1.0.14 `gs-admin` processes started
-at the same time lose the stored token — some fail with "No stored token found" while
-it is valid), writes one structured doc per
-asset, and marks each entry as its doc lands, so an interruption never loses more
-than one asset:
+as above), runs the describes through ONE long-lived CLI process it starts itself,
+several calls in flight on it (below), so a describe after the run's first costs no CLI
+start (never run two batches at once: on CLI 1.0.9 and earlier parallel `gs-admin`
+calls can trip the token-refresh race under "Known CLI issues", and on 1.0.14
+`gs-admin` processes started at the same time lose the stored token — some fail with
+"No stored token found" while it is valid), writes one structured doc per asset, and
+marks each entry as its doc lands, in batch order, so the docs on disk always equal
+the documented marks and an interruption loses only the calls in flight:
 ```
 node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <domain> --command "gs-admin --json <ns> <describe-cmd> --id {id}" --out-dir <slug>/<domain> --limit <chunk>
 ```
@@ -663,20 +673,32 @@ pace, about 70 s at the slow end). Prefer fewer, larger invocations: every run m
 its first describe twice (an ordinary CLI start, then the same call through the
 long-lived process, to check that the two agree), so a run of one or two describes
 gains nothing.
-**Read `cliRoute` in every summary.** `ran: "process"` with `fellBack: false` is the
-pace above. `fellBack: true` means the script could not use its long-lived process and
-started the CLI once per describe instead (`fallbackWhy` and one stderr line say why;
-the docs it writes are the same): tell the user once, and size the remaining
-invocations at **~25**, because that route is slower (measured the same day on the same
-sandbox: 1.47–1.59 s per asset over the first 100 assets of five domains). The same sizing holds in a workspace that sets
-`GS_SUPERADMIN_CLI_ROUTE=spawn` (`requested: "spawn"`), which is the rollback if the
-long-lived process ever misbehaves after a CLI upgrade, and on a run whose summary
-reads `ran: null` after making calls: its describe command is one the long-lived
-process cannot carry (a one-off `--base-url`, a list-valued flag), so every call was a
-CLI start by plan. A fallback is only known once a
-summary prints, and 100 describes at the slower pace outrun the shell timeout: if an
-invocation is cut off with no summary, nothing is lost (each asset was marked as its doc
-landed) — re-invoke at ~25 and read `cliRoute` there.
+**Read `cliRoute` in every summary: the one rule** (bus F-633). Refresh, email-report and
+email-engagement point here rather than restating it:
+- **Tell the user only when `fellBack` is true**, and once: the script could not use its
+  long-lived process and started the CLI once per call instead (`fallbackWhy` and one
+  stderr line say why; the docs it writes are the same).
+- **Size the next invocations at ~25** when `ran` is `"spawn"`, or when `ran` is `null`
+  with spawn calls and no process calls (`calls.spawn` above 0, `calls.process` 0).
+  Otherwise keep ~100. That route is slower (measured on one sandbox: 1.47–1.59 s per
+  asset over the first 100 assets of five domains). `ran` reads `"spawn"` after a
+  fallback, and from the start in a workspace that sets `GS_SUPERADMIN_CLI_ROUTE=spawn`
+  (`requested: "spawn"`), which is the rollback if the long-lived process ever
+  misbehaves after a CLI upgrade. Neither is news to tell the user. `ran: null` with
+  spawn calls means the describe command is one the long-lived process cannot carry (a
+  list-valued flag, a value that starts with a dash), so every call was a CLI start by
+  plan. `ran: null` with no calls at all (every selected entry failed before a call, or a
+  login stop at the first entry) says nothing about the route: keep the size.
+(A describe command that carries `--base-url` is refused outright: these scripts describe
+the tenant the CLI is logged in to.) A fallback is only
+known once a summary prints, and 100 describes at the slower pace outrun the shell
+timeout: if an invocation is cut off with no summary, nothing is lost — the docs on disk
+always equal the documented marks, and only the calls that were in flight are asked
+again — so re-invoke at ~25 and read `cliRoute` there. On the long-lived process the
+script holds several calls in flight (`cliRoute.overlap`; the workspace setting
+`GS_SUPERADMIN_DESCRIBE_OVERLAP`, 1 to 8, default 4; 1 is one at a time, the first thing
+to try if a tenant's server struggles), and still writes and marks one asset at a time,
+in order.
 `data-designer` runs **1–2** templates because each costs 1 + tasks + fields calls
 under the script's own per-invocation call budget (`--spawn-budget`) — sizing rationale in the
 domain reference; for a bigger chunk raise that one call's timeout parameter,
@@ -695,9 +717,14 @@ The script also enforces a **within-run** limit and names it in the summary's
 `aborted` field (absent when the run did not stop early; the fields above keep
 their meanings): `aborted.reason: "consecutive-failures"` — five entries in a row
 ended in a `failed` mark and the loop stopped with those marks standing; the
-untried entries are still queued, so re-invoke once, and a second run that aborts
-the same way on the same keys is the stop rule above firing (check the recorded
-`describeCommand` and id field before anything else). `aborted.reason: "auth"` —
+untried entries are still queued. **Read the failures first** (bus F-637). When the failed
+keys answer `Rule does not exist`, `HTTP 500` or another not-found while other keys of
+the same command document, those assets are most likely deleted from the tenant: a
+knowledge base not refreshed for a while still lists them. Run `/gs-superadmin:refresh`
+first. It lists each domain whole and marks what the tenant no longer lists, and describe
+batches skip marked entries. Then re-invoke. When every key fails, re-invoke once; a
+second run that aborts the same way on the same keys is the stop rule above firing (check
+the recorded `describeCommand` and id field before anything else). `aborted.reason: "auth"` —
 the CLI could not obtain a token: the in-flight entry was NOT marked and keeps its
 status (any `failures` listed are real describe failures from EARLIER in the same
 run and stand); have the user run `gs-admin login`, then re-invoke, and never

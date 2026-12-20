@@ -1737,7 +1737,9 @@ for (let i = 0; i < words.length; i++) {
     if (cmdPos && !braced) continue;
     const text = braced ? BRACE_WORDS : "(no subcommand words on this line — the enclosing command supplies them, as xargs and parallel do, or none run)";
     unknowns.push(text);
-    operandOnly.add(text);
+    // Operand position only, as every other branch tests it (bus F-640): a braced FIRST word at command position
+    // (`gs-admin {j..j}o p save`) reaches here too, and there the call is real, never "may be inert".
+    if (!cmdPos) operandOnly.add(text);
     if (masked) maskedText.set(text, masked);
     continue;
   }

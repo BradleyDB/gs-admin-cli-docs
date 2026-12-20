@@ -5,6 +5,82 @@ marketplace doesn't pin versions — users get main — so entries describe what
 user who updates, not internal refactors. Entries before 0.8.0 were reconstructed from git
 history when this file was introduced.
 
+## 0.63.6 — 2026-12-20
+
+- **Rule schedules are in the knowledge base.** Documenting a rule now also reads its
+  schedule (`re r schedules --id`, one more read-only call per rule; never for a Power
+  List). Each rule doc gains a **"Runs and schedule — as read <date>"** section between its
+  bullets and its JSON: the last run with its result, the next scheduled run as set that
+  day, each schedule with its cron, time zone and the dates it is in effect, and the rule
+  chain it runs in (with that chain's doc). A rule chain's doc gets its own section of run
+  dates. (F-623)
+- **A schedule change counts as an edit.** Refresh has a new step 3c (`schedule-check.mjs`)
+  that reads every documented rule's schedule and marks a rule stale when its schedule
+  changed; `--if-changed` re-documents it even when nothing else did. A rule that only ran
+  is still skipped. **One-time cost after updating:** no rule has a schedule on file yet,
+  so the first refresh marks every documented rule (not Power Lists) stale and the next
+  documentation pass re-documents each once. Measured on one production tenant: about 0.1 s a
+  rule's schedule, so about 2 minutes per thousand rules.
+- **A rule chain re-documents once** on its first `--if-changed` run: its last-run and
+  next-run dates no longer count as content (frozen contract C-4 amended; they moved on most
+  of one production tenant's chains over five days, never between two back-to-back reads).
+- **"When did this rule last run?"** The operating model now answers in three parts: what
+  is on file with its read date, when the rule was due from its schedule (worked out by the
+  new `schedule-due.mjs`, no tenant call), and the offer of a tenant read, because the
+  knowledge base is almost always behind on run dates. The change-request and audit skills
+  cite run dates by that read date, never `last_verified`.
+- **Deleted assets are marked, not reported as live.** Refresh now lists every domain whole
+  (the rules list's recency filter and `--days` are gone; the whole rules list took about 3
+  s on one production tenant), and marks every asset a complete list no longer shows
+  (`manifest.mjs absent`). Its doc stays, describe batches skip it, and the deps report, the
+  email reports and the relationship maps leave it out and say how many. An asset that
+  comes back is picked up as changed. Removing marked entries stays a step you confirm.
+  Email templates' list cannot see every template, so a deleted template is not marked.
+  (F-638)
+- Setup reads a describe batch that stops on five failures in a row correctly when those
+  are deleted assets: run refresh first (F-637). The skills read a describe summary's
+  `cliRoute` by one rule, and the engagement pull and account timeline say when they fell
+  back (F-633). The engagement template and program fills run in chunks of 100 (F-635).
+  check-stale-facts no longer fails a plugin version written as its release tag (F-639).
+- **Describes and Data Designs run several calls at once.** The describe loop setup and
+  refresh run (`describe-batch.mjs`) now keeps up to 4 calls in flight on its one CLI
+  process. Docs and marks are still written one at a time in batch order, so the docs on
+  disk always equal the documented marks and an interruption loses only the calls in
+  flight. Measured on one production tenant at CLI 1.0.14: 500 rules in 56 s instead of
+  134 s. `GS_SUPERADMIN_DESCRIBE_OVERLAP` (1 to 8) changes it; 1 is the old one-at-a-time
+  loop. It is a separate setting from the engagement pull's `GS_SUPERADMIN_CLI_OVERLAP`.
+- **Documenting a Data Design skips the per-field calls of its merge tasks.** A merge only
+  keeps fields of the tasks it joins, so each merge field is now taken from the task it
+  came from instead of being asked again (on one sandbox, four designs took 137 calls
+  instead of 334; on production, 98 designs took about 23.5 minutes in all). In a
+  dependency report such a row says `taken from task <id>`, and a caveat counts the
+  report's rows that came this way, says what they can lack (a name the merge gives a
+  field), and prints the two commands that re-run in full just the designs those rows sit
+  in. `--merge-fields full` documents every field one by one, as before.
+- **Repeat CLI starts skip the version check.** Once a run's first CLI start has passed the
+  CLI's version check, later starts in that run skip it (`GS_SKIP_VERSION_CHECK=1`), about
+  a third of a second each on a run that starts the CLI once per call. A value you set
+  yourself is kept.
+- **A describe command that names `--base-url` is refused.** The read-only gate refuses a
+  describe or capture command carrying the CLI's `--base-url` flag, which pointed that one
+  call at a tenant no login check had looked at. Choosing the tenant with the CLI's
+  `GS_BASE_URL` environment variable is unchanged: it applies to every call, login check
+  included.
+- **The engagement pull's plan and refusals.** The plan before a pull prices its calls and
+  minutes closer to what the pull then makes (re-fitted from two tenants' measured paces),
+  and the progress line counts the whole run. A bad calls-in-flight or route setting is
+  refused before anything is written, so no empty run folder is left. A resumed pull no
+  longer falls back to one CLI start per call because its report count moved. A window of
+  one minute reads "1 minute".
+- **The guard's prompt for a brace in a command's first word** no longer adds the caveat
+  about an operand position, which was false there. Restart the session to pick it up
+  (hooks).
+- **Node.js 24 or newer.** The README's prerequisite moves from Node 20, which stopped
+  getting security fixes on 30 April 2026, to Node 24, the version the repository's checks
+  now run on. No plugin code changed; the floor moved so the README states only what is
+  tested. To see yours, run `node --version`; if it is older than 24, install the LTS
+  version from nodejs.org, then open a new terminal.
+
 ## 0.63.5 — 2026-12-14
 
 - **The guard asks on every brace among a command's words.** 0.63.4 closed one brace

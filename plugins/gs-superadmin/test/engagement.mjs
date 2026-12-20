@@ -37,9 +37,12 @@ import { STEP_REMAINDER,
   SAMPLES_PER_PROGRAM, SAMPLE_PROGRAM_CAP, SAMPLE_PAGE, MAX_PAGES, sampleTargets, matchCategory,
   templatesReferenced, templateGap, templateContentOf, TEMPLATE_GAP_LIST_FILE, TEMPLATE_GAP_STALE_FILE, TEMPLATE_GAP_KEYS_FILE,
   resolveAccountParams, reduceAccountTimeline, loadAccountRun, parseLast, accountResolutionText, reconcileWithDashboard,
-  rankFromStore, accountStoreText, decodeAccountStore, sharedSecondsTable,
+  rankFromStore, accountStoreText, decodeAccountStore, sharedSecondsTable, pullSpeedup, UNPRICED_FAMILY_SECONDS, CALL_SECONDS,
 } from "../scripts/engagement.mjs";
-import { readLinkTracking, CLI_OVERLAP_DEFAULT } from "../scripts/doc-lib.mjs";
+import { readLinkTracking, CLI_OVERLAP_DEFAULT, describeSpeedup, DESCRIBE_OVERLAP_DEFAULT } from "../scripts/doc-lib.mjs";
+// What describe-batch's calls a plan proposes cost: `n` one-at-a-time seconds over its measured speedup at its default
+// (this suite sets no GS_SUPERADMIN_DESCRIBE_OVERLAP), within each figure's rounding (review, 2026-12-19).
+const atDescribePace = (/** @type {number} */ seconds, /** @type {number} */ got) => Math.abs(got - seconds / describeSpeedup(DESCRIBE_OVERLAP_DEFAULT)) < 0.01 + seconds / 300;
 import { buildReport } from "../scripts/engagement-report.mjs";
 // The T-10 read floor and the tables the adapter counts with live in the query
 // module (ENG-4); the adapter imports them, and so does this suite.
@@ -536,6 +539,14 @@ try {
     const once = (await pull({ faults: [{ match: ["EmailTemplateName", MAY_FROM], kind: "timeout", times: 1 }] }));
     check("timeouts are transient: a timed-out call is retried once on its own and the run completes with the same facts, unsplit",
       once.summary.status === "ok" && once.summary.calls.retried === base.summary.calls.retried + 1 && once.summary.calls.split === 0 && isDeepStrictEqual(once.snapshot.facts, (await pull({})).snapshot.facts));
+    // Bus F-625 (3): a call that timed out is not sent again once another call in flight has stopped the run. The
+    // clicked-sends count (its filter is the batch's only GT) times out, slowly; the other reads of the first batch die
+    // of the login (the token re-read finds it live once, the call dies again: the stop) long before it lands.
+    const GT = '"operator":"GT"';
+    const stopFirst = (await pull({ overlap: 4, delayMs: 10, slow: { match: GT, ms: 300 }, faults: [{ match: GT, kind: "timeout", times: 1 }, { match: "rp run", kind: "auth", times: 9999 }] }));
+    const gtCalls = stopFirst.argv.filter((a) => a.join(" ").includes(GT)).length;
+    check("F-625 (3) a timed-out call is not sent once more after a call beside it stopped the run on the login: the run stops token-expired and the timed-out read was asked exactly once",
+      stopFirst.summary?.status === "token-expired" && gtCalls === 1 && stopFirst.flight.most >= 2, [stopFirst.summary?.status, gtCalls, stopFirst.flight]);
     const twice = (await pull({ faults: [{ match: ["EmailTemplateName", MAY_FROM], kind: "timeout", times: 2 }] }));
     check("a call that times out again after its retry is split (two half-month windows here), and the facts are unchanged",
       twice.summary.status === "ok" && twice.summary.calls.split === 1 && isDeepStrictEqual(twice.snapshot.facts, once.snapshot.facts) && twice.argv.some((a) => a.join(" ").includes('"value":"2026-05-16"')), twice.summary);
@@ -577,6 +588,17 @@ try {
     check("overlap: three calls are in flight at once, never a fourth, and one at a time stays one", three.flight.most === 3 && one.flight.most === 1, [one.flight.most, three.flight.most]);
     check("overlap: the pull with calls in flight side by side reduces to the snapshot the one-at-a-time pull reduces to",
       three.summary.status === "ok" && isDeepStrictEqual(three.snapshot, one.snapshot) && isDeepStrictEqual(three.snapshot, base.snapshot), firstDiff(three.snapshot, one.snapshot));
+    // Bus F-627 (the count): the progress line's figures are the WHOLE run's — every call made, the reads before the
+    // facts included — so "of about N" is the calls the run makes, on every line, give or take the calls no plan can
+    // foresee (a retry, a cut), and the first line already counts the reads that came before it. (Before the fix the
+    // lines read the facts' calls alone: on this pull about 16 short of what was made.)
+    for (const [label, run] of /** @type {Array<[string, *]>} */ ([["one at a time", one], ["three at once", three]])) {
+      const made = run.summary.calls.made;
+      const slack = 1 + run.summary.calls.retried + run.summary.calls.split;
+      check(`F-627 progress (${label}): every line's "of about" is within ${slack} of the calls this run makes in all (${made}), and the first line counts the token read, the program list, the schemas and the first reads before it`,
+        run.progressLines.length >= 2 && run.progressLines.every((x) => Math.abs(x.p.planned - made) <= slack && x.line.startsWith(`progress: ${x.p.made} of about ${x.p.planned} calls`)) && run.progressLines[0].p.made > 5,
+        [run.summary.calls, run.progressLines.map((x) => [x.p.made, x.p.planned])]);
+    }
     const sorted = (argv) => argv.map((a) => a.join(" ")).sort();
     check("overlap: the same calls are made, each once, whatever was in flight beside them",
       isDeepStrictEqual(sorted(three.argv), sorted(one.argv)) && isDeepStrictEqual(three.summary.calls, one.summary.calls), [three.summary.calls, one.summary.calls]);
@@ -617,31 +639,33 @@ try {
       dropped.flight.most === 3 && dropped.flight.mostAfterDrop === 1 && dropped.summary.status === "ok" && isDeepStrictEqual(dropped.snapshot, base.snapshot) &&
         dropped.progressLines.length >= 2 && !/calls at a time/.test(dropped.progressLines.at(-1).line),
       [dropped.flight, dropped.summary.status, dropped.progressLines.at(-1)?.line]);
-    // The PLAN is priced for the calls the pull holds in flight: a family the pull asks for side by side at a third
-    // of its one-at-a-time price with three in flight; the reads that always run one after another, and what the
-    // plan proposes describe-batch should fetch (one after another too), at their own.
+    // The PLAN is priced for the calls the pull holds in flight: a family the pull asks for side by side at its
+    // one-at-a-time price over the MEASURED speedup at three in flight (pullSpeedup, bus F-627: calls side by side share
+    // the server, so three at once is never three times as fast); the reads that always run one after another, and what
+    // the plan proposes describe-batch should fetch (one after another too), at their own.
     const planOne = (await pull({ kb: true, phase: "plan" })).summary.estimate;
     const planThree = (await pull({ kb: true, phase: "plan", overlap: 3, delayMs: 5 })).summary.estimate;
     const sideBySide = ["account", "template", "uniques-window", "click-json", "health-bounce-sample", "account-names"];
     const oneAfterAnother = ["whoami", "programs", "schema", "describe", "sent-since", "account-lookup", "account-pick", "account-days"];
     // A shared price is kept to the millisecond.
     const near = (a, b) => Math.abs(a - b) < 0.001 * 600;
-    const third = (s) => Math.round((s / 3) * 1000) / 1000;
-    check("overlap plan: with three calls in flight the plan prices each family the pull asks for side by side at a third of its one-at-a-time seconds, the one-after-another reads and the proposed describes and template fetches at their own, and says so (atATime); one at a time nothing moves",
-      planThree.atATime === 3 && planOne.atATime === undefined && sideBySide.filter((f) => f in planOne.secondsPerCall).length >= 4 && sideBySide.every((f) => !(f in planOne.secondsPerCall) || planThree.secondsPerCall[f] === third(planOne.secondsPerCall[f])) &&
+    const third = (s) => Math.round((s / pullSpeedup(3)) * 1000) / 1000;
+    check("overlap plan: with three calls in flight the plan prices each family the pull asks for side by side at its one-at-a-time seconds over the measured speedup at three, the one-after-another reads and the proposed describes and template fetches at their own, and says so (atATime); one at a time nothing moves",
+      pullSpeedup(3) > 1 && pullSpeedup(3) < 3 && planThree.atATime === 3 && planOne.atATime === undefined && sideBySide.filter((f) => f in planOne.secondsPerCall).length >= 4 && sideBySide.every((f) => !(f in planOne.secondsPerCall) || planThree.secondsPerCall[f] === third(planOne.secondsPerCall[f])) &&
         oneAfterAnother.every((f) => planThree.secondsPerCall[f] === planOne.secondsPerCall[f]) &&
         // The plan's own figure sums back from its recorded table and its calls by family.
         Object.keys(planThree.full.byFamily).every((f) => f in planThree.secondsPerCall) && near(Object.entries(planThree.full.byFamily).reduce((s, [f, n]) => s + n * planThree.secondsPerCall[f], 0), planThree.full.seconds) && isDeepStrictEqual(planThree.thisRun.byFamily, planOne.thisRun.byFamily) &&
-        planThree.thisRun.seconds < planOne.thisRun.seconds * 0.5 && planThree.thisRun.seconds > planOne.thisRun.seconds / 3 - 1 &&
+        planThree.thisRun.seconds < planOne.thisRun.seconds && planThree.thisRun.seconds > planOne.thisRun.seconds / pullSpeedup(3) - 1 &&
         planThree.kb.refreshSeconds === planOne.kb.refreshSeconds && planThree.templates.secondsEach === planOne.templates.secondsEach && planThree.templates.seconds === planOne.templates.seconds,
       [planThree.atATime, planThree.thisRun.seconds, planOne.thisRun.seconds, planThree.kb.refreshSeconds, planOne.kb.refreshSeconds]);
     // The table itself, family by family (the plan's recorded table names only the families it counts, so the
     // report runs a pull never asks for side by side are held here): shared, a family the pull runs in its lanes;
     // at its own length, every read that decides what is asked next, named in the table or not.
     const sharedAt3 = sharedSecondsTable({ account: 6, "sent-since": 6, "account-lookup": 6, "account-pick": 6, "account-days": 6, whoami: 6, programs: 6, schema: 6, describe: 6 }, 3);
-    check("the price table for three calls in flight: a family the pull asks for side by side at a third; sent-since, the account timeline's lookup, pick and day reads, the token read, the program list, the schemas and the describes at their own; a report-run family no table names at a third of the unpriced 7 s; and with one call in flight the table as it was given",
-      sharedAt3.account === 2 && ["sent-since", "account-lookup", "account-pick", "account-days", "whoami", "programs", "schema", "describe"].every((f) => sharedAt3[f] === 6) &&
-        sharedAt3["click-json"] === Math.round((7 / 3) * 1000) / 1000 && isDeepStrictEqual(sharedSecondsTable({ account: 6 }, 1), { account: 6 }),
+    const at3 = (s) => Math.round((s / pullSpeedup(3)) * 1000) / 1000;
+    check("the price table for three calls in flight: a family the pull asks for side by side over the measured speedup at three; sent-since, the account timeline's lookup, pick and day reads, the token read, the program list, the schemas and the describes at their own; a report-run family no table names at the unpriced price over that speedup; and with one call in flight the table as it was given",
+      sharedAt3.account === at3(6) && ["sent-since", "account-lookup", "account-pick", "account-days", "whoami", "programs", "schema", "describe"].every((f) => sharedAt3[f] === 6) &&
+        sharedAt3["click-json"] === at3(UNPRICED_FAMILY_SECONDS) && isDeepStrictEqual(sharedSecondsTable({ account: 6 }, 1), { account: 6 }),
       sharedAt3);
     // Failures are listed in the plan's order, not in the order the answers landed. Two kinds of fact call fail (the
     // click detail, and every read of the survey object); the kind the plan makes FIRST is made to land last.
@@ -1091,7 +1115,8 @@ try {
     check("the cost is shown up front, on or off: plan prints what the account grain adds in calls and seconds either way, the same figure, and it is the difference between the two plans",
       off.summary.estimate.accounts.on === false && base.summary.estimate.accounts.on === true && isDeepStrictEqual({ ...off.summary.estimate.accounts, on: null }, { ...base.summary.estimate.accounts, on: null }) &&
         base.summary.estimate.accounts.addsCalls > 0 && base.summary.estimate.accounts.addsSeconds > 0 && base.summary.estimate.thisRun.calls - off.summary.estimate.thisRun.calls === base.summary.estimate.accounts.addsCalls &&
-        base.summary.estimate.thisRun.seconds - off.summary.estimate.thisRun.seconds === base.summary.estimate.accounts.addsSeconds, [off.summary.estimate.accounts, base.summary.estimate.accounts]);
+        // to the hundredth: the re-fitted constants (bus F-627) carry tenths, so a difference of sums is a float
+        Math.abs(base.summary.estimate.thisRun.seconds - off.summary.estimate.thisRun.seconds - base.summary.estimate.accounts.addsSeconds) < 0.01, [off.summary.estimate.accounts, base.summary.estimate.accounts]);
     const AUG = { today: "2026-08-15", pulledAt: "2026-08-15T09:00:00-07:00" };
     const prevOff = copyOf((await pull({ variant: { cutoff: "2026-08-16" }, raw: { ...AUG, ...OFF } })).snapshot);
     const later = (await pull({ previous: prevOff }));
@@ -1411,6 +1436,18 @@ try {
       // once on each route.
       resumed.code === 0 && resumed.json?.ok === true && resumed.json.calls.reused >= 15 && lines.length - before === resumed.json.cliRoute.calls.spawn + resumed.json.cliRoute.calls.process &&
         lines.length - before === resumed.json.calls.made + (resumed.json.cliRoute.ran === "process" ? 1 : 0) && existsSync(out) && resumed.json.reconciled === true, resumed.json ?? resumed.stderr);
+    // Bus F-631: the resumed run reused its program list and schemas, so its route was undecided at the facts; it
+    // settled it on the delivery log's schema (a read that cannot move), never on a fact unit.
+    {
+      const after = lines.slice(before);
+      const firstTool = after.findIndex((l) => l.route === "process");
+      const decider = firstTool >= 0 ? after[firstTool] : null;
+      const asText = (l) => JSON.stringify(l?.argv ?? []);
+      check("F-631 a resumed pull settles its route on a read that cannot move: the run's first call on the long-lived process is the delivery log's schema (no report run), made just after the same call by a CLI start, the run stays on the process, and it says so",
+        resumed.code === 0 && !!decider && /email_log_v2/.test(asText(decider)) && !/"run"/.test(asText(decider)) && after[firstTool - 1]?.route === "spawn" && asText(after[firstTool - 1]) === asText(decider) &&
+          resumed.json?.cliRoute?.ran === "process" && resumed.json.cliRoute.fellBack === false && /route-decide ok: the route is settled on the delivery log's schema/.test(resumed.stderr),
+        { decider, prev: after[firstTool - 1], cr: resumed.json?.cliRoute });
+    }
     // A CLI START never has company: no other start, and no tool call held by the long-lived process (the stand-in
     // marks either as an overlap). Tool calls on the one process may: never more than the overlap asked for (the
     // default here), and with the stand-in answering at once, in fact one at a time.
@@ -1475,6 +1512,19 @@ try {
     writeFileSync(strayCats, JSON.stringify({ bounceReason: [] }));
     const strayRun = runNode(ENGINE, ["plan", ...common.filter((x, i) => !(x === "--failure-categories" || common[i - 1] === "--failure-categories")), "--failure-categories", strayCats, "--run", "stray-cats"], { env: { ...process.env, FAKE_STATE: state } });
     check("a categories file with a key the adapter does not read is refused before any call, never ignored (a typo would silently count no category)", strayRun.status === 1 && /unknown key.s. bounceReason/.test(strayRun.stderr) && !existsSync(join(WS, ".gs-superadmin", "tmp", "engagement", "stray-cats")), strayRun.stderr.slice(-300));
+    // Bus F-628: a route or overlap value neither takes is refused by name BEFORE the run directory is made — on the
+    // pull's verbs and on the account timeline — so the tmp folder is left as it was.
+    for (const [label, setting] of /** @type {Array<[string, Record<string, string>]>} */ ([["overlap 5", { GS_SUPERADMIN_CLI_OVERLAP: "5" }], ["route mcp", { GS_SUPERADMIN_CLI_ROUTE: "mcp" }]])) {
+      const runId = `bad-setting-${label.replace(/\W+/g, "-")}`;
+      const refusedPlan = cli("plan", ["--run", runId], { ...env, ...setting });
+      check(`F-628 a refused setting (${label}) leaves no run directory behind: the plan exits 1 naming the variable, and tmp/engagement has no ${runId}`,
+        refusedPlan.code === 1 && /GS_SUPERADMIN_CLI_(OVERLAP|ROUTE) must be/.test(refusedPlan.stderr) && !existsSync(join(WS, ".gs-superadmin", "tmp", "engagement", runId)), refusedPlan.stderr?.slice(-300));
+      const accountRun = `bad-account-${label.replace(/\W+/g, "-")}`;
+      const ra = runNode(ENGINE, ["account", "--workspace", WS, "--bin", FAKE, "--today", TODAY, "--account-name", "Acme Corp", "--last", "30d", "--run", accountRun, "--out", join(ROOT, `${accountRun}.json`)], { env: { ...process.env, ...env, ...setting } });
+      const refusedAccount = { code: ra.status, stderr: ra.stderr };
+      check(`F-628 the account timeline refuses the same setting (${label}) before its run directory is made`,
+        refusedAccount.code === 1 && /GS_SUPERADMIN_CLI_(OVERLAP|ROUTE) must be/.test(refusedAccount.stderr) && !existsSync(join(WS, ".gs-superadmin", "tmp", "engagement", accountRun)), refusedAccount.stderr?.slice(-300));
+    }
     const badLink = cli("plan", ["--run", "bad-link", "--unsubscribe-link", "mail-settings"], env);
     check("F-470: a value that names no web host is refused at the command line, before any call", badLink.code === 1 && /--unsubscribe-link takes a link or a host/.test(badLink.stderr) && !existsSync(join(WS, ".gs-superadmin", "tmp", "engagement", "bad-link")), badLink.stderr);
     const otherPlan = cli("fetch", ["--run", "golden", "--previous", GOLDEN], env);
@@ -1766,7 +1816,7 @@ try {
       capped: CM.sampled === 1 && CM.notSampled.length === refusedPrograms.length - 1 && CM.notSampled.every((x) => x.reason === "cap"),
       caveat: capped.snapshot.caveats.some((c) => c.id === "failure-samples-capped" && c.detail.part === "participantFailures" && c.detail.notSampled === CM.notSampled.length && c.detail.cap === 1 && c.detail.secondsEach > 0),
       plan: capped.summary.estimate.health.samples.cap === 1 && capped.summary.estimate.health.samples.participantFailures.planned === 1 && capped.summary.estimate.health.samples.participantFailures.beyondCap === refusedPrograms.length - 1 && capped.summary.estimate.health.samples.participantFailures.secondsBeyondCap > 0,
-      basePlan: isDeepStrictEqual(base.summary.estimate.health.samples.participantFailures, { withFailures: refusedPrograms.length, planned: refusedPrograms.length, carried: 0, beyondCap: 0, secondsEach: 12, secondsBeyondCap: 0, family: "health-reasons-sample" }),
+      basePlan: isDeepStrictEqual(base.summary.estimate.health.samples.participantFailures, { withFailures: refusedPrograms.length, planned: refusedPrograms.length, carried: 0, beyondCap: 0, secondsEach: CALL_SECONDS["health-reasons-sample"], secondsBeyondCap: 0, family: "health-reasons-sample" }),
       carried: again.snapshot.meta.health.samples.participantFailures.sampled === 0 && again.snapshot.meta.health.samples.participantFailures.carried === refusedPrograms.length && again.snapshot.meta.health.samples.bounceReasons.sampled === 0,
       sameRows: isDeepStrictEqual(again.snapshot.facts.health.failureSamples, H.failureSamples) && isDeepStrictEqual(again.snapshot.facts.health.entrySamples, H.entrySamples),
       noCall: !rpRuns(again.argv).some((a) => a.includes("--order-by")),
@@ -1957,11 +2007,11 @@ try {
         list("p-behind") === "ok" && row("p-behind").signals.schedule.docBehind === true && row("p-behind").signals.schedule.asOf === "2026-08-20T00:00:00.000Z" && row("p-behind").signals.schedule.modifiedAt === "2026-09-10T15:00:00.000Z" && row("p-behind").signals.ingest.state === "on-schedule" &&
         sig.snapshot.dimensions.programs.find((p) => p.id === "p-behind").modifiedAt === "2026-09-10T15:00:00.000Z" && sig.snapshot.dimensions.programs.find((p) => p.id === "p-twosched").modifiedAt === null &&
         kbMeta.source === "kb" && kbMeta.undocumented.includes("p-undoc") && kbMeta.undocumented.includes("p-quiet") && !kbMeta.undocumented.includes("p-behind") && isDeepStrictEqual(kbMeta.behind, [{ programId: "p-behind", asOf: "2026-08-20T00:00:00.000Z", modifiedAt: "2026-09-10T15:00:00.000Z" }]) &&
-        sig.snapshot.caveats.some((c) => c.id === "kb-behind-tenant" && c.detail.undocumented === kbMeta.undocumented.length && c.detail.behind === 1 && c.detail.programs.includes("p-undoc") && c.detail.programs.includes("p-behind") && c.detail.refreshSeconds === c.detail.programs.length * 3) &&
+        sig.snapshot.caveats.some((c) => c.id === "kb-behind-tenant" && c.detail.undocumented === kbMeta.undocumented.length && c.detail.behind === 1 && c.detail.programs.includes("p-undoc") && c.detail.programs.includes("p-behind") && atDescribePace(c.detail.programs.length * 3, c.detail.refreshSeconds)) &&
         /refresh/.test(caveatText("kb-behind-tenant", sig.snapshot.caveats.find((c) => c.id === "kb-behind-tenant").detail)),
       [list("p-undoc"), undocRow?.signals, kbMeta, sig.snapshot.caveats.find((c) => c.id === "kb-behind-tenant")]);
     check("F-491 (redesigned): the plan prices the narrow refresh — estimate.kb names the undocumented and behind programs the list carries (a program the list itself lacks is counted apart), at one describe each — and writes its inputs beside plan.json: the manifest keys of every such program, and the list rows of the undocumented ones in the list's own envelope (what manifest upsert-batch --partial registers); nothing is written to the KB by the pull",
-      kbEst.source === "kb" && kbEst.undocumented === kbMeta.undocumented.length && kbEst.behind === 1 && kbEst.unlisted === 1 && kbEst.programs.includes("p-undoc") && kbEst.programs.includes("p-behind") && !kbEst.programs.includes("p-unlisted") && kbEst.refreshSeconds === kbEst.programs.length * 3 && kbEst.keysFile.endsWith("kb-gap-keys.json") &&
+      kbEst.source === "kb" && kbEst.undocumented === kbMeta.undocumented.length && kbEst.behind === 1 && kbEst.unlisted === 1 && kbEst.programs.includes("p-undoc") && kbEst.programs.includes("p-behind") && !kbEst.programs.includes("p-unlisted") && atDescribePace(kbEst.programs.length * 3, kbEst.refreshSeconds) && kbEst.keysFile.endsWith("kb-gap-keys.json") &&
         isDeepStrictEqual(gapKeys, kbEst.programs.map((id) => "journey/" + id)) && isDeepStrictEqual(gapList.data.advancedOutreaches.map((r) => r.advancedOutreachId).sort(), kbMeta.undocumented.filter((id) => id !== "p-unlisted").sort()) && gapList.data.advancedOutreaches.every((r) => "participantSyncScheduleDisabled" in r && "advancedOutreachName" in r) &&
         !existsSync(join(KB_SIGNALS, "journey", "p-undoc.md")), [kbEst, gapKeys]);
     // The run directory's KB copy is re-read when the KB moved between a plan and its run (the narrow refresh lands in between).
@@ -2042,8 +2092,8 @@ try {
     // category call is priced at its measured 2.5 s (3), not the 7 s default that priced a 55-category refresh twice too high.
     const priced = (await pull({ kb: true, raw: { health: HEALTH, internalDomains: ["acme.com", "acme.co.uk"], testAccounts: ["co-03"] }, phase: "plan" }));
     const cc = priced.summary?.estimate?.health?.categoryCalls?.bounce;
-    check("F-504 the plan says what the bounce categories cost: the category count, the recipient classes (1 + 2 domains + 1 test + 2 test-on-domain = 6), the calls as categories × classes on a first pull, and the seconds at 3 a call",
-      cc != null && cc.categories === FIXTURE_BOUNCE_CATEGORIES.length && cc.classes === 6 && cc.calls === cc.categories * 6 && cc.secondsEach === 3 && cc.seconds === cc.calls * 3 &&
+    check("F-504 the plan says what the bounce categories cost: the category count, the recipient classes (1 + 2 domains + 1 test + 2 test-on-domain = 6), the calls as categories × classes on a first pull, and the seconds at the fitted price a call (CALL_SECONDS, re-fitted at bus F-627)",
+      cc != null && cc.categories === FIXTURE_BOUNCE_CATEGORIES.length && cc.classes === 6 && cc.calls === cc.categories * 6 && cc.secondsEach === CALL_SECONDS["health-bounce-cat"] && Math.abs(cc.seconds - cc.calls * CALL_SECONDS["health-bounce-cat"]) < 0.01 &&
         (await pull({ kb: true, raw: { health: HEALTH, internalDomains: [] }, phase: "plan" })).summary.estimate.health.categoryCalls.bounce.classes === 1 && (await pull({ kb: true, raw: { health: { pull: true } }, phase: "plan" })).summary.estimate.health.categoryCalls.bounce.calls === 0,
       cc);
     const bare = (await pull({ kb: true, variant: { noHealthObjects: true } }));
@@ -2206,7 +2256,8 @@ try {
     const est = planned.summary.estimate.templates;
     const readJson = (p) => JSON.parse(readFileSync(p, "utf8"));
     check("TPL-1 plan: the templates the selected programs reference (their sends over the window, and their designs) are read from one cheap tenant-wide call with the base reads, and judged against the KB: missing (no doc), behind (the doc predates the template's last send month), unread (a never-clicked template whose doc carries no link-tracking reading) — priced at one fetch each, and the pull makes no template call of its own",
-      isDeepStrictEqual({ ...est, listFile: null, staleKeysFile: null, keysFile: null }, { source: "kb", referenced: 8, designOnly: 1, inKb: 5, missing: 3, behind: 1, unread: 1, planned: 5, seconds: 15, secondsEach: 3, domain: TEMPLATES_DOMAIN, idField: "templateId", listFile: null, staleKeysFile: null, keysFile: null }) &&
+      isDeepStrictEqual({ ...est, listFile: null, staleKeysFile: null, keysFile: null, seconds: 0, secondsEach: 0 }, { source: "kb", referenced: 8, designOnly: 1, inKb: 5, missing: 3, behind: 1, unread: 1, planned: 5, seconds: 0, secondsEach: 0, domain: TEMPLATES_DOMAIN, idField: "templateId", listFile: null, staleKeysFile: null, keysFile: null }) &&
+        atDescribePace(5 * 3, est.seconds) && atDescribePace(3, est.secondsEach) &&
         planned.argv.filter((a) => a.includes("rp") && a.includes("run")).some((a) => a.join(" ").includes('"EmailTemplateId"')) && planned.argv.every((a) => !a.join(" ").includes("email template")), est);
     // F-507: the token's `fits` is the pull alone; `withProposals` prices the pull PLUS the re-documentation and the
     // gap-fill the plan proposes, and `afterPullSeconds` is what a gap-fill has to fit — on a login the pull just fits,
@@ -2214,10 +2265,12 @@ try {
     {
       const margin = resolveParams({}).tokenMarginSeconds;
       const e0 = planned.summary.estimate;
-      const tight = (await pull({ kb: KB_GAP, phase: "plan", variant: { token: { state: "valid", seconds: e0.thisRun.seconds + margin + 5 } } }));
+      // A token's life is whole seconds (the CLI prints it so); the plan's estimate carries tenths since the constants'
+      // re-fit (bus F-627), so the 5 s to spare carry the fraction the round-up adds.
+      const tight = (await pull({ kb: KB_GAP, phase: "plan", variant: { token: { state: "valid", seconds: Math.ceil(e0.thisRun.seconds) + margin + 5 } } }));
       const t = tight.summary.estimate;
-      check("F-507 the plan prices the gap-fill with the pull: on a login the pull alone fits with 5 s to spare, token.fits is true, token.afterPullSeconds is 5, token.withProposals.seconds is the pull plus the knowledge-base re-documentation plus the template gap-fill, and token.withProposals.fits is false; on a roomy login both fit",
-        t.token.fits === true && t.token.afterPullSeconds === 5 && t.token.withProposals.seconds === t.thisRun.seconds + t.kb.refreshSeconds + t.templates.seconds && t.templates.seconds === 15 && t.token.withProposals.fits === false &&
+      check("F-507 the plan prices the gap-fill with the pull: on a login the pull alone fits with 5 s to spare, token.fits is true, token.afterPullSeconds is 5 (and the round-up of a whole-second token), token.withProposals.seconds is the pull plus the knowledge-base re-documentation plus the template gap-fill, and token.withProposals.fits is false; on a roomy login both fit",
+        t.token.fits === true && t.token.afterPullSeconds >= 5 && t.token.afterPullSeconds < 6 && Math.abs(t.token.withProposals.seconds - (t.thisRun.seconds + t.kb.refreshSeconds + t.templates.seconds)) < 0.01 && atDescribePace(15, t.templates.seconds) && t.token.withProposals.fits === false &&
           e0.token.fits === true && e0.token.withProposals.fits === true && e0.token.afterPullSeconds >= e0.token.withProposals.seconds - e0.thisRun.seconds, t.token);
     }
     check("TPL-1 plan: its inputs are written beside plan.json in the shapes email-report's gap-fill commands take — the missing ids as [{<idField>: id}] for manifest upsert-batch --partial, the keys to mark stale (the behind docs and the unread ones), and every key in fetch order (missing first) for describe-batch --keys-file; nothing is written to the KB",
@@ -2257,7 +2310,7 @@ try {
     const replanned = (await pull({ kb: KB_GAP, phase: "plan", runDir: planned.runDir }));
     const est2 = replanned.summary.estimate.templates;
     check("TPL-1: the plan re-issued over the same run directory after the gap-fill reads the moved KB again (its stamp moved): no template missing, behind or unread, nothing planned, no file path",
-      isDeepStrictEqual(est2, { source: "kb", referenced: 8, designOnly: 1, inKb: 8, missing: 0, behind: 0, unread: 0, planned: 0, seconds: 0, secondsEach: 3, domain: TEMPLATES_DOMAIN, idField: "templateId", listFile: null, staleKeysFile: null, keysFile: null }), est2);
+      isDeepStrictEqual({ ...est2, secondsEach: 0 }, { source: "kb", referenced: 8, designOnly: 1, inKb: 8, missing: 0, behind: 0, unread: 0, planned: 0, seconds: 0, secondsEach: 0, domain: TEMPLATES_DOMAIN, idField: "templateId", listFile: null, staleKeysFile: null, keysFile: null }) && atDescribePace(3, est2.secondsEach), est2);
     const filled = (await pull({ kb: KB_GAP, runDir: planned.runDir }));
     const F = filled.snapshot;
     const tpl = (id) => F.dimensions.templates.find((t) => t.id === id);
@@ -2470,6 +2523,16 @@ try {
     check("ACC-1 subjects and step names come from the knowledge base (the step only where the template sits on one step), and without a KB the timeline says so and still counts every send",
       one.timeline.dimensions.templates.some((t) => t.subject && t.subjectAsOf && t.uses.some((u) => u.stepCount === 1 && u.stepName)) && one.timeline.meta.templates.subjects === true &&
         await (async () => { const bare = (await pullAccount({ raw: { account: { id: "co-01" } }, kb: false })); return bare.timeline.meta.templates.reason === "no-kb" && bare.timeline.dimensions.templates.every((t) => t.subject === null && t.uses.every((u) => u.stepCount === 0)) && isDeepStrictEqual(bare.timeline.facts, one.timeline.facts); })());
+    // Bus F-625 (1): the comparison's reads stop being asked once one has failed (the ones already in flight finish).
+    // Over a transport that holds one call at a time, a failed first comparison read is the LAST comparison read made.
+    {
+      const isComparison = (a) => objectOf(a) === "email_log_v2" && whereOf(a).some((c) => c.leftOperand.fieldName === "SourceId" && c.operator === "IN") && !whereOf(a).some((c) => c.leftOperand.fieldName === "GsCompanyId");
+      const allComparisons = rpArgs(one.argv).filter(isComparison).length;
+      const broken = (await pullAccount({ raw: { account: { name: "Acme Customer 01" } }, faults: [{ match: ['"fieldName":"SourceId"', '"operator":"IN"'], kind: "generic", times: 1 }] }));
+      const madeComparisons = rpArgs(broken.argv).filter(isComparison).length;
+      check("F-625 (1) the account timeline asks for no more comparison reads once one has failed: one comparison read made (the failed one) where a clean pull makes several, and the pull is partial with that failure listed",
+        allComparisons >= 2 && madeComparisons === 1 && broken.summary?.status === "partial" && broken.summary.failed?.length >= 1, [allComparisons, madeComparisons, broken.summary?.status]);
+    }
     // Splits: a page this small cuts the account's day call by day, then by flag, then by the address rung.
     const small = (await pullAccount({ raw: { account: { id: "co-01" }, pageSize: 2 } }));
     check("ACC-1 a full page is split (by day, by flag, by a character of the address) and the timeline is the same as unsplit",

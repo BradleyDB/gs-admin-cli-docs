@@ -252,13 +252,17 @@ it, and the files are the ones the plan wrote beside `plan.json`):
 ```
 node .gs-superadmin/plugin/scripts/manifest.mjs upsert-batch --manifest <slug>/_manifest.json --domain <journey-domain> --file <estimate.kb.listFile> --id-field advancedOutreachId --name-field advancedOutreachName --partial
 node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest.json --keys-file <estimate.kb.keysFile> --status stale
-node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <journey-domain> --command "gs-admin --json jo p describe --id {id}" --doc-mode program --out-dir <slug>/<journey-domain> --keys-file <estimate.kb.keysFile> --limit 25
+node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <journey-domain> --command "gs-admin --json jo p describe --id {id}" --doc-mode program --out-dir <slug>/<journey-domain> --keys-file <estimate.kb.keysFile> --limit <chunk>
 ```
 
 The first registers the undocumented programs as a declared subset (`--partial` is
 mandatory; skip it when `estimate.kb.undocumented` is 0); the second marks every named
 program stale so the batch selects it; the third re-documents exactly those programs,
-one describe each, and nothing else (re-invoke until `moreRemaining` is false). A
+one describe each, and nothing else. `<chunk>` is email-report step 4c's rule (bus F-635):
+100 an invocation, or what is left of the programs when that is less. Re-invoke until
+`moreRemaining` is false. Read each summary's `cliRoute` by setup Phase 5's one rule:
+size down to 25 when it says to, and tell the user once only when `fellBack` is true. An
+invocation cut off with no summary lost nothing; run it again at 25. A
 program the list itself lacks (`estimate.kb.unlisted`) cannot be registered this way and
 stays "Cannot judge yet"; say so.
 
@@ -291,15 +295,21 @@ the ones the plan wrote beside `plan.json`):
 ```
 node .gs-superadmin/plugin/scripts/manifest.mjs upsert-batch --manifest <slug>/_manifest.json --domain <templates-domain> --file <estimate.templates.listFile> --id-field <estimate.templates.idField> --partial
 node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest <slug>/_manifest.json --keys-file <estimate.templates.staleKeysFile> --status stale
-node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <templates-domain> --command "gs-admin --json jo email template --id {id}" --doc-mode template --out-dir <slug>/<templates-domain> --keys-file <estimate.templates.keysFile> --limit <budget>
+node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <templates-domain> --command "gs-admin --json jo email template --id {id}" --doc-mode template --out-dir <slug>/<templates-domain> --keys-file <estimate.templates.keysFile> --limit <chunk>
 ```
+
+`<chunk>` is email-report step 4c's rule (bus F-635): 100, or what is left of `<budget>`
+when that is less. Run the line, read its summary, and run it again with `<chunk>` worked
+out afresh, until the invocations' `documented` + `failed` add up to `<budget>`, or a
+summary reads `moreRemaining: false` or carries `aborted`. A whole budget in one
+invocation outruns the two-minute shell timeout past about 170 templates (about 75 after a
+fallback). Read `cliRoute` as for the programs above.
 
 Skip the first when `estimate.templates.listFile` is null (nothing is missing) and the
 second when `staleKeysFile` is null (nothing to read again: no behind or unread doc, and
 no missing template the manifest still holds as documented, a doc deleted or moved by
 hand, which the mark is what lets the fetch select); the third fetches the named
-templates one at a time, within the budget, and files each in the knowledge base as it
-lands (re-invoke it until `moreRemaining` is false, or the budget is spent). A template
+templates, within the budget, and files each in the knowledge base as it lands. A template
 whose fetch fails stays marked `failed` in the manifest; the report's caveats count it
 among the missing.
 
@@ -320,7 +330,10 @@ pace file, so they quote the plan's price until this run's own pace is measured.
 
 Read the summary JSON, never the snapshot file. By exit code:
 
-- `0` — the snapshot is written. Go to step R4. The summary may carry `bookkeepingLeft` (a
+- `0` — the snapshot is written. Go to step R4. When the summary's `cliRoute.fellBack` is
+  true, say once that the pull started the CLI once per call instead of using its
+  long-lived process (slower, the same figures), and relay its `fallbackWhy` (bus F-633;
+  setup Phase 5's one rule). The summary may carry `bookkeepingLeft` (a
   file the run keeps about itself could not be written: say each entry's `text` once;
   nothing to do) and `kbLockLeft` (the knowledge base's pull lock could not be removed:
   say its `text` once; the next pull takes it over).
@@ -825,7 +838,9 @@ meanwhile. By exit code:
 
 - `0` — relay the summary: `account.name`, `window` (its `last`, `start` and `end`), `sent`,
   `programs`, `reconciled` (and, when a dashboard was named, `against`: compared, or the
-  reason it was not), and the `page` path.
+  reason it was not), and the `page` path. When `cliRoute.fellBack` is true, say once that
+  the pull started the CLI once per call instead of using its long-lived process (slower,
+  the same answers), and relay its `fallbackWhy` (bus F-633; setup Phase 5's one rule).
 - `6` — the name matched several accounts, or none exactly (`resolution.candidates`, each
   with its `key` and its `sent` over the same days). Nothing was pulled and nothing is
   guessed. When there are candidates, show them as a numbered list (name, GSID, sends) and

@@ -201,10 +201,11 @@ F-429 class; release-gate review of 0.37.0):
    its summary, and run the same line again with `<chunk>` worked out afresh, until the
    invocations' `documented` + `failed` counts add up to the item's budget, or a summary
    reads `moreRemaining: false`, or one carries `aborted` (stop the item there and report
-   it in step 7). Read `cliRoute` in each summary: when `fellBack` is true, or `ran` is
-   not `"process"`, tell the user once and use 25 in place of 100 from then on, in every
-   item; an invocation cut off with no summary lost nothing (each asset was marked as its
-   doc landed), so run it again at 25 (sizing canon: setup Phase 5, "Batch execution"):
+   it in step 7). Read `cliRoute` in each summary by setup Phase 5's one rule ("Read
+   `cliRoute` in every summary"): tell the user once only when `fellBack` is true, and use
+   25 in place of 100 from then on, in every item, when that rule says to size down. An
+   invocation cut off with no summary lost nothing (each asset was marked as its doc
+   landed), so run it again at 25:
    ```
    node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest <slug>/_manifest.json --domain <journey-domain> --command "gs-admin --json jo p describe --id {id} --no-cache" --out-dir <slug>/<journey-domain> --limit <chunk>
    ```

@@ -148,7 +148,12 @@ so two never collide: fields on two names → `cr-fields-nps`, `cr-fields-seg`; 
 check → `cr-folders`), so bulk payloads never enter context and the file is clean UTF-8
 on any shell, never a bare shell redirect; rule canon: setup Phase 4); in offline mode,
 mark those facts
-`unverified (KB as of <last_verified>)`.
+`unverified (KB as of <last_verified>)`. A rule's run dates and schedule are the exception
+(bus F-623): `last_verified` does not date them. Cite the doc's `Runs and schedule — as
+read <date>` section by its own date, `unverified (on file as of <that date>)`, and follow
+the operating model's "When a rule last ran, or runs next". An asset marked absent in the
+manifest (`absent_since`) is one the tenant no longer lists. Say so; never plan a change
+on it as if it were live.
 
 Impact questions to answer explicitly:
 - Which existing rules/journeys read or write the same objects/fields?

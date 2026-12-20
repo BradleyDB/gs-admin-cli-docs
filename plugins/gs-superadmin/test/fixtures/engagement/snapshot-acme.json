@@ -5257,7 +5257,7 @@
      "p-unlisted"
     ],
     "keysFile": "kb-gap-keys.json",
-    "refreshSeconds": 3
+    "refreshSeconds": 1.41
    }
   },
   {

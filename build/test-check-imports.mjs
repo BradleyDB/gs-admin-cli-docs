@@ -394,16 +394,16 @@ try {
       mutate("package.json", (s) => s.replace(/"@types\/node": "\d+\./, '"@types/node": "26.'));
       const res = run();
       check("manifest: @types/node major moving away from CI's node-version goes red, naming both majors",
-        res.status === 1 && /docs-drift\.yml: node-version 20 but package\.json pins @types\/node major 26/.test(res.stderr) &&
-          /validate-plugin\.yml: node-version 20 but package\.json pins @types\/node major 26/.test(res.stderr), res.stderr);
+        res.status === 1 && /docs-drift\.yml: node-version 24 but package\.json pins @types\/node major 26/.test(res.stderr) &&
+          /validate-plugin\.yml: node-version 24 but package\.json pins @types\/node major 26/.test(res.stderr), res.stderr);
     } finally { snap4.restore(); }
     const WF = ".github/workflows/docs-drift.yml";
     const snap5 = snapshotFiles([at(WF)]);
     try {
-      mutate(WF, (s) => s.replace(/node-version: 20/, "node-version: 22"));
+      mutate(WF, (s) => s.replace(/node-version: 24/, "node-version: 22"));
       const res = run();
       check("manifest: CI's node-version moving away from the @types/node major goes red, naming the workflow",
-        res.status === 1 && /docs-drift\.yml: node-version 22 but package\.json pins @types\/node major 20/.test(res.stderr) &&
+        res.status === 1 && /docs-drift\.yml: node-version 22 but package\.json pins @types\/node major 24/.test(res.stderr) &&
           !/validate-plugin\.yml: node-version/.test(res.stderr), res.stderr);
     } finally { snap5.restore(); }
     // The type gate's include covers every tracked .mjs (F-570), both ways a
@@ -426,7 +426,7 @@ try {
     } finally { snapT2.restore(); }
     const snap6 = snapshotFiles([at(WF)]);
     try {
-      mutate(WF, (s) => s.replace(/^\s*node-version: 20\n/m, ""));
+      mutate(WF, (s) => s.replace(/^\s*node-version: 24\n/m, ""));
       const res = run();
       check("manifest: a workflow losing its node-version line goes red (the major is read from there)",
         res.status === 1 && /docs-drift\.yml: no node-version line found/.test(res.stderr), res.stderr);

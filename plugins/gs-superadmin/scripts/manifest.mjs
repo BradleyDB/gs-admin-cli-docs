@@ -135,6 +135,29 @@
 //                 refuses while the domain still holds inventory entries
 //                 unless --allow-populated (stamp only; entries stay); cannot
 //                 combine with entry removal; idempotent on an absent stamp
+//   absent        --domain <d> --pages '<capture --out pattern with {page}>'
+//                 [--exclude-keys-file <json>] [--allow-mass] [--keys-out <path>]
+//                 F-638 (owner rulings 2026-12-19): mark every entry of the
+//                 domain that a COMPLETE list does not show — absent_since =
+//                 today, kept where already set; the entry and its doc stay,
+//                 `next` never selects it, the doc readers leave it out, and
+//                 upsert-batch clears it (stale) when a list shows it again.
+//                 The pages are the files capture.mjs --paginate wrote, read
+//                 {page} = 1, 2, … until one is missing; the caller passes them
+//                 only when the sweep's verdict was `reconciled` (a complete
+//                 list is the one evidence of a deletion). Rows are read by the
+//                 domain's RECORDED idField and itemsPath. Refused, nothing
+//                 written: a domain with no recording, a scope-limited domain
+//                 (report's domains.<d>.scope — its list cannot see the whole
+//                 tenant), an empty list over a domain with entries, and more
+//                 than half the domain's entries NEWLY missing at once unless
+//                 --allow-mass (marks kept from earlier runs do not count).
+//                 --exclude-keys-file: keys no list ever shows (Power List
+//                 rules, power-list-gaps' pl-referenced-keys.json), never
+//                 marked — and a mark one carries is cleared (`cleared`).
+//                 Removal stays a separate step the operator confirms:
+//                 --keys-out writes the domain's absent keys (with or without
+//                 --pages) for `remove --keys-file` after a yes.
 //   mark          --key <domain/id> | --keys-file <json-array-of-keys>
 //                 | --domain <ns> --from-status <status>
 //                 --status <pending|stale|documented|failed>
@@ -172,7 +195,14 @@
 //                 canonicalFingerprint — describe-batch.mjs's --if-changed
 //                 gate compares against it). Stored only on documented marks;
 //                 failed/stale marks leave any existing fingerprint untouched.
-//   next          [--limit N] [--statuses a,b] [--domain <ns>] [--upgrade]
+//                 [--schedule-fingerprint <40-hex-sha1>] records the
+//                 fingerprint of a rule's SCHEDULES answer (bus F-623: `re r
+//                 schedules --id`, read beside the describe) — tracked BESIDE
+//                 the content fingerprint, never folded into it (frozen
+//                 contract C-4), so describe-batch's --if-changed gate counts
+//                 a schedule change as an edit. Same storage rules as
+//                 --fingerprint: documented marks only, per-asset only.
+//   next         [--limit N] [--statuses a,b] [--domain <ns>] [--upgrade]
 //                 batch to work on (default 25, pending,stale,failed; failed
 //                 entries sort after the rest so persistent failures never
 //                 starve untried assets);
@@ -353,7 +383,15 @@
  * @property {string} [last_verified]  ISO — stamped on documented marks
  * @property {string} [doc_path]       workspace-relative
  * @property {string} [fingerprint]    40-hex sha1 (canonicalFingerprint)
+ * @property {string} [schedule_fingerprint]  40-hex sha1 of a rule's schedules
+ *                                     answer (F-623); rules whose describe-batch
+ *                                     run read a schedule only
  * @property {string} [error]          failed marks only
+ * @property {string} [absent_since]   YYYY-MM-DD (F-638): the day a COMPLETE
+ *                                     list of its domain first did not show it
+ *                                     (the `absent` verb); cleared when a list
+ *                                     shows it again. Entry and doc stay; `next`
+ *                                     never selects it; readers leave it out.
  *
  * @typedef {object} GsDomainStamp   LEGACY NOTE: pre-recording manifests may
  *                                   carry a bare ISO timestamp STRING in place
@@ -398,7 +436,8 @@
  *
  * ── report's output (T-2 v3, Session C1 2026-09-15 — ADDITIVE over the v2
  *    shape; v4, Session C2 2026-09-15, ADDITIVE again — `scope` on every domain
- *    row and `pinFacts` at the top, F-450 c; every key below is frozen once a
+ *    row and `pinFacts` at the top, F-450 c; v5, session S 2026-12-19,
+ *    ADDITIVE — `absentEntries` on every domain row, F-638; every key below is frozen once a
  *    skill quotes it). Readers: the
  *    setup skill (Phase 4 relay, Phase 5 close, Phase 6 precondition, --deep
  *    relay), the refresh skill (step 1 / step 4), describe-batch's progress
@@ -434,6 +473,8 @@
  *                                depth) with no doc_path — the set
  *                                reconcile-docs can record for, so its
  *                                `recorded` never exceeds this (F-459 reopen)
+ * @property {number} absentEntries  (v5, F-638, ADDITIVE) entries a complete
+ *                                list stopped showing (absent_since set)
  * @property {?{key: string, path: string, limit: string}} scope  (v4, F-450 c)
  *                                the LIST COMMAND's scope limit at the pinned
  *                                CLI — a per-CLI fact read from doc-lib's
@@ -521,7 +562,7 @@ const { opt, out, finish } = helpers;
 /** @type {import("./doc-lib.mjs").FailFn} */
 const fail = helpers.fail;
 
-const VERBS = new Set(["init", "upsert-batch","mark", "next", "stub", "crawl", "report", "remove", "exclude", "block", "reconcile-docs"]);
+const VERBS = new Set(["init", "upsert-batch","mark", "next", "stub", "crawl", "report", "remove", "absent", "exclude", "block", "reconcile-docs"]);
 
 // Domain names are model-authored kebab identifiers (setup's naming rule). A
 // prototype-shaped name ("__proto__") survives the composite inventory keys
@@ -910,8 +951,9 @@ if (verb === "init") {
   const existingIds = domainEntries.map((e) => e.id);
   // Under-count guard input: non-failed entries the domain already has. Failed
   // entries are excluded — they may be gone from the tenant already, and a
-  // shortfall against them is not pagination evidence.
-  const existingEntries = domainEntries.filter((e) => e.status !== "failed").length;
+  // shortfall against them is not pagination evidence. Entries marked absent
+  // (F-638) are excluded too: a complete list already showed they are gone.
+  const existingEntries = domainEntries.filter((e) => e.status !== "failed" && typeof e.absent_since !== "string").length;
   // Shared row predicate (F-237): this and the candidate gate's check verb
   // must extract the same ids from the same payload — one copy in doc-lib.
   const incomingIds = extractIds(items, idField);
@@ -1207,6 +1249,8 @@ if (verb === "init") {
   let datesBackfilled = 0;
   /** rows whose --name-field PATH exists (F-421: a field absent on every row is an operator error, not "no name") */
   let namePresent = 0, namesBackfilled = 0, blankDatesCleared = 0, dateBlank = 0, frozenDated = 0;
+  // Entries marked absent (F-638) that this list shows again: cleared, stale.
+  let reappeared = 0;
   /**
    * The first few top-level keys of a row — the one hint shape every "this
    * field resolves to nothing" message derives from the offending rows
@@ -1267,6 +1311,15 @@ if (verb === "init") {
     // adoption) and report's datelessEntries counts the row — a repair, not a
     // change; status untouched, counted separately.
     if (prev && isBlankDate(prev.modified_date)) { prev.modified_date = null; blankDatesCleared++; }
+    // An asset a complete list had stopped showing is listed again (F-638,
+    // owner ruling 2026-12-19: "picked up as changed"): the mark is cleared
+    // and the entry re-queued stale, whatever its date says — what it holds
+    // now was never read. Counted apart; the date branches below still run.
+    if (prev && typeof prev.absent_since === "string") {
+      delete prev.absent_since;
+      prev.status = "stale";
+      reappeared++;
+    }
     if (!prev) {
       m.inventory[key] = { id: String(id), name, domain, modified_date: modified, status: "pending" };
       added++;
@@ -1565,7 +1618,8 @@ if (verb === "init") {
         `for a single page of a multi-page fetch, a recency-filtered list, or a SCOPE-LIMITED domain — ` +
         `a list command that cannot see the whole tenant (report's domains.<domain>.scope names the limit from the ` +
         `per-pin table; setup's references/index-scope-notes.md is the canon), where the shortfall is permanent and re-paging cannot ` +
-        `close it. ${remedy}`
+        `close it — or a rules domain's Power List rules, which no list ever shows (refresh step 3b-1 counts them: a shortfall ` +
+        `up to that count is expected). ${remedy}`
     );
   }
   // An EMPTY STRING on every present row (F-450): the blank-string shape
@@ -1599,7 +1653,7 @@ if (verb === "init") {
   const result = {
     ok: true, domain, added, stale, unchanged, skipped, baselined, matchedExisting,
     nameField: (partial ? recordedNameField : stamp.nameField) ?? null,
-    dateField: effDateField, dateFieldSource, datePresentRows: datePresent, dateResolvedRows: dateResolved, namePresentRows: namePresent, namesBackfilled, datesBackfilled, blankDatesCleared, incomingCount, existingEntries, partial, warnings,
+    dateField: effDateField, dateFieldSource, datePresentRows: datePresent, dateResolvedRows: dateResolved, namePresentRows: namePresent, namesBackfilled, datesBackfilled, blankDatesCleared, reappeared, incomingCount, existingEntries, partial, warnings,
     totalInventory: Object.keys(m.inventory).length,
   };
   if (orphaned) {
@@ -1633,7 +1687,7 @@ if (verb === "init") {
     if (!markDomain || !fromStatus || !isStatus(fromStatus)) fail(`mark --domain requires --from-status <${[...STATUSES].join("|")}> (and --from-status requires --domain): the re-queue names one domain and the one status it takes entries from`);
     if (status !== "stale") fail("mark --domain --from-status re-queues entries and only ever marks them stale — pass --status stale");
     if (fromStatus === "stale") fail("mark --domain --from-status stale --status stale would change nothing");
-    for (const f of ["--fingerprint", "--doc-path", "--depth", "--limit", "--error"])
+    for (const f of ["--fingerprint", "--schedule-fingerprint", "--doc-path", "--depth", "--limit", "--error"])
       if (opt(f) !== undefined) fail(`${f} is not valid with --domain/--from-status (a re-queue changes the status and nothing else)`);
   }
   const MARK_USAGE = `mark requires --key <domain/id> or --keys-file <json-array-of-keys>, and --status <${[...STATUSES].join("|")}>`;
@@ -1650,6 +1704,10 @@ if (verb === "init") {
   if (fingerprint !== undefined && !/^[0-9a-f]{40}$/i.test(fingerprint)) {
     fail("--fingerprint must be a 40-char hex sha1 digest");
   }
+  const scheduleFingerprint = opt("--schedule-fingerprint");
+  if (scheduleFingerprint !== undefined && !/^[0-9a-f]{40}$/i.test(scheduleFingerprint)) {
+    fail("--schedule-fingerprint must be a 40-char hex sha1 digest");
+  }
   const docPath = opt("--doc-path");
   // A blank value is a malformed one, like every other value-bearing mark flag
   // (review round: `--doc-path ""` walked past the F-459 refusal below and
@@ -1658,8 +1716,8 @@ if (verb === "init") {
   // A fingerprint identifies ONE describe payload and a doc_path ONE file —
   // recording the same value on a whole batch is always a corruption, so the
   // batch mode refuses rather than fans out.
-  if (keysFile && (fingerprint !== undefined || docPath !== undefined)) {
-    fail("--fingerprint/--doc-path are per-asset recordings — not valid with --keys-file");
+  if (keysFile && (fingerprint !== undefined || scheduleFingerprint !== undefined || docPath !== undefined)) {
+    fail("--fingerprint/--schedule-fingerprint/--doc-path are per-asset recordings — not valid with --keys-file");
   }
   const limitRaw = opt("--limit");
   if (limitRaw !== undefined && !keysFile) fail("--limit only applies with --keys-file");
@@ -1731,6 +1789,7 @@ if (verb === "init") {
       // Only documented marks carry a payload fingerprint; failed/stale marks
       // leave the last documented one in place for the --if-changed gate.
       if (fingerprint !== undefined) e.fingerprint = fingerprint.toLowerCase();
+      if (scheduleFingerprint !== undefined) e.schedule_fingerprint = scheduleFingerprint.toLowerCase();
       delete e.error;
     } else if (depth) {
       e.depth = depth;
@@ -1761,8 +1820,11 @@ if (verb === "init") {
     : (e) => statuses.has(e.status);
   // Failed entries sort after everything else: a deterministic failure at the
   // front of the alphabet must never starve untried assets out of the batch.
+  // An entry a complete list no longer shows (absent_since, F-638) is never
+  // selected: its describe would fail (deleted assets answer "does not exist"
+  // or HTTP 500) and five in a row stop a batch (F-637).
   const entries = Object.entries(m.inventory)
-    .filter(([, e]) => wanted(e) && (!domain || e.domain === domain))
+    .filter(([, e]) => wanted(e) && typeof e.absent_since !== "string" && (!domain || e.domain === domain))
     .sort(([a, ea], [b, eb]) => {
       const fa = ea.status === "failed" ? 1 : 0;
       const fb = eb.status === "failed" ? 1 : 0;
@@ -1906,8 +1968,13 @@ if (verb === "init") {
   const byDomain = Object.create(null);
   const entries = Object.values(m.inventory); // one materialization for both folds (report is read-only; nothing mutates the map between them)
   for (const e of entries) {
-    byStatus[e.status] = (byStatus[e.status] ?? 0) + 1;
-    (byDomain[e.domain] ??= Object.create(null))[e.status] = (byDomain[e.domain][e.status] ?? 0) + 1;
+    // An entry a complete list stopped showing (F-638) counts under "absent",
+    // not its status: `next` never selects it, so a "pending" or "stale" count
+    // holding it would read as work that can never be done (setup's "fully
+    // ingested" test reads pending and stale).
+    const bucket = typeof e.absent_since === "string" ? "absent" : e.status;
+    byStatus[bucket] = (byStatus[bucket] ?? 0) + 1;
+    (byDomain[e.domain] ??= Object.create(null))[bucket] = (byDomain[e.domain][bucket] ?? 0) + 1;
   }
   const domainsIndexed = m.domains_indexed ?? {};
   // Indexed but no inventory entries: the tenant genuinely has none of these.
@@ -1932,13 +1999,15 @@ if (verb === "init") {
     // recorded-none, ABSENT = legacy/unknown — a bare-string stamp or no
     // stamp at all reads as the third state, never as "none".
     const changeDetection = isObj && "dateField" in stamp ? (typeof stamp.dateField === "string" ? "date" : "none") : "unrecorded";
-    domains[d] = { stamped, describeState: describeStateOf(stamp), byDepth: newDepth(), changeDetection, datelessEntries: 0, docPathsUnknown: 0, scope: null };
+    // absentEntries (F-638, additive): entries a complete list stopped showing.
+    domains[d] = { stamped, describeState: describeStateOf(stamp), byDepth: newDepth(), changeDetection, datelessEntries: 0, docPathsUnknown: 0, absentEntries: 0, scope: null };
   }
   let docPathsUnknown = 0;
   for (const e of entries) {
     const row = domains[e.domain];
     if (isDateless(e.modified_date)) row.datelessEntries++; // a stored blank (pre-F-450) is dateless too
     if (everDocumented(e) && !hasDocPath(e)) { row.docPathsUnknown++; docPathsUnknown++; }
+    if (typeof e.absent_since === "string") row.absentEntries++;
     if (e.status !== "documented") continue;
     // A metadata stub's completeness is its DOMAIN's recorded describe state
     // (STUB_BUCKET — the stub banner says the same three things); a full doc
@@ -2317,6 +2386,72 @@ if (verb === "init") {
   // doc files are reported, not deleted — removal of tenant docs stays a
   // caller decision (they may be the only copy of a rekeyed asset's old doc)
   out({ ok: true, removed, missing, docPaths, docPathsUnknown, totalInventory: Object.keys(m.inventory).length });
+} else if (verb === "absent") {
+  // F-638 (header: `absent`). One home for "a complete list no longer shows
+  // this asset": every check runs before anything is written.
+  const domain = opt("--domain") || fail("absent requires --domain <d>");
+  const pages = opt("--pages");
+  const keysOut = opt("--keys-out");
+  if (pages === undefined && keysOut === undefined) fail("absent requires --pages '<capture --out pattern with {page}>' (mark), --keys-out <path> (list the domain's absent keys), or both");
+  if (pages !== undefined && !pages.includes("{page}")) fail("--pages must carry the literal {page} the capture --out pattern used — every page file of the sweep is read, never one");
+  const m = load({ lock: pages !== undefined });
+  const inDomain = Object.entries(m.inventory).filter(([, e]) => e && e.domain === domain);
+  if (!inDomain.length) fail(`no inventory entry in domain "${String(domain).slice(0, 60)}" — nothing to mark (report's byDomain lists the domains this manifest holds)`);
+  let marked = 0, alreadyAbsent = 0, excluded = 0, listed = 0, pagesRead = 0, cleared = 0;
+  if (pages !== undefined) {
+    const stamp = m.domains_indexed?.[domain];
+    if (!stamp || typeof stamp !== "object" || typeof stamp.idField !== "string")
+      fail(`domain ${domain} has no recorded idField — list it with upsert-batch first (absent reads rows by the recording, never by a guess)`);
+    // The scope rule report applies (CLI_PIN_FACTS through the recorded list
+    // command): a list that cannot see the whole tenant never proves a deletion.
+    const catalog = findWorkspaceCatalog(dirname(resolve(manifestPath)), join(here, "..", "reference", "catalog.json"));
+    const cmd = catalog && typeof stamp.listCommand === "string" ? makeCommandResolver(catalog).resolveLine(stamp.listCommand) : null;
+    const pin = pinFactsFor(catalog);
+    const fact = cmd && typeof cmd.id === "string" && Object.hasOwn(pin.commands, cmd.id) ? pin.commands[cmd.id] : null;
+    if (fact && typeof fact.scope === "string")
+      fail(`domain ${domain} is scope-limited (${fact.scope}): its list cannot see the whole tenant, so a missing row proves nothing — nothing marked`);
+    /** @type {Set<string>} */
+    const ids = new Set();
+    for (let p = 1; existsSync(resolve(pages.replaceAll("{page}", String(p)))); p++) {
+      const payload = readJsonFile(resolve(pages.replaceAll("{page}", String(p))));
+      const rows = findItemsArray(payload, typeof stamp.itemsPath === "string" ? stamp.itemsPath : undefined, stamp.idField, true);
+      for (const id of extractIds(rows, stamp.idField)) ids.add(id);
+      pagesRead++;
+    }
+    if (!pagesRead) fail(`no page file matches ${pages} (page 1 is missing) — nothing marked`);
+    listed = ids.size;
+    if (!listed) fail(`the ${pagesRead} page file(s) list no ${domain} row by ${stamp.idField} while the domain holds ${inDomain.length} entr${inDomain.length === 1 ? "y" : "ies"} — an empty list proves nothing; nothing marked`);
+    const exclude = new Set(opt("--exclude-keys-file") !== undefined ? readKeysFile(/** @type {string} */ (opt("--exclude-keys-file"))) : []);
+    // An excluded key is one no list ever shows (a Power List): a list can
+    // never judge it, so a mark it carries from an earlier run (made before it
+    // was known to be one) is cleared here — the one way back for an asset no
+    // upsert row will ever list again.
+    const candidates = inDomain.filter(([k, e]) => {
+      if (exclude.has(k)) {
+        excluded++;
+        if (typeof e.absent_since === "string") { delete e.absent_since; cleared++; }
+        return false;
+      }
+      return !ids.has(String(e.id));
+    });
+    const judged = inDomain.length - excluded;
+    // The half-domain guard weighs only NEW disappearances: marks kept from
+    // earlier runs (the operator has not removed them) would otherwise grow
+    // until every run is refused on a correct list.
+    const fresh = candidates.filter(([, e]) => typeof e.absent_since !== "string");
+    if (!argv.includes("--allow-mass") && fresh.length * 2 > judged)
+      fail(`${fresh.length} of the ${judged} ${domain} entries this list could show are newly missing from it — more than half at once reads as the wrong list, a wrong --pages pattern or a wrong id field, not deletions; nothing marked (pass --allow-mass after checking)`);
+    const today = new Date().toISOString().slice(0, 10);
+    alreadyAbsent = candidates.length - fresh.length;
+    for (const [, e] of fresh) {
+      e.absent_since = today;
+      marked++;
+    }
+    if (marked || cleared) save(m);
+  }
+  const absentKeys = inDomain.filter(([, e]) => typeof e.absent_since === "string").map(([k]) => k).sort(cmpKey);
+  if (keysOut !== undefined) writeFileAtomicSync(resolve(keysOut), JSON.stringify(absentKeys, null, 2) + "\n");
+  out({ ok: true, domain, ...(pages !== undefined ? { pagesRead, listed, entries: inDomain.length, excluded, cleared, marked, alreadyAbsent } : {}), absentTotal: absentKeys.length, keysOut: keysOut ?? null });
 } else if (verb === "reconcile-docs") {
   // Backfill doc_path from the docs already on disk (F-459; the
   // reconcile-on-resume step issue #12's batched marks will reuse). The match

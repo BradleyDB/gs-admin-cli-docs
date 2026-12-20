@@ -44,7 +44,7 @@ import { HOW_TO_REFRESH_RULED } from "./fixtures/engagement/ruled-text.mjs";
 import { LACKS, HOW_TO_REFRESH_TEXT, COPY_LINES } from "../scripts/dashboard-runtime.mjs";
 import { openSnapshot, listPhrase } from "../scripts/engagement-query.mjs";
 import { nativePlan, TEST_PREFIX } from "../scripts/dashboard-native.mjs";
-import { makeGate, resolveParams, CALL_SECONDS, readPaceFiles, writePaceFile, KB_PACE_FILE, KB_PULL_LOCK_FILE, PACE_MEMORY_CALLS, repriceEstimate } from "../scripts/engagement.mjs";
+import { makeGate, resolveParams, CALL_SECONDS, UNPRICED_FAMILY_SECONDS, pullSpeedup, readPaceFiles, writePaceFile, KB_PACE_FILE, KB_PULL_LOCK_FILE, PACE_MEMORY_CALLS, repriceEstimate } from "../scripts/engagement.mjs";
 import { CLI_OVERLAP_DEFAULT } from "../scripts/doc-lib.mjs";
 import { kbFiles, OWN_SITE_UNSUBSCRIBE, TEMPLATES_DOMAIN, buildTenant, FIXTURE_BOUNCE_CATEGORIES } from "./fixtures/engagement/acme-tenant.mjs";
 import { splitRedirect } from "./fixtures/engagement/shell-words.mjs";
@@ -104,18 +104,19 @@ const argvRecords = () => (existsSync(join(STATE, "argv.jsonl")) ? readFileSync(
 /**
  * The seconds one more call of each family adds to a pull holding `n` calls in flight, summed up here apart from the
  * engine: the fitted constants with the pace files laid over them (each a call's own length), and every family a pull
- * asks for side by side divided by `n`. The families it never asks for side by side are listed HERE, by hand, not
+ * asks for side by side divided by the measured speedup at `n` (bus F-627: data the engine exports, pullSpeedup —
+ * calls side by side share the server). The families it never asks for side by side are listed HERE, by hand, not
  * read from the engine.
  */
 const ONE_AFTER_ANOTHER = new Set(["whoami", "programs", "schema", "describe", "sent-since", "account-lookup", "account-pick", "account-days"]);
 const paceTableBy = (files, n) => {
   const t = { ...CALL_SECONDS };
   for (const f of files) if (existsSync(f)) for (const [fam, x] of Object.entries(readJson(f).families)) if (x.seconds > 0) t[fam] = x.seconds;
-  const share = (/** @type {string} */ fam, /** @type {number} */ s) => (ONE_AFTER_ANOTHER.has(fam) ? s : Math.round((s / n) * 1000) / 1000);
+  const share = (/** @type {string} */ fam, /** @type {number} */ s) => (ONE_AFTER_ANOTHER.has(fam) || !(n > 1) ? s : Math.round((s / pullSpeedup(n)) * 1000) / 1000);
   /** @type {Record<string, number>} */
   const shared = Object.fromEntries(Object.entries(t).map(([fam, s]) => [fam, share(fam, s)]));
-  // A family no table names is priced at 7 s one call at a time, shared like the rest.
-  return new Proxy(shared, { get: (o, fam) => { const k = String(fam); return k in o ? o[k] : share(k, 7); } });
+  // A family no table names is priced at the unpriced price one call at a time, shared like the rest.
+  return new Proxy(shared, { get: (o, fam) => { const k = String(fam); return k in o ? o[k] : share(k, UNPRICED_FAMILY_SECONDS); } });
 };
 /** What the stand-in was asked to fetch from line `from` on, as command lines — never the one call the long-lived process answers a second time (the run's first call, compared: the stand-in marks it `compare`). */
 const fetchedLines = (from = 0) => argvRecords().slice(from).filter((x) => !x.compare).map((x) => x.argv.join(" "));
@@ -334,8 +335,8 @@ try {
   const callsBeforePlan = argvLines().length;
   const windowQ = run("next", [SLUG]);
   check("next at the window (directly after the programs, ruling 5): the script makes the plan (cheap calls only: whoami, the program list, schemas, the tenant-wide reads; no fact call) and the ask quotes the per-month rate, the 13-month total and the two-year total from it; the default option carries the minutes",
-    windowQ.code === 0 && windowQ.json?.question?.id === "window" && /a first pull takes about [\d.]+ minutes for each month covered, so the default's 13 months is about \d+ minutes and two years would be about \d+ minutes/.test(windowQ.json.question.ask) && /\(the default, about \d+ minutes\)/.test(windowQ.json.question.options[0].text) &&
-      windowQ.json.estimate?.full?.calls > 0 && argvLines().length > callsBeforePlan && argvLines().length - callsBeforePlan < windowQ.json.estimate.full.calls / 2, [windowQ.json?.question?.ask, argvLines().length - callsBeforePlan]);
+    windowQ.code === 0 && windowQ.json?.question?.id === "window" && /a first pull takes about [\d.]+ minutes for each month covered, so the default's 13 months is about \d+ minutes? and two years would be about \d+ minutes?\./.test(windowQ.json.question.ask) && !/(?<![\d.])1 minutes\b/.test(windowQ.json.question.ask) && /\(the default, about \d+ minutes?\)/.test(windowQ.json.question.options[0].text) &&
+      windowQ.json.estimate?.full?.calls > 0 && argvLines().length > callsBeforePlan && argvLines().length - callsBeforePlan < windowQ.json.estimate.full.calls / 2, [windowQ.json?.question?.options?.[0]?.text, windowQ.json?.estimate?.full?.calls, windowQ.json?.question?.ask, argvLines().length - callsBeforePlan]);
   const windowA = run("answer", [SLUG, "window", composeAnswer(windowQ.json.question.options[1], { months: 4 })]);
   const callsAfterWindow = argvLines().length;
   const grouping = run("next", [SLUG]);
@@ -465,7 +466,10 @@ try {
   const progressLines = progressSaid.map((l) => (AT_A_TIME && l.endsWith(AT_A_TIME) ? l.slice(0, -AT_A_TIME.length) : l));
   const progressFile = () => readJson(join(runsRoot, refresh.json.run, "progress.json"));
   check("F-575 progress: the refresh says on stderr, at the first fact call and every tenth made call after, how many calls are made of about how many, the time elapsed and about how long is left — each remaining family at the pace THIS run measured for it, the plan's price for a family not yet seen (the line counts them; the first line names several, and against the stand-in's fast calls the last record's left is seconds, never the constants' minutes); never one of the per-call lines; the same figures in the run's progress.json",
-    /^dashboard\.mjs: pull progress: 1 of about \d+ calls made this run · \d+ s elapsed · about \d+ (s|min) left \(\d+ (s|min) at this run's pace; the plan's \d+ (s|min) for \d+ famil(y|ies) not yet seen\)$/.test(progressLines[0] ?? "") && progressLines.length >= 2 && /^dashboard\.mjs: pull progress: 10 of about \d+ calls made this run · \d+ s elapsed · about \d+ (s|min) left/.test(progressLines[1] ?? "") && / left at this run's pace$/.test(progressLines.at(-1) ?? "") && progressLines.every((l) => /^dashboard\.mjs: pull progress: \d+ of about \d+ calls made this run · /.test(l)) &&
+    // The figures are the whole run's (bus F-627): the first line, at the first fact call, already counts the calls this
+    // invocation made before the facts; the second, at the tenth fact call, nine more.
+    /^dashboard\.mjs: pull progress: \d+ of about \d+ calls made this run · \d+ s elapsed · about \d+ (s|min) left \(\d+ (s|min) at this run's pace; the plan's \d+ (s|min) for \d+ famil(y|ies) not yet seen\)$/.test(progressLines[0] ?? "") && progressLines.length >= 2 && /^dashboard\.mjs: pull progress: \d+ of about \d+ calls made this run · \d+ s elapsed · about \d+ (s|min) left/.test(progressLines[1] ?? "") &&
+      Number(progressLines[1]?.match(/progress: (\d+) of/)?.[1]) - Number(progressLines[0]?.match(/progress: (\d+) of/)?.[1]) === 9 && / left at this run's pace$/.test(progressLines.at(-1) ?? "") && progressLines.every((l) => /^dashboard\.mjs: pull progress: \d+ of about \d+ calls made this run · /.test(l)) &&
       Number.isInteger(progressFile().leftSeconds) && progressFile().leftSeconds < 30 && progressFile().unseenFamilies === 0 && progressFile().planSeconds === 0 && progressFile().made === Number(progressLines.at(-1)?.match(/progress: (\d+) of/)?.[1]) && progressFile().planned >= progressFile().made, [progressLines.slice(0, 2), progressLines.at(-1), progressFile()]);
   const kbPace = join(KB, KB_PACE_FILE);
   check("F-575 pace: a finished pull writes the seconds per call it measured, per family, beside the spec (pace.json, each family naming the run it was measured on) AND to the knowledge base's own engagement-pace.json at its root (the same families; the dashboards folder is the writer's to name), and the summary names both files",
@@ -501,8 +505,10 @@ try {
   check("a pace file keeps each call's own length and nothing about how the pull ran: two pulls merge by the calls-weighted mean (40 calls at 9 s, 10 at 3 s: 7.8 s over 50) and an entry holds calls, seconds and run alone",
     ways.a.seconds === 7.8 && ways.a.calls === 50 && Object.keys(ways.a).sort().join() === "calls,run,seconds" && readPaceFiles([join(overlayDir, "ways.json")])?.a === 7.8, ways);
   const estAt = (atATime) => ({ mode: "full", full: { calls: 12, seconds: 1, byFamily: { account: 10, programs: 2 } }, thisRun: { calls: 12, seconds: 1, byFamily: { account: 10, programs: 2 } }, secondsPerCall: {}, ...(atATime ? { atATime } : {}) });
-  check("a quote of a plan made with four calls in flight re-prices the families a pull asks for side by side at a quarter of the rate read (10 account calls at 8 s: 20 s) and the one-after-another reads at theirs (2 program lists at 3 s: 6 s); a plan made one at a time at the full rate (86 s)",
-    repriceEstimate(estAt(4), { account: 8, programs: 3 })?.full.seconds === 26 && repriceEstimate(estAt(0), { account: 8, programs: 3 })?.full.seconds === 86,
+  // At four in flight a side-by-side family is the rate over the measured speedup at four (bus F-627), to the hundredth.
+  const at4 = Math.round((10 * Math.round((8 / pullSpeedup(4)) * 1000) / 1000 + 6) * 100) / 100;
+  check("a quote of a plan made with four calls in flight re-prices the families a pull asks for side by side at the rate read over the measured speedup at four (10 account calls at 8 s) and the one-after-another reads at theirs (2 program lists at 3 s: 6 s); a plan made one at a time at the full rate (86 s)",
+    repriceEstimate(estAt(4), { account: 8, programs: 3 })?.full.seconds === at4 && at4 > 26 && at4 < 86 && repriceEstimate(estAt(0), { account: 8, programs: 3 })?.full.seconds === 86,
     [repriceEstimate(estAt(4), { account: 8, programs: 3 })?.full, repriceEstimate(estAt(0), { account: 8, programs: 3 })?.full]);
   const unwritable = writePaceFile(join(overlayDir, "dir.json"), "run-3", { a: { calls: 1, seconds: 1 } });
   check("F-563 a pace file that cannot be written (a folder in its place) is handed back as `left` (what 'pace file', the path, the cause, the one sentence), never thrown, with what it would have held beside it", unwritable.written?.families.a.seconds === 1 && unwritable.left?.what === "pace file" && unwritable.left.path === join(overlayDir, "dir.json") && typeof unwritable.left.why === "string" && unwritable.left.why.length > 0 && /^the pace file could not be written at .* and the run went on without it: /.test(unwritable.left.text), unwritable.left);
@@ -561,8 +567,8 @@ try {
   const paceNow = paceTableBy([kbPace, join(dash(), PACE_FILE)], lastPlanBefore.estimate.atATime ?? 1);
   const pulled = run("change", [SLUG, "sources.0.params.stepDetail=true"]);
   const snap2 = snapshots();
-  const fullNow = Math.round(Object.entries(lastPlanBefore.estimate.full.byFamily).reduce((s, [f, n]) => s + n * (paceNow[f] ?? 7), 0) * 100) / 100;
-  const fullAtPlan = Math.round(Object.entries(lastPlanBefore.estimate.full.byFamily).reduce((s, [f, n]) => s + n * (lastPlanBefore.estimate.secondsPerCall[f] ?? 7), 0) * 100) / 100;
+  const fullNow = Math.round(Object.entries(lastPlanBefore.estimate.full.byFamily).reduce((s, [f, n]) => s + n * (paceNow[f] ?? UNPRICED_FAMILY_SECONDS), 0) * 100) / 100;
+  const fullAtPlan = Math.round(Object.entries(lastPlanBefore.estimate.full.byFamily).reduce((s, [f, n]) => s + n * (lastPlanBefore.estimate.secondsPerCall[f] ?? UNPRICED_FAMILY_SECONDS), 0) * 100) / 100;
   const stepNow = Math.round(lastPlanBefore.estimate.stepDetail.addsSeconds * (fullNow / lastPlanBefore.estimate.full.seconds) * 100) / 100;
   check("change (a pull setting): the consequence is a new pull priced for the spec AFTER the change (F-511 instance 24: the last plan's seconds plus what step detail adds, not the old plan's figure) at TODAY's pace (F-575: the plan's calls by family at the pace files as they stand — a straight sum here, with the plan's recorded table reproducing its own figure exactly), and the refresh runs: a second snapshot, the step-detail switch changing forces a full one, the delta against the first pull wired to the pages",
     // The plan RECORDS the calls in flight it was priced for (the default, on the long-lived process): the quote
@@ -603,9 +609,9 @@ try {
   // prices the same full pull at k times the price: two plans of one stopped run, the file rewritten between them (the
   // stand-in CLI's own measured pace, written by the pull above, is far under the constants, and this arm's login must
   // be shorter than the pull). The fixture covers every family the full pull above planned, not only the ones with a
-  // fitted constant: a family with none is priced at the engine's flat 7 s until a pull measures it.
+  // fitted constant: a family with none is priced at the engine's flat unpriced price until a pull measures it.
   const pulledFamilies = Object.keys(readJson(join(runsRoot, pulled.json.done.run, "plan.json")).estimate.thisRun.byFamily);
-  const paceTable = (k) => ({ measuredAt: new Date().toISOString(), families: Object.fromEntries([...new Set([...Object.keys(CALL_SECONDS), ...pulledFamilies])].map((f) => [f, { calls: 1, seconds: (CALL_SECONDS[f] ?? 7) * k, run: "fixture" }])) });
+  const paceTable = (k) => ({ measuredAt: new Date().toISOString(), families: Object.fromEntries([...new Set([...Object.keys(CALL_SECONDS), ...pulledFamilies])].map((f) => [f, { calls: 1, seconds: (CALL_SECONDS[f] ?? UNPRICED_FAMILY_SECONDS) * k, run: "fixture" }])) });
   writeFileSync(join(dash(), PACE_FILE), JSON.stringify(paceTable(2)));
   const shortLogin = run("refresh", [SLUG], { tenant: { ...TENANT, token: { state: "valid", seconds: 60 } }, env: { FAKE_FAULTS: JSON.stringify([{ match: "rp run", kind: "auth", skip: 30, times: 9999 }]) } });
   check("F-513 a pull longer than the login is NOT refused at the gate: it starts (stderr says it will take more logins), stops cleanly on the token with exit 3 after the calls it could make, names the login to run and that the next run continues it, says about how many more logins, and keeps its run resumable; the stale lock it took over is recorded in the refusal and released; no snapshot",
@@ -623,7 +629,9 @@ try {
     stale.code === 0 && stale.json.resumed === true && stale.json.pull.calls.reused > 0 && stale.json.lockTakenOver?.by === "ben" && !existsSync(join(dash(), LOCK_FILE)) && !existsSync(join(dash(), STATE_FILE)) && snapshots().length === 4, stale.json?.lockTakenOver ?? stale.json);
   const planB = readJson(join(runsRoot, stale.json.run, "plan.json"));
   check("F-575 pricing: every price the plan quotes reads the dashboard's measured pace — the resume's plan, with the pace file at four times each constant, prices the full pull and this run at exactly twice the stopped run's plan (the file at twice), and the finished pull then writes the pace it measured over the fixture, family by family",
-    planA.estimate.full.seconds > 0 && planB.estimate.full.seconds === 2 * planA.estimate.full.seconds && planB.estimate.thisRun.seconds === 2 * planA.estimate.thisRun.seconds &&
+    // twice to a tenth of a second: each shared price is kept to the millisecond over a measured speedup (bus F-627), so
+    // a sum of dozens of them is twice the other's give or take their rounding
+    planA.estimate.full.seconds > 0 && Math.abs(planB.estimate.full.seconds - 2 * planA.estimate.full.seconds) < 0.1 && Math.abs(planB.estimate.thisRun.seconds - 2 * planA.estimate.thisRun.seconds) < 0.1 &&
       Object.values(readJson(join(dash(), PACE_FILE)).families).some((x) => x.run === stale.json.run) && Object.values(readJson(join(dash(), PACE_FILE)).families).some((x) => x.run === "fixture"), [planA.estimate?.full, planB.estimate?.full, planA.estimate?.thisRun?.seconds, planB.estimate?.thisRun?.seconds]);
   // F-518 a: the resume prices the REMAINDER, never the whole plan: its budget is below the plan's by the reused share,
   // it says it is continuing, and the stopped run before it (nothing reused yet) priced the whole run.
@@ -1262,7 +1270,7 @@ try {
     // files after its plan, so the figure is the plan's calls by family at the files as they stand — summed here
     // independently of the engine, as the change check above does.
     const pace534 = paceTableBy([join(KB, KB_PACE_FILE), join(dash(), PACE_FILE)], plan534?.estimate?.atATime ?? 1);
-    const priceNow = (byFamily) => Math.round(Object.entries(byFamily ?? {}).reduce((s, [f, n]) => s + n * (pace534[f] ?? 7), 0) * 100) / 100;
+    const priceNow = (byFamily) => Math.round(Object.entries(byFamily ?? {}).reduce((s, [f, n]) => s + n * (pace534[f] ?? UNPRICED_FAMILY_SECONDS), 0) * 100) / 100;
     check("F-534 the dashboard report after a routine refresh: refreshMinutes is that refresh's own price (its plan's thisRun, below the full pull's seconds; fullRefreshMinutes the full pull's) at today's pace (F-575: the plan's calls by family at the pace files, a straight sum here), held names the pull's window and selection and every program it holds with its statuses, `shown` agreeing with the report's own count of programs shown, and --csv-dir writes the CSVs",
       rep.code === 0 && plan534?.estimate?.mode === "selective" && plan534.estimate.thisRun.seconds < plan534.estimate.full.seconds && rep.json.refreshSeconds === priceNow(plan534.estimate.thisRun.byFamily) && rep.json.refreshMinutes === mins(priceNow(plan534.estimate.thisRun.byFamily)) && rep.json.fullRefreshMinutes === mins(priceNow(plan534.estimate.full.byFamily)) && rep.json.held.programs.length === repSnap.dimensions.programs.length && rep.json.held.window.from === repSnap.meta.window.from && rep.json.held.window.to === repSnap.meta.window.to && typeof rep.json.held.selection === "string" &&
         shown.length === rep.json.counts.programsShown && rep.json.held.programs.some((x) => !x.shown) && rep.json.csvFiles.length > 0 && existsSync(join(ROOT, "r12", "report-csv")) && run("list", []).json?.dashboards?.find((d) => d.slug === SLUG)?.holds?.programs === repSnap.dimensions.programs.length,
@@ -1915,6 +1923,19 @@ try {
     check("F-619 a CLI whose server will not start: the describe-batch child and the pull each asked for the process, ran one CLI start per call, and the refresh summary says so and why for both; the template is still re-documented",
       viaRefused.r.code === 0 && viaRefused.tools === 0 && viaRefused.refused >= 2 && fell(viaRefused.child) && fell(viaRefused.pull) && viaRefused.pull.overlap === 1 && viaRefused.fetchedBy.includes("spawn") && viaRefused.docBack,
       { refused: shown(viaRefused), err: viaRefused.r.stderr?.slice(-300) });
+    // Bus F-628: a refresh with a route or overlap value neither takes is refused BEFORE its lock, its plan and its run
+    // directory: nothing is called, nothing is left behind, and the saved dashboard is as it was.
+    // describe-batch's own setting too (review, 2026-12-19): the refresh re-documents through it after its lock.
+    for (const [label, env] of /** @type {Array<[string, Record<string, string>]>} */ ([["overlap 5", { GS_SUPERADMIN_CLI_OVERLAP: "5" }], ["route mcp", { GS_SUPERADMIN_CLI_ROUTE: "mcp" }], ["describe overlap 16", { GS_SUPERADMIN_DESCRIBE_OVERLAP: "16" }]])) {
+      const dirsBefore = runDirs().length;
+      const callsBefore = argvRecords().length;
+      const specBefore = readFileSync(specFile(), "utf8");
+      const bad = run("refresh", [SLUG], { env });
+      check(`F-628 a refresh with a refused setting (${label}) stops before its lock and its run directory: exit 1 naming the variable, no call, no lock, no new run directory, the saved dashboard unchanged`,
+        bad.code !== 0 && /GS_SUPERADMIN_(CLI_OVERLAP|CLI_ROUTE|DESCRIBE_OVERLAP) must be/.test(`${bad.json?.error ?? ""} ${bad.stderr ?? ""}`) && argvRecords().length === callsBefore &&
+          !existsSync(join(dash(), LOCK_FILE)) && runDirs().length === dirsBefore && readFileSync(specFile(), "utf8") === specBefore,
+        { code: bad.code, err: bad.json?.error ?? bad.stderr?.slice(-300) });
+    }
   }
   check("F-534 reopen's class: no output of any verb this suite ran (stdout or stderr) prints a structured value as \"[object …]\"", objectWords.length === 0, objectWords.slice(0, 5));
 } finally {

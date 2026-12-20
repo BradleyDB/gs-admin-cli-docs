@@ -24,7 +24,9 @@
 // given, so two pulls of an unchanged window are the same facts. The health
 // SAMPLES a `--health` pull reads, and what is derived from them (the refusals
 // grouped per program, the samples' bookkeeping, one caveat's detail), are
-// reported instead of judged (why is said where `judged` is defined, below). The health counts read
+// reported instead of judged (why is said where `judged` is defined, below), and so is each
+// run's own conduct (`honesty.calls`: calls answered, split and sent once more; bus F-626), printed on
+// its own line with the retries' kinds. The health counts read
 // a lookback that ends today, so with `--health` a busy tenant can move them
 // between passes too. A snapshot that differs is the tenant's data moving between two
 // passes (a closed window should not: run it again) or a route difference (it
@@ -114,8 +116,15 @@ function differingKeys(a, b, path, depth, out) {
 // snapshot is judged whole. To see the noise for a tenant, give one route twice (`--passes 4,4`).
 /** @param {*} snap @returns {Array<*>} */
 const sampleRowsOf = (snap) => (Array.isArray(snap?.facts?.health?.failureSamples) ? snap.facts.health.failureSamples : []);
-/** @param {*} snap the snapshot as judged: whole, with each sample row reduced to its part and program */
-const judged = (snap) => {
+// A run's own CONDUCT is reported, never judged (bus F-626): `honesty.calls` counts what the run did to get the
+// facts (calls answered, split, sent once more after a timeout or a login re-read), not the facts. One pass whose
+// reference retried one transient timeout read DIFFERS under it with every fact equal (P-V, 2026-12-13). Each
+// pass's conduct is printed on its own line instead, with the retries' kinds read from the pull's own call lines.
+/** @param {*} snap */
+const withoutConduct = (snap) => (snap?.honesty && "calls" in snap.honesty ? { ...snap, honesty: { ...snap.honesty, calls: null } } : snap);
+/** @param {*} raw the snapshot as written @returns {*} the snapshot as judged: whole, its conduct left out, and each sample row reduced to its part and program */
+const judged = (raw) => {
+  const snap = withoutConduct(raw);
   const health = snap?.facts?.health;
   if (!health || !sampleRowsOf(snap).length) return snap;
   const sampled = [...new Set(sampleRowsOf(snap).map((/** @type {*} */ r) => JSON.stringify([r.part, r.programId])))].sort();
@@ -132,7 +141,9 @@ const judged = (snap) => {
 };
 /** @type {string[]} */
 const notes = [];
-/** @type {Array<{pass: string, ok: boolean, why: string, seconds: number, made: number, ran: string, inFlight: number, starts: number, resent: number, equal: ?boolean, differs: string[]}>} */
+/** @type {string[]} each pass's own conduct, reported and not judged */
+const conductNotes = [];
+/** @type {Array<{pass: string, ok: boolean, why: string, seconds: number, made: number, ran: string, inFlight: number, starts: number, resent: number, retried: number, equal: ?boolean, differs: string[]}>} */
 const rows = [];
 /** @type {*} */
 let reference = null;
@@ -178,8 +189,19 @@ for (const [i, pass] of passes.entries()) {
     if (a.length || b.length) sampleRows = `${moved} of ${Math.max(a.length, b.length)} sample rows differ`;
   }
   if (sampleRows) notes.push(`pass ${pass}: ${sampleRows}`);
-  rows.push({ pass, ok: !why, why, seconds, made: summary?.calls?.made ?? 0, ran: cr.ran ?? "-", inFlight: cr.overlap ?? 0, starts: cr.processStarts ?? 0, resent: cr.resent ?? 0, equal, differs });
-  console.log(`pull-route-judge: pass ${pass}: ${why || "ok"} · ${seconds} s · ${summary?.calls?.made ?? 0} calls`);
+  // The retries' kinds, from the pull's one line per call (`<id> timed out: trying once more (<ms> ms)`): counted
+  // by kind only, never the call's id. Read from this pass's stderr, so they are printed with or without --keep.
+  /** @type {Record<string, number>} */
+  const retryKinds = {};
+  for (const l of (r.stderr ?? "").split("\n")) {
+    const m = / (timed out|no answer|not found): trying once more \(/.exec(l) ?? (/the token reads live: trying once more/.test(l) ? [l, "the login read again"] : null);
+    if (m) retryKinds[m[1]] = (retryKinds[m[1]] ?? 0) + 1;
+  }
+  const conduct = snap?.honesty?.calls ?? null;
+  const retried = Number(conduct?.retried ?? summary?.calls?.retried ?? 0);
+  if (retried || Object.keys(retryKinds).length) conductNotes.push(`pass ${pass}: ${retried} call(s) sent once more (${Object.entries(retryKinds).map(([k, n]) => `${k} ${n}`).join(", ") || "kind not said"})`);
+  rows.push({ pass, ok: !why, why, seconds, made: summary?.calls?.made ?? 0, ran: cr.ran ?? "-", inFlight: cr.overlap ?? 0, starts: cr.processStarts ?? 0, resent: cr.resent ?? 0, retried, equal, differs });
+  console.log(`pull-route-judge: pass ${pass}: ${why || "ok"} · ${seconds} s · ${summary?.calls?.made ?? 0} calls${retried ? ` · ${retried} retried` : ""}`);
   // The pull's own progress lines (counts and times only), to read its "left" against what the pass then took.
   if (argv.includes("--progress")) for (const l of (r.stderr ?? "").split("\n").filter((x) => / progress: \d+ of about /.test(x))) console.log(`    ${l.replace(/^engagement\.mjs: /, "")}`);
   if (tokenDied) break;
@@ -194,6 +216,7 @@ for (const r of rows) {
 const first = rows[0];
 if (first?.ok) for (const r of rows.slice(1)) if (r.ok && r.seconds > 0) console.log(`pull-route-judge: pass ${r.pass} took ${Math.round((r.seconds / first.seconds) * 100)}% of pass ${first.pass}'s time`);
 if (notes.length) console.log(`pull-route-judge: failure samples, reported and not judged (a page of the newest rows; ties move between any two calls): ${notes.join("; ")}`);
+if (conductNotes.length) console.log(`pull-route-judge: retries, reported and not judged (what a run did to get its facts, never a fact): ${conductNotes.join("; ")}`);
 if (tokenDied) console.log("pull-route-judge: the login ran out; the passes after the last row were not run");
 
 if (keep) console.error(`pull-route-judge: kept ${root}`);

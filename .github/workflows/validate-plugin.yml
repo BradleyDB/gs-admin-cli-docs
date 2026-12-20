@@ -133,7 +133,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
       # Zero-dependency checks first — fail fast before the npm install below
       - name: Guard hook fixtures
         run: node plugins/gs-superadmin/test/guard-fixtures.mjs
@@ -194,6 +194,14 @@ jobs:
       # class, a suite the fence names and CI never executes.
       - name: Power List gap work-list fixtures (power-list-gaps.mjs)
         run: node plugins/gs-superadmin/test/power-list-gaps.mjs
+      # When a rule was due, from the schedule on file (F-623): the cron
+      # evaluator, the doc round trip, and the differential against answers
+      # captured from Gainsight's own evaluator.
+      - name: Rule schedule due times (schedule-due.mjs)
+        run: node plugins/gs-superadmin/test/schedule-due.mjs
+      # A rule whose schedule changed is a changed rule (F-623), both routes.
+      - name: Rule schedule check (schedule-check.mjs)
+        run: node plugins/gs-superadmin/test/schedule-check.mjs
       # The shipped capture helper (GP-B5 DS-17): clean UTF-8-no-BOM writes,
       # UTF-16/BOM normalize, failure honesty, and the shared read-only gate
       # in its capture-shaped parameterization.
@@ -297,7 +305,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 20
+          node-version: 24
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code
       - name: Validate plugin + marketplace manifests

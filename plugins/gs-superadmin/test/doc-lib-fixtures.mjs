@@ -24,7 +24,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { writeFileSync, mkdirSync, readFileSync, symlinkSync, rmSync, existsSync, utimesSync, chmodSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { makeTempDir, removeTempDir, writeFiles, runNode } from "../../../test/rig.mjs";
@@ -39,11 +39,12 @@ import {
   parseDocJson, docMeta, docH1, NO_NAME, assertReadOnlyCommand, isDescribeRead, readKbIdentity,
   resolveRecordedDomains, recordedDomainsByPath, indexedElsewhere, RECORDED_LANES, laneTable, acquireFileLock, pidAlive, readFileLock,
   writeBookkeepingSync,
+  RUN_STATE_FIELDS, ruleSchedulesFromPayload, renderRunSnapshot, formatRunDate, renderRawDescribeDoc, POWER_LIST_RULE_TYPE, absentDocs, absentCaveat,
 } from "../scripts/doc-lib.mjs";
 // List-page envelope docs and the indexer payload live in the shared reader
 // payload corpus (test/fixtures/reader-payloads.mjs) — the tracer scans the same docs.
 import { INDEXER_PAYLOAD, LIST_PAGE_ROWS, LIST_PAGE_TOTALS, LIST_PAGE_PAGEINFO } from "./fixtures/reader-payloads.mjs";
-import { rulesEnvelope, ruleDescribe, reportEnvelope, dropdownEnvelope, journeyProgram, dmObject } from "./fixtures/describe-envelopes.mjs";
+import { rulesEnvelope, ruleDescribe, chainDescribe, ruleSchedules, reportEnvelope, dropdownEnvelope, journeyProgram, dmObject } from "./fixtures/describe-envelopes.mjs";
 import { createHash } from "node:crypto";
 import { docJsonBody } from "../scripts/jo-report-deps.mjs";
 import { NON_CONTENT_LINK_RULES } from "../scripts/engagement-query.mjs";
@@ -90,7 +91,7 @@ function check(label, cond, detail) {
     const gate = () => {
       try {
         assertReadOnlyCommand({
-          matched, rest: ["re", "r", "list"], hooksDir: dir,
+          matched, rest: ["re", "r", "list"], argv: ["--json", "re", "r", "list"], hooksDir: dir,
           fail: (m) => { throw Object.assign(new Error(m), { sentinel: SENTINEL }); },
           printable: (s) => String(s), isRead: () => true, shapeNoun: "list-shaped", runsNoun: "reads",
         });
@@ -438,11 +439,21 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
   check("fingerprint F-614: the last run's result still counts (a result is not a date)", fp(ruleDescribe(1)) !== fp(ruleDescribe(2, { ran: 1, lastRunResult: "FAILURE" })));
   check("fingerprint F-614: an edit to a rule that also ran still counts", fp(ruleDescribe(1)) !== fp(ruleDescribe(2, { ran: 1, active: false })));
   const rd = (/** @type {unknown} */ v) => ({ data: { ruleDetails: v } });
+  // F-623 (session S, C-4 amended): a rule CHAIN's two run dates, at the top of
+  // data where only a chain carries them, are left out too — measured moving on
+  // most of one production tenant's chains over five days, never back to back.
+  check("fingerprint F-623: a rule chain's run dates are ignored — a chain that ran fingerprints as before it ran",
+    fp(chainDescribe()) === fp(chainDescribe({ ran: 1 })) && fp(chainDescribe()) === fp(chainDescribe({ ran: 30 })));
+  check("fingerprint F-623: a chain's last run status still counts (a result is not a date), and so does an edit",
+    fp(chainDescribe()) !== fp(chainDescribe({ ran: 1, lastRunStatus: "FAILURE" })) &&
+    fp(chainDescribe()) !== fp(chainDescribe({ ran: 1, active: false })) &&
+    fp(chainDescribe()) !== fp(chainDescribe({ name: "Renamed chain" })));
   check("fingerprint F-614 scope: the run dates off their measured path still count",
-    // a rule chain's same-named fields, directly under data (never measured differing)
-    fp({ data: { lastRunDate: "1" } }) !== fp({ data: { lastRunDate: "2" } }) &&
-    fp({ data: { nextScheduledRun: 1 } }) !== fp({ data: { nextScheduledRun: 2 } }) &&
-    // the top level, a deeper level, another parent, a list of rules
+    // the top level, a deeper level, another parent, a list of rules; a chain's
+    // task list (a run date there was never measured)
+    fp({ data: { tasks: [{ lastRunDate: 1 }] } }) !== fp({ data: { tasks: [{ lastRunDate: 2 }] } }) &&
+    fp({ data: { inner: { nextScheduledRun: 1 } } }) !== fp({ data: { inner: { nextScheduledRun: 2 } } }) &&
+    fp({ data: [{ lastRunDate: 1 }] }) !== fp({ data: [{ lastRunDate: 2 }] }) &&
     fp({ lastRunDate: "1" }) !== fp({ lastRunDate: "2" }) &&
     fp(rd({ inner: { lastRunDate: "1" } })) !== fp(rd({ inner: { lastRunDate: "2" } })) &&
     fp(rd({ inner: { nextScheduledRun: 1 } })) !== fp(rd({ inner: { nextScheduledRun: 2 } })) &&
@@ -498,8 +509,124 @@ check("normalizeText: interior BOM preserved (F-113)", normalizeText("a" + BOM +
     // re-document once.
     rule: fp(ruleDescribe(1)) === "055f5c3ebb030fa176dd2602b81508f3069e2cdc",
     ruleNeverRan: fp(ruleDescribe(1, { neverRan: true })) === "40c07732dd5fb75882030ac749a24fde6a2815cb",
+    // Added with F-623 (C-4 amended by session S: a chain's run dates left
+    // out). The seven above did not move — none carries lastRunDate or
+    // nextScheduledRun at the top of data — so only rule chains re-document once.
+    chain: fp(chainDescribe()) === "55f3ea63f08e19c1cfae8c16a6e7e1bb68e852fa",
   };
   check("fingerprint C-4: the definition is unchanged (golden digests of the envelope fixtures)", Object.values(golden).every(Boolean), golden);
+}
+
+// ── absentDocs / absentCaveat (bus F-638) ───────────────────────────────────
+{
+  const ws = makeTempDir("absent-docs");
+  mkdirSync(join(ws, "acme", "rules"), { recursive: true });
+  writeFileSync(join(ws, "acme", "_manifest.json"), JSON.stringify({ inventory: {
+    "rules/a": { domain: "rules", id: "a", doc_path: "acme/rules/a.md", absent_since: "2026-12-19" },
+    "rules/b": { domain: "rules", id: "b", doc_path: "acme/rules/b.md" },
+    "rules/c": { domain: "rules", id: "c", absent_since: "2026-12-18" },
+  } }));
+  const map = absentDocs(join(ws, "acme"));
+  check("absentDocs: an entry with absent_since and a doc_path is keyed by its doc's absolute path (doc_path relative to the knowledge base's parent); others are not",
+    map.size === 1 && map.get(resolve(ws, "acme/rules/a.md"))?.key === "rules/a" && map.get(resolve(ws, "acme/rules/a.md"))?.since === "2026-12-19");
+  check("absentDocs: an unreadable or missing manifest leaves nothing out", absentDocs(join(ws, "nope")).size === 0);
+  check("absentCaveat: none for nothing left out; one sentence naming the count, the earliest date and the confirmed removal path otherwise",
+    absentCaveat([]) === null &&
+    /^2 assets the tenant's lists no longer show \(marked absent, the earliest on 2026-12-18\) are left out\./.test(absentCaveat([{ key: "x", since: "2026-12-19" }, { key: "y", since: "2026-12-18" }]) ?? "") &&
+    /^1 asset .* is left out\. .*--keys-out .*remove --keys-file/.test(absentCaveat([{ key: "x", since: "2026-12-19" }]) ?? ""));
+  removeTempDir(ws);
+}
+
+// ── Rule schedules and the run snapshot (bus F-623; owner rulings R33, R34) ──
+{
+  const fp = canonicalFingerprint;
+  // One home: the fingerprint ignores exactly the table's `ignored` rows, and
+  // every other row (a result) still counts — read off the table, not a copy.
+  check("F-623 one home: every ignored RUN_STATE_FIELDS row is left out of the fingerprint, and every other row counts",
+    RUN_STATE_FIELDS.every((f) => {
+      const at = (/** @type {unknown} */ v) => f.path.reduceRight((acc, k) => ({ [k]: acc }), /** @type {any} */ (v));
+      return f.ignored ? fp(at(1)) === fp(at(2)) : fp(at("A")) !== fp(at("B"));
+    }));
+  // The reader: every captured shape reads; anything else is a failed read, never "no schedule".
+  const basic = ruleSchedulesFromPayload(ruleSchedules("basic"));
+  check("F-623 reader: one BASIC schedule reads with its fields in order",
+    basic?.schedules.length === 1 && basic.schedules[0].kind === "BASIC" && basic.schedules[0].title === "Basic (CRON)" &&
+    basic.schedules[0].fields.find((f) => f.label === "Cron")?.value === "0 0 5 ? * MON-FRI *" && basic.partOfChain === false && basic.chainName === null);
+  check("F-623 reader: two schedules, none, and a chain member read as captured",
+    ruleSchedulesFromPayload(ruleSchedules("two"))?.schedules.length === 2 &&
+    ruleSchedulesFromPayload(ruleSchedules("none"))?.schedules.length === 0 &&
+    ruleSchedulesFromPayload(ruleSchedules("chain"))?.partOfChain === true &&
+    ruleSchedulesFromPayload(ruleSchedules("chain"))?.chainName === "Acme nightly chain");
+  check("F-623 reader: an answer naming another rule is refused when the id is given, accepted when it matches",
+    ruleSchedulesFromPayload(ruleSchedules("basic"), "r-2") === null && ruleSchedulesFromPayload(ruleSchedules("basic"), "r-1") !== null);
+  const broken = [
+    null, "text", [], {}, { data: [] }, { data: {}, _partOfChain: false }, { data: [], _partOfChain: "no" },
+    { data: [{ fields: [] }], _partOfChain: false }, { data: [{ kind: "BASIC" }], _partOfChain: false },
+    { data: [{ kind: "BASIC", fields: [{ label: "Cron" }] }], _partOfChain: false },
+    { data: [{ kind: "BASIC", fields: [null] }], _partOfChain: false },
+  ];
+  check("F-623 reader: every payload outside the captured shape is a failed read (null), never an empty schedule list",
+    broken.every((p) => ruleSchedulesFromPayload(p) === null));
+  check("F-623: two reads of an unchanged schedule fingerprint equal; a cron, an end date, an alert or the chain changes it",
+    fp(ruleSchedules("basic")) === fp(ruleSchedules("basic")) &&
+    fp(ruleSchedules("basic")) !== fp(ruleSchedules("basic", { cron: "0 0 6 ? * MON-FRI *" })) &&
+    fp(ruleSchedules("basic")) !== fp(ruleSchedules("two")) &&
+    fp(ruleSchedules("none")) !== fp(ruleSchedules("chain")) &&
+    fp(ruleSchedules("chain")) !== fp(ruleSchedules("chain", { chainName: "Other chain" })));
+  // The run date formatter: epoch ms as number or digit string, in the zone given.
+  check("F-623 formatRunDate: digit string and number read the same; 0, null, junk read as none; an unknown zone falls back to UTC",
+    formatRunDate("1797208631548", "America/Los_Angeles") === "2026-12-13 16:37 America/Los_Angeles" &&
+    formatRunDate(1797208631548, "America/Los_Angeles") === "2026-12-13 16:37 America/Los_Angeles" &&
+    formatRunDate(1797208631548, "UTC") === "2026-12-14 00:37 UTC" &&
+    formatRunDate(0, "UTC") === null && formatRunDate(null, "UTC") === null && formatRunDate("soon", "UTC") === null &&
+    formatRunDate(1797208631548, "Not/AZone") === "2026-12-14 00:37 UTC");
+  // The snapshot (R33): heading with the read date, the sentence, one bullet per fact.
+  const readAt = "2026-12-19T18:00:00.000Z";
+  const snap = (/** @type {*} */ payload, /** @type {*} */ answer, /** @type {(name: string) => ?string} */ chainDocFor = () => null) =>
+    renderRunSnapshot({ payload, schedules: answer ? ruleSchedulesFromPayload(answer) : null, schedulesRead: !!answer, readAt, chainDocFor });
+  const one = snap(ruleDescribe(1), ruleSchedules("basic")) ?? [];
+  check("F-623 snapshot: the heading carries the read date and the sentence says run dates are as old as it",
+    one[0] === "## Runs and schedule — as read 2026-12-19" && /Run dates move each time the rule runs/.test(one[2] ?? "") && /as old as this read/.test(one[2] ?? ""));
+  check("F-623 snapshot: last run with its result and the next run, in the schedule's own time zone",
+    one.includes("- Last run: 2023-11-14 15:13 America/Los_Angeles — SUCCESS") && one.includes("- Next scheduled run: 2023-11-15 15:13 America/Los_Angeles"));
+  check("F-623 snapshot: the schedule's title, category, cron and zone on one bullet; when it is in effect and its other settings beneath; the CLI's cron-derived Run line left out",
+    one.includes("- Schedule: Basic (CRON), time-based — cron `0 0 5 ? * MON-FRI *`, time zone America/Los_Angeles") &&
+    one.includes("  - In effect: from Mar 02, 2026, 05:00 America/Los_Angeles; no end date") &&
+    one.some((l) => l.startsWith("  - Other settings: Past runs also no")) && !one.some((l) => /Once at/.test(l)) && one.at(-1) === "- Rule chain: none");
+  const two = snap(ruleDescribe(1), ruleSchedules("two")) ?? [];
+  check("F-623 snapshot: two schedules give two schedule bullets, an end date reads as until",
+    two.filter((l) => l.startsWith("- Schedule: ")).length === 2 && two.includes("  - In effect: from Nov 21, 2025, 18:44 UTC; until Dec 15, 2025, 18:44 UTC"));
+  const never = snap(ruleDescribe(1, { neverRan: true }), ruleSchedules("none")) ?? [];
+  check("F-623 snapshot: a rule that never ran and has no schedule says so, in UTC",
+    never.includes("- Last run: none on file") && never.includes("- Next scheduled run: none on file") && never.includes("- Schedule: none configured on this rule"));
+  const member = snap(ruleDescribe(1), ruleSchedules("chain"), (n) => (n === "Acme nightly chain" ? "acme/rules-engine-chains/chain-1.md" : null)) ?? [];
+  const orphan = snap(ruleDescribe(1), ruleSchedules("chain")) ?? [];
+  check("F-623 snapshot: a chain member names its chain and the chain's doc, or says the knowledge base has none",
+    member.some((l) => l.startsWith("- Schedule: none of its own")) && member.at(-1) === '- Rule chain: "Acme nightly chain" (its doc: acme/rules-engine-chains/chain-1.md)' &&
+    orphan.at(-1) === '- Rule chain: "Acme nightly chain" (no doc for it in this knowledge base)');
+  const pl = ruleDescribe(1, { ruleType: POWER_LIST_RULE_TYPE });
+  check("F-623 snapshot: a Power List (no schedules read) says why; another rule with no read says only that it was not read",
+    (snap(pl, null) ?? []).at(-1)?.startsWith("- Schedule: not read — a Power List rule") === true &&
+    (snap(ruleDescribe(1), null) ?? []).at(-1) === "- Schedule: not read");
+  const chain = snap(chainDescribe(), null) ?? [];
+  check("F-623 snapshot: a rule chain gets its run dates and status, and the line that its schedule is not readable",
+    /Run dates move each time the chain runs/.test(chain[2] ?? "") && chain.includes("- Last run: 2026-12-13 16:40 UTC — SUCCESS") &&
+    chain.at(-1)?.startsWith("- Schedule: not readable") === true);
+  check("F-623 snapshot: a payload with no run state gets none (every other domain)",
+    snap(reportEnvelope({ reportId: "rp-1", name: "Acme report" }, 1), null) === null && snap(journeyProgram(1), null) === null && snap(dmObject(1), null) === null);
+  // The raw doc: the section sits between the bullets and the fence, and readers
+  // that stop at the first heading or read the first fence are unaffected.
+  const docArgs = { name: "Acme rule", key: "rules-engine/r-1", id: "r-1", core: ruleDescribe(1).data, fenceText: JSON.stringify(ruleDescribe(1), null, 2), provenance: "> captured" };
+  const doc = renderRawDescribeDoc({ ...docArgs, snapshot: one });
+  const before = renderRawDescribeDoc(docArgs);
+  check("F-623 raw doc: the snapshot sits between the bullets and the fence; topBullets and the fence reader see what they saw before",
+    doc.indexOf("- name: Acme rule") < doc.indexOf("## Runs and schedule") && doc.indexOf("## Runs and schedule") < doc.indexOf("```json") &&
+    JSON.stringify(topBullets(doc)) === JSON.stringify(topBullets(before)) && !Object.keys(topBullets(doc)).some((k) => /Last|Schedule|chain/.test(k)) &&
+    JSON.stringify(parseDocJson(doc)) === JSON.stringify(parseDocJson(before)));
+  const plain = { name: "Acme rule", key: "rules-engine/r-1", id: "r-1", core: {}, fenceText: "{}", provenance: "> captured" };
+  check("F-623 raw doc: no snapshot (null, empty or absent) leaves the doc byte-identical to the shape before it",
+    renderRawDescribeDoc(plain) === renderRawDescribeDoc({ ...plain, snapshot: null }) && renderRawDescribeDoc(plain) === renderRawDescribeDoc({ ...plain, snapshot: [] }) &&
+    renderRawDescribeDoc(plain) === "# Acme rule\n\n> captured\n\n- key: rules-engine/r-1\n- id: r-1\n- name: Acme rule\n\n```json\n{}\n```\n");
 }
 
 // ── getPath / extractIds / findItemsArray (F-108/F-237) ──────────────────────
@@ -1324,9 +1451,9 @@ check("decode: common entities", decode("&lt;a&gt; &quot;x&quot; &#39;y&#39;&nbs
     _taskDetailRows: [{ _key: "Source", _value: "company (MDA)" }, { _key: "Fields (t1)", _value: "Companies: ARR, Name (2)" }, { _key: "Fields (t2)", _value: "Users: A, B (3)" }, { _key: "Fields (t3)", _value: "no-colon (1)" }],
     _taskUnionMerged: [{ _index: 1, _field: "Unified" }], _taskUnionOther: [{ _index: 1, _field: "Other" }],
   }));
-  check("W9 labels: show rows (suffix split, blanks dropped) + parsed join Fields rows + union tables, in order, with their source", isDeepStrictEqual(labels.labels, [
+  check("W9 labels: show rows (suffix split, blanks dropped) + parsed join Fields rows + union tables, in order, with their source — and a join label names the source task its Fields row names (R17, R24)", isDeepStrictEqual(labels.labels, [
     { label: "ARR", suffix: "MAX", source: "show" }, { label: "Name", suffix: null, source: "show" },
-    { label: "ARR", suffix: null, source: "join" }, { label: "Name", suffix: null, source: "join" },
+    { label: "ARR", suffix: null, source: "join", from: "t1" }, { label: "Name", suffix: null, source: "join", from: "t1" },
     { label: "Unified", suffix: null, source: "union" }, { label: "Other", suffix: null, source: "union" },
   ]), labels.labels);
   check("W9 labels: a join Fields row whose split count ≠ the declared N, or with no ': ', is reported UNPARSED (never guessed)", labels.unparsed.length === 2 && labels.unparsed.every((u) => /Fields \(t[23]\)/.test(u.key)), labels.unparsed);
@@ -1362,6 +1489,15 @@ check("decode: common entities", decode("&lt;a&gt; &quot;x&quot; &#39;y&#39;&nbs
   check("W9 progress: a task record that is a primitive, or with an unknown status, → null", designerDocProgress({ _kb: { ...kb, tasks: { t1: "ok" } } }) === null && designerDocProgress({ _kb: { ...kb, tasks: { t1: { status: "done" } } } }) === null);
   check("W9 progress: a fields map whose task entry is a string, or whose field record is a primitive, → null", designerDocProgress({ _kb: { ...kb, fields: { t1: "corrupt" } } }) === null && designerDocProgress({ _kb: { ...kb, fields: { t1: { A: 5 } } } }) === null);
   check("W9 progress: a fieldDetails entry that is not a row array, or a taskDetails entry that is not a record, → null", designerDocProgress({ _kb: { ...kb, fieldDetails: { t1: { A: "rows" } } } }) === null && designerDocProgress({ _kb: { ...kb, taskDetails: { t1: [] } } }) === null);
+  // A merge task's field taken from its source task (R17, R24): a DONE item, counted apart; a field only — never a task.
+  const derived = st({ t1: { status: "ok" }, t2: { status: "ok" } }, { t1: { A: { status: "ok" } }, t2: { A: { status: "derived", source: "join", from: "t1" } } });
+  check("Merge tasks stats: a derived field is done — complete stays true — and is counted as fieldsDerived, never as ok, pending or failed",
+    derived.complete === true && derived.fieldsDerived === 1 && derived.fieldsOk === 1 && derived.fieldsPending === 0 && derived.fieldsFailed === 0, derived);
+  const withDerived = { ...kb, tasks: { t1: { status: "ok" } }, fields: { t1: { A: { status: "derived", source: "join", from: "t0" } } } };
+  check("Merge tasks progress: a derived field naming its source task reads; one naming none, or a task that reads derived, → null",
+    designerDocProgress({ _kb: withDerived })?.fieldsDerived === 1 &&
+      designerDocProgress({ _kb: { ...withDerived, fields: { t1: { A: { status: "derived", source: "join" } } } } }) === null &&
+      designerDocProgress({ _kb: { ...withDerived, tasks: { t1: { status: "derived" } } } }) === null);
   // The raw describe doc, hand-spelled from the pre-W9 inline writer — the
   // hoist's byte-identity pin (A-6).
   const raw = renderRawDescribeDoc({ name: "Risk Rule", key: "rules-engine-rules/r-1", id: "r-1", core: { ruleId: "r-1", active: true, n: null, empty: "", nested: { x: 1 }, list: [1] }, fenceText: '{\n  "data": {}\n}', provenance: "> Full describe doc — generated by describe-batch.mjs, captured T." });

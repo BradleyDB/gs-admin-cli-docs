@@ -35,9 +35,11 @@ import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
+import { isDeepStrictEqual } from "node:util";
 import {
   makeCliTransport, makeCliCallPlanner, resolveCliRoute, CLI_ROUTE_ENV, CLI_ROUTES, CLI_STDIO_PROTOCOL,
   resolveCliOverlap, CLI_OVERLAP_ENV, CLI_OVERLAP_MAX, CLI_OVERLAP_DEFAULT,
+  resolveDescribeOverlap, DESCRIBE_OVERLAP_ENV, DESCRIBE_OVERLAP_MAX, DESCRIBE_OVERLAP_DEFAULT, TRANSPORT_OVERLAP_MAX,
   makeCommandResolver, assertReadOnlyCommand, isDescribeRead, isAuthDeath, canonicalFingerprint,
 } from "../scripts/doc-lib.mjs";
 import { pullTransport, classifyFailure } from "../scripts/engagement.mjs";
@@ -114,7 +116,7 @@ const resolver = makeCommandResolver(CATALOG);
 const gate = (tokens, /** @type {(msg: string) => *} */ fail = (msg) => { throw new Refused(msg); }) => {
   const { cmd, rest } = resolver.resolveTokens(tokens);
   assertReadOnlyCommand({
-    matched: cmd, rest, hooksDir: HOOKS, fail, printable: (s) => String(s),
+    matched: cmd, rest, argv: tokens, hooksDir: HOOKS, fail, printable: (s) => String(s),
     isRead: isDescribeRead, shapeNoun: "a describe-shaped read", runsNoun: "read-only describes",
   });
 };
@@ -137,6 +139,12 @@ const plan = makeCliCallPlanner(CATALOG);
   check("gate: a command the catalog does not know is refused", p.kind === "refused" && /does not know/.test(p.why), p);
   p = plan(["--json", "re", "r", "describe-other", "--id", "TENANT-VALUE"]);
   check("gate: a refusal never echoes an argv value", p.kind === "refused" && !/TENANT-VALUE/.test(p.why), p);
+  // Bus F-641 (R26): a read that changes the tenant is refused, and a collecting caller's refusal admits nothing.
+  const hostSeen = [];
+  gate(["--json", "--base-url", "https://acme--other.gainsightcloud.com", "re", "r", "describe-other", "--id", "r-1"], (msg) => { hostSeen.push(msg); });
+  p = plan(["--json", "re", "r", "describe-other", "--id", "r-1"]);
+  check("gate F-641: a read carrying --base-url is refused, the refusal names the flag and never its value, and its catalog entry is NOT admitted",
+    hostSeen.some((m) => /carries --base-url, which changes the tenant/.test(m) && !/acme--other/.test(m)) && p.kind === "refused", { hostSeen, p });
 }
 gate([...DESCRIBE, "--id", "{id}"]);
 gate(["--json", "re", "chains", "describe", "--id", "{id}"]);
@@ -541,7 +549,7 @@ const mostInFlight = (lines) => {
     [gotClosing.map((r) => r.why), gotLate.why]
   );
   const capped = make({}, { concurrency: 64 });
-  check("overlap: more than the cap is the cap", capped.t.concurrency === 4, capped.t.concurrency);
+  check("overlap: more than the cap is the cap (the larger of the two settings' caps)", capped.t.concurrency === TRANSPORT_OVERLAP_MAX, capped.t.concurrency);
   await capped.t.close();
 
   // The run's first call decides alone: asked for together, the first is
@@ -645,9 +653,20 @@ const mostInFlight = (lines) => {
   const next = await twice.call("r-4");
   await twice.t.close();
   check(
-    "overlap exit: a call in flight when the process dies a SECOND time fails with that exit, and is not sent a third time (the second process had answered nothing, so its words are the calls')",
-    got2.every((r) => r.ok === false && r.route === "process" && /^the CLI process exited \(3\)/.test(r.why ?? "") && /simulated CLI crash/.test(r.stderr) && r.processStderr === undefined && !r.timedOut) && rep2.resent === 3 && twice.count("mcp-call") <= 1 + 3 + 3 + 1 && next.ok,
-    { got2, rep2 }
+    "overlap exit: a call in flight when the process dies a SECOND time with others beside it runs once more as a CLI start of its own (review, 2026-12-19: one of them may crash every server), answers there, and is not sent to a third process",
+    got2.every((r, k) => r.ok && r.route === "spawn" && dataOf(r)?.ruleId === ["r-1", "r-2", "r-3"][k]) && rep2.resent === 6 && twice.count("mcp-call") <= 1 + 3 + 3 + 1 && next.ok,
+    { got2: got2.map((r) => [r.ok, r.route, r.why]), rep2 }
+  );
+  // One asset that crashes every CLI it reaches, beside healthy ones: only it fails, with its own crash text.
+  const crasher = make({ FAKE_MCP_DELAY_MS: "300", FAKE_CRASH_ID: "r-2" }, { concurrency: 3 });
+  await crasher.call("r-0");
+  const got3 = await Promise.all(["r-1", "r-2", "r-3"].map((id) => crasher.call(id)));
+  await crasher.t.close();
+  check(
+    "overlap exit: an asset whose call crashes every server it reaches fails ALONE, on a CLI start of its own with its own crash text; the calls in flight beside it are answered",
+    got3[0].ok && got3[2].ok && dataOf(got3[0])?.ruleId === "r-1" && dataOf(got3[2])?.ruleId === "r-3" &&
+      got3[1].ok === false && got3[1].route === "spawn" && /simulated CLI crash/.test(got3[1].why ?? ""),
+    got3.map((r) => [r.ok, r.route, r.why])
   );
 }
 
@@ -761,7 +780,7 @@ for (const route of CLI_ROUTES) {
       `const catalog = JSON.parse(readFileSync(${JSON.stringify(CATALOG_FILE)}, "utf8"));`,
       `const argv = ["--json", "re", "r", "describe", "--id", "r-1"];`,
       `const { cmd, rest } = makeCommandResolver(catalog).resolveTokens(argv);`,
-      `assertReadOnlyCommand({ matched: cmd, rest, hooksDir: ${JSON.stringify(HOOKS)}, fail: (m) => { throw new Error(m); }, printable: String, isRead: isDescribeRead, shapeNoun: "a read", runsNoun: "reads" });`,
+      `assertReadOnlyCommand({ matched: cmd, rest, argv, hooksDir: ${JSON.stringify(HOOKS)}, fail: (m) => { throw new Error(m); }, printable: String, isRead: isDescribeRead, shapeNoun: "a read", runsNoun: "reads" });`,
       `const t = makeCliTransport({ cliArgv: [process.execPath, ${JSON.stringify(FAKE)}], catalog });`,
       `await t.run({ argv, timeoutMs: 20000 });`,
       `const r = await t.run({ argv, timeoutMs: 20000 });`,
@@ -810,6 +829,88 @@ for (const route of CLI_ROUTES) {
     let said = null;
     try { o(bad); } catch (e) { said = e instanceof Refused ? e.message : null; }
     check(`overlap setting: ${bad} is refused by name, never read as a default or clamped`, said !== null && /GS_SUPERADMIN_CLI_OVERLAP must be a whole number from 1 to 4/.test(said), said);
+  }
+  // describe-batch's own setting (owner ruling R25): separate from the pull's, capped at 8.
+  const d = (value) => resolveDescribeOverlap({ env: value === undefined ? {} : { [DESCRIBE_OVERLAP_ENV]: value }, fail: failThrow });
+  check("describe overlap setting: the variable is GS_SUPERADMIN_DESCRIBE_OVERLAP, the most is 8, and the pull's variable does not set it",
+    DESCRIBE_OVERLAP_ENV === "GS_SUPERADMIN_DESCRIBE_OVERLAP" && DESCRIBE_OVERLAP_MAX === 8 && resolveDescribeOverlap({ env: { [CLI_OVERLAP_ENV]: "1" }, fail: failThrow }) === DESCRIBE_OVERLAP_DEFAULT);
+  check("describe overlap setting: unset or empty is the default, within the range; 1 to 8 are read as given",
+    d(undefined) === DESCRIBE_OVERLAP_DEFAULT && d(" ") === DESCRIBE_OVERLAP_DEFAULT && DESCRIBE_OVERLAP_DEFAULT >= 1 && DESCRIBE_OVERLAP_DEFAULT <= 8 && d("1") === 1 && d(" 5 ") === 5 && d("8") === 8);
+  for (const bad of ["0", "9", "-1", "2.5", "eight"]) {
+    let said = null;
+    try { d(bad); } catch (e) { said = e instanceof Refused ? e.message : null; }
+    check(`describe overlap setting: ${bad} is refused by name, never read as a default or clamped`, said !== null && /GS_SUPERADMIN_DESCRIBE_OVERLAP must be a whole number from 1 to 8/.test(said), said);
+  }
+  check("the transport holds as many as a caller of either setting may ask (the larger cap)", TRANSPORT_OVERLAP_MAX === 8 && makeCliTransport({ cliArgv: ["node"], catalog: {}, concurrency: 8 }).concurrency === 8 && makeCliTransport({ cliArgv: ["node"], catalog: {}, concurrency: 20 }).concurrency === 8);
+}
+
+// ── The CLI's version check on REPEAT starts only (owner ruling R18; bus F-624 part 3) ──
+// The fake logs, per CLI start, whether it made its version check (FAKE_VERSION_LOG), and can play an
+// outdated CLI (FAKE_VERSION_BLOCK: a spawn refuses, a server only warns), both as CLI 1.0.14 does.
+{
+  const vlog = () => join(ROOT, `version-${++runN}.log`);
+  const read = (f) => (existsSync(f) ? readFileSync(f, "utf8").split("\n").filter(Boolean) : []);
+  {
+    const f = vlog();
+    const { t, call } = make({ FAKE_VERSION_LOG: f }, { route: "spawn" });
+    const rs = [await call("r-1"), await call("r-2"), await call("r-3")];
+    await t.close();
+    check("version check (spawn route): the run's first CLI start makes the check; every start after one that ran past it skips it", rs.every((r) => r.ok) && isDeepStrictEqual(read(f), ["ran", "skipped", "skipped"]), read(f));
+  }
+  {
+    const f = vlog();
+    const { t, call } = make({ FAKE_VERSION_LOG: f, FAKE_MCP_HANG: "3" }, { route: "process" });
+    const a = await call("r-1");
+    const b = await call("r-2");
+    const c = await call("r-3", 1500); // hangs: the server is ended
+    const d = await call("r-4");       // a fresh server
+    await t.close();
+    check("version check (process route): the first call's spawn makes the check; the long-lived process and the one started after a timeout skip it",
+      a.ok && b.ok && !c.ok && c.timedOut && d.ok && isDeepStrictEqual(read(f), ["ran", "skipped", "skipped"]) && t.report().processStarts === 2, read(f));
+  }
+  {
+    const f = vlog();
+    const { t, call } = make({ FAKE_VERSION_LOG: f, FAKE_VERSION_BLOCK: "1" }, { route: "spawn" });
+    const rs = [await call("r-1"), await call("r-2")];
+    await t.close();
+    check("version check: an OUTDATED CLI refused on the first call is checked again on the next start (and refused again) — a run never gets past the block by retrying",
+      rs.every((r) => !r.ok && /is older than the deployed NA server/.test(r.stderr)) && isDeepStrictEqual(read(f), ["ran", "ran"]), { stderr: rs.map((r) => r.stderr), log: read(f) });
+  }
+  {
+    const f = vlog();
+    const { t, call } = make({ FAKE_VERSION_LOG: f }, { route: "spawn" });
+    const failed = await call("r-500");
+    const next = await call("r-1");
+    const after = await call("r-2");
+    await t.close();
+    check("version check: a first call that FAILS for another reason (a server error) proves nothing — the next start checks again, and skips only after one has run past it",
+      !failed.ok && next.ok && after.ok && isDeepStrictEqual(read(f), ["ran", "ran", "skipped"]), read(f));
+  }
+  {
+    const f = vlog();
+    const { t, call } = make({ FAKE_VERSION_LOG: f, GS_SKIP_VERSION_CHECK: "1" }, { route: "spawn" });
+    await call("r-1"); await call("r-2");
+    await t.close();
+    check("version check: a GS_SKIP_VERSION_CHECK the user set is theirs — the first start skips too, and the value is never overwritten", isDeepStrictEqual(read(f), ["skipped", "skipped"]), read(f));
+  }
+  {
+    // Bus F-634 item 2: a line from the server with a pending call's id that is NOT a response (a request: it has a
+    // method, and no result or error) settles nothing; the call takes the real answer that follows it.
+    const { t, call } = make({ FAKE_MCP_NOISE: "1" }, { route: "process" });
+    const a = await call("r-1");
+    const b = await call("r-2");
+    await t.close();
+    check("F-634 (2) a server request carrying a pending call's id is not taken as its answer: both calls get their real answers on the process route",
+      a.ok && b.ok && b.route === "process" && dataOf(b)?.ruleId === "r-2" && t.report().fellBack === false, [a.why, b.why, b.stdout.slice(0, 120)]);
+  }
+  {
+    // Bus F-634 item 3: a timeout past what a Node timer holds is clamped, never fired at once.
+    const { t, call } = make({}, { route: "process" });
+    const a = await call("r-1", 2 ** 31 + 5);
+    const b = await call("r-2", 2 ** 31 + 5);
+    await t.close();
+    check("F-634 (3): a --timeout-ms above 2^31-1 ms does not time every call out on arrival — both routes answer and the run keeps the process route",
+      a.ok && b.ok && !b.timedOut && t.report().route === "process" && t.report().fellBack === false, [a.why, b.why, t.report()]);
   }
 }
 

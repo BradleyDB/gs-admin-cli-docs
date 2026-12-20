@@ -88,7 +88,8 @@ Two cases, because the demotion pass runs at EVERY CLI adoption:
    script, tests. Never add a package. One ratified carve-out (Bradley, 2026-09-01,
    GP-B5 DS-42): two CHECKER-ONLY direct devDependencies, `typescript` + `@types/node`
    — what the two pins pull, measured (W8.5/DS-51, TypeScript 7.0.2 + @types/node
-   20.19.43): `@types/node` one transitive typings package (`undici-types`);
+   20.19.43; re-measured at the Node 24 move, @types/node 24.19.5): `@types/node` one
+   transitive typings package (`undici-types`);
    `typescript` its own per-platform compiler binaries as optional dependencies
    (`@typescript/typescript-<platform>`, all in the lock, one installed per host);
    nothing else, and nothing direct — behind the `tsc --noEmit`
@@ -250,6 +251,8 @@ node plugins/gs-superadmin/test/tenant-deps.mjs
 node plugins/gs-superadmin/test/er-count.mjs # email-report page-entry counter (GP-B5 DS-29 — shipped from the skill's inline transcription)
 node plugins/gs-superadmin/test/er-gaps.mjs  # email-report gap work-list builder (same DS-29 pair)
 node plugins/gs-superadmin/test/power-list-gaps.mjs # the Power List rule work-list builder (F-487): rule ids from the program docs on disk by the source's ruleId (collection id only as the legacy fallback), classified against the rules domain's inventory, the work list keyed by its recorded idField; failure honesty
+node plugins/gs-superadmin/test/schedule-check.mjs # a rule whose schedule changed is a changed rule (F-623): which documented rules are read (not absent, not a Power List), what is marked stale, the dead-token stop, both routes against the two-way fake CLI
+node plugins/gs-superadmin/test/schedule-due.mjs # when a rule was DUE from the schedule on file (F-623): the Quartz grammar read and refused, due times with start/end and a zone's skipped and repeated hours, the doc round trip, and the differential against answers captured from Gainsight's own evaluator (re r test-schedule)
 node plugins/gs-superadmin/test/capture.mjs # the shipped capture helper: clean-write + normalize encodings, failure honesty, and the shared read-only gate in its capture parameterization (DS-17)
 node plugins/gs-superadmin/test/doc-lib-fixtures.mjs # DIRECT suite for the portability layer + shared helpers (kills the F-113 mutant class at the definition site)
 node plugins/gs-superadmin/test/cli-transport.mjs # the CLI transport in doc-lib (tenet 8), driven directly against the two-way fake CLI (test/fixtures/fake-gs-admin.mjs: one payload function answers a spawn and `--mcp` tool calls), every count read from the fake's own route log: the per-command route decision from the catalog (tool, mapped and typed flags, global flags, --json); reads only (an ungated, a mutating and an unknown command refused on both routes with nothing spawned or sent); the run's first call spawned and compared, and each way it puts the run on spawn (a content difference, no start, a refused or silent handshake); a timeout or an exit failing one call and the next getting a fresh process; tool errors read by the shared auth classifier on both routes, and a dead process's own words kept out of the classified field (bus F-615); an array or object flag sent as its JSON value only when the CLI's flag layer reads the text as that one value; several calls in flight when the caller asks for them (never more than asked, a spawn and the run's first call alone, the calls a timeout or an exit ended the process under sent again once); the switch and the overlap setting; close(), and a caller that never closes leaving no process behind

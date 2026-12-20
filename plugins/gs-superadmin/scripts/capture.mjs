@@ -392,7 +392,7 @@ const isCaptureRead = (verb, cmd) =>
   (typeof cmd?.actionKey === "string" && /^list(-|$)/.test(cmd.actionKey)) ||
   (typeof cmd?.summary === "string" && /^List\b/.test(cmd.summary));
 assertReadOnlyCommand({
-  matched, rest, hooksDir: join(here, "..", "hooks"), fail, printable,
+  matched, rest, argv: args, hooksDir: join(here, "..", "hooks"), fail, printable,
   isRead: isCaptureRead,
   shapeNoun: "a capture-shaped read",
   runsNoun: "read-only captures",

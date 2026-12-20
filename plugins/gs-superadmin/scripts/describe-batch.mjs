@@ -5,17 +5,20 @@
 // Two live E2E runs in a row saw the model improvise its own orchestration for
 // this exact loop (with quoting, encoding, and .cmd-spawn bugs along the way).
 // This is the sanctioned version: it selects the batch through manifest.mjs
-// (same `next` semantics), runs the describes SEQUENTIALLY (see "How the CLI
-// is called" below), writes one structured doc per
-// asset, and marks each entry as its doc lands — so an interruption never
-// loses more than one asset, and bulk payloads never enter model context.
+// (same `next` semantics), runs the describes (several in flight on the
+// long-lived CLI process: "Calls in flight" below), writes one structured doc
+// per asset, and marks each entry as its doc lands, one entry at a time in
+// batch order — so the docs on disk always equal the documented marks, an
+// interruption leaves only the calls in flight to ask again, and bulk payloads
+// never enter model context.
 //
 //   node describe-batch.mjs --manifest <slug>/_manifest.json --domain <d> \
 //     [--command "gs-admin --json <ns> <describe-cmd> --id {id}"] \
 //     --out-dir <slug>/<domain> [--limit N] [--statuses a,b] [--upgrade] \
 //     [--keys-file <json-array-of-manifest-keys>] \
 //     [--doc-mode raw|template|program|designer] [--if-changed] \
-//     [--spawn-budget 30] [--timeout-ms 120000] [--bin <path-to-gs-admin-js>]
+//     [--spawn-budget 30] [--merge-fields derived|full] [--timeout-ms 120000]
+//     [--bin <path-to-gs-admin-js>]
 //
 // --keys-file (F-487) restricts the batch to the named manifest keys
 // ("<domain>/<id>") — the selectable ones among them (same `next` predicate:
@@ -57,9 +60,9 @@
 // on average and 46 s at most (several dozen invocations over Data Designs
 // at 0.9 s a call, one sandbox, 2026-12-10); floor 2) counts every
 // CLI CALL on either route (the flag keeps its spawn-era name), template
-// describes included; the composite doc is REWRITTEN after every call, so
-// an interruption loses at most one call — the per-asset guarantee above,
-// one level down. When the budget runs out mid-entry the doc on disk says
+// describes included; the composite doc is REWRITTEN as every call lands, so
+// an interruption loses only the calls in flight — the per-asset guarantee
+// above, one level down. When the budget runs out mid-entry the doc on disk says
 // INCOMPLETE, the entry keeps its status (nothing is marked; the one
 // exception, bus F-602: an entry this run took at status documented outside
 // --upgrade is marked stale, since no ordinary run selects documented), the summary
@@ -73,6 +76,18 @@
 // line and per row in the deps report. A retryable failure (timeout,
 // transport, unexpected output) marks the entry failed (doc kept on disk,
 // doc_path recorded) so `next` retries it under the skill's stop rule.
+// Merge tasks (owner rulings R17 and R24 of the one-process-describe program;
+// bus F-624 part 2): a merge (join) task only keeps fields of the tasks it
+// joins, so with `--merge-fields derived`, the default, its fields are NOT
+// asked one by one: each is recorded `derived`, naming the source task its
+// `Fields (<task>)` row names, at no call, and tenant-deps rebuilds the row from
+// that source task's own detail (what is lost: a new output name or display
+// name the merge itself gives a field; the report's caveat says so).
+// `--merge-fields full` asks every one, as earlier versions did: on a composite
+// that took some from their source tasks it asks only those (resume), and
+// --if-changed does not skip such a composite in that mode. A field asked once
+// is never turned back into a derived one. Fetch, union, transform and pivot
+// tasks are asked field by field in both modes.
 // --if-changed in this mode skips only when the on-disk doc is a COMPLETE
 // composite — summary-only docs from earlier plugin versions upgrade on any
 // re-run. The summary's `drilldowns` block counts THIS RUN's spawns and item
@@ -98,6 +113,28 @@
 // tenant content and would skip the conversion. The gate detects content
 // change from ONE describe per entry — it saves the doc write and the
 // doc-churn, not the describe call itself.
+//
+// Rule schedules (bus F-623; owner rulings R14, R33 and R34 of the
+// one-process-describe program). When the describe command resolves to a
+// row of doc-lib's RULE_SCHEDULE_READS (`re r describe`), every rule whose
+// describe in this run SUCCEEDED and is not a Power List gets one more call,
+// `re r schedules --id <id>` — gated on its own resolution like the
+// designer's dependency check, asked as its describe settles so both calls of
+// an entry overlap with the rest. A deleted rule answers that read with an
+// empty list, so it is never asked without a describe that succeeded. The
+// answer's canonicalFingerprint is recorded BESIDE the content fingerprint
+// (mark --schedule-fingerprint), never inside it (frozen contract C-4), and
+// --if-changed skips a rule only when both match: a schedule change is an
+// edit, a run is not, and an entry with no schedule recorded (documented
+// before this) is documented once. A failed or unreadable schedules answer
+// fails the ENTRY (no doc written on no evidence); a dead token stops the run.
+// Every raw doc whose payload carries a row of doc-lib's RUN_STATE_FIELDS (a
+// rule, a rule chain) gets the run snapshot section between its bullets and
+// its JSON (renderRunSnapshot; the read date is the provenance line's). The
+// summary's ADDITIVE `schedulesRead` (present only when the read applies)
+// counts the rules whose schedules were read and accepted. A rule whose
+// schedule changed while nothing listed it stale is found by
+// scripts/schedule-check.mjs (refresh step 3c), which marks it stale.
 //
 // {id} / {name} tokens in --command are substituted per entry as real argv —
 // no shell is ever involved, so pipes and spaces in asset names are safe, and
@@ -157,14 +194,47 @@
 // What the route does NOT change: the gate (Safety, above — the transport
 // runs only a command that gate admitted, on either route), selection,
 // doc-then-mark per asset, the designer call budget, both within-run aborts,
-// the exit codes. manifest.mjs is still one child process per verb. The calls
-// stay SEQUENTIAL on both routes: parallel CLI processes lose the stored
-// token (measured on CLI 1.0.14, 2026-12-09: 1 to 4 of every 24 parallel
-// spawns failed with "No stored token found" under a valid token), and the
-// long-lived process is used one call at a time by choice.
+// the exit codes. manifest.mjs is still one child process per verb. There is
+// one CLI START at a time on both routes: parallel CLI processes lose the
+// stored token (measured on CLI 1.0.14, 2026-12-09: 1 to 4 of every 24
+// parallel spawns failed with "No stored token found" under a valid token).
+//
+// Calls in flight (owner rulings R16 and R25 of the one-process-describe
+// program; bus F-624). On the long-lived process several calls overlap, as
+// many as GS_SUPERADMIN_DESCRIBE_OVERLAP says: 1 to 8, the default 4 when
+// unset, anything else refused before anything is selected. It is this
+// script's own setting, separate from the engagement pull's
+// GS_SUPERADMIN_CLI_OVERLAP, and set the same way as the route switch. 1 is
+// one call at a time, exactly as before. How:
+//   - the top-level describes are asked for AHEAD of the entry being written
+//     (up to that many in flight), but each answer is taken, written and
+//     marked in batch order, one entry at a time, so the docs on disk always
+//     equal the documented marks and they are always the first entries of
+//     the batch; a stop (an abort, the budget, a kill) leaves the calls asked
+//     ahead unanswered or unread, and marks nothing for them — the next run
+//     asks again;
+//   - in designer mode the entries go one at a time and the calls INSIDE an
+//     entry overlap: its task drilldowns and field details, in the order a
+//     one-at-a-time run makes them, a field's call starting once its task's
+//     drilldown has landed; the composite is rewritten as each call lands,
+//     and no call starts past the budget;
+//   - a run that spawns (the switch on spawn, or a fallback) asks for nothing
+//     ahead: one CLI start at a time.
+// A call that times out with others in flight ends the process: the call
+// that timed out fails as a timeout, every other call in flight is sent again
+// once on a fresh process (doc-lib's transport, "With several calls in
+// flight"); the summary's cliRoute counts those in `resent`. Measured on this
+// code at CLI 1.0.14 (2026-12-19, whole runs with the manifest marks, the same
+// marks and fingerprints at every setting): 500 production rules took 134 s one
+// at a time, 56 s at 4 and 55 s at 8 (writing and marking each asset in order,
+// about 0.1 s each, is then the limit); 4 sandbox Data Designs took 178 s, 67 s
+// and 50 s. The default of 4 is the owner's ruling on those figures (R27).
 // On the process route the run's FIRST describe is still an ordinary spawn —
 // which keeps the CLI's outdated-version block in force; in `--mcp` mode that
-// check only warns — and is then asked again through the process. Equal
+// check only warns — and is then asked again through the process. Once one CLI
+// start has run past that check, every later start skips it (about 0.35 s each:
+// the long-lived process, a restart, every spawn after a fallback; owner ruling
+// R18, doc-lib's transport says how). Equal
 // answers (per-call fields dropped, the --if-changed fingerprint's own
 // definition) put the rest of the run on the process. If they differ, or the
 // process will not start or fails that call, the WHOLE run spawns, and the
@@ -173,7 +243,7 @@
 // fresh one; a process that dies fails the call in flight the same way. Each
 // is one failed entry (or one failed drilldown), exactly as a failed spawn
 // is. A command the process cannot carry — a global flag other than --json
-// (a one-off --base-url), a flag value that starts with a dash — is spawned
+// (`--fields`, `--format`), a flag value that starts with a dash — is spawned
 // for that call alone.
 // A failed describe's recorded reason starts `exit <n>: ` (then the CLI's own
 // `Error: `) when a spawn failed and `CLI error: ` when the long-lived process
@@ -192,13 +262,17 @@
 // 0.9 s for Data Designs through the process, against about 2.5 s by spawn.
 // A run of one or two calls gains nothing (its first describe is made twice).
 // The summary's ADDITIVE `cliRoute` field:
-//   { requested, ran, fellBack, fallbackWhy, calls: { spawn, process }, processStarts }
+//   { requested, ran, fellBack, fallbackWhy, calls: { spawn, process }, processStarts, overlap, resent }
 // `requested` is the switch's value; `ran` the route the run settled on (null
 // when no call settled it: nothing was selected, or every call failed its
-// spawn or could only be spawned); `fellBack` true with `fallbackWhy` when a
+// spawn or could only be spawned; "spawn" from the start when the switch asks
+// for the spawn route — requested "spawn" is never a fallback, bus F-633;
+// the skills read all of this by setup Phase 5's one rule); `fellBack` true with `fallbackWhy` when a
 // run asked for the process and spawned instead; `calls` the CLI calls per
 // route, the run's first call counted once on each; `processStarts` the
-// long-lived processes started, restarts included.
+// long-lived processes started, restarts included; `overlap` the calls the
+// run let overlap (1 on a run that spawned); `resent` the calls sent once
+// more after the process was ended under them.
 //
 // Output: one JSON summary on stdout (including `domainProgress`, the domain's
 // documented/total counts after the batch). Non-zero exit + stderr message on
@@ -259,8 +333,9 @@ import {
   canonicalFingerprint, docNameClaimer, renderTemplateDoc, renderProgramDoc, renderRawDescribeDoc,
   renderDesignerDoc, designerDocProgress, designerDrilldownStats, designerTaskFieldLabels, splitTrailingGroup,
   parseDocJson, normalizeText, writeFileAtomicSync,
+  RULE_SCHEDULE_READS, POWER_LIST_RULE_TYPE, ruleSchedulesFromPayload, renderRunSnapshot,
   readJsonFile, makeCliHelpers, findWorkspaceCatalog, makeCommandResolver,
-  assertReadOnlyCommand, assertPlainGsAdminCommand, resolveCliArgv, resolveCliRoute, makeCliTransport, isDescribeRead, isAuthDeath, docPathFor, DESCRIBE_NONE, RECORDED_LANES, DESIGNER_DESCRIBES, designInboundFromPayload } from "./doc-lib.mjs";
+  assertReadOnlyCommand, assertPlainGsAdminCommand, resolveCliArgv, resolveCliRoute, resolveDescribeOverlap, makeCliTransport, isDescribeRead, isAuthDeath, docPathFor, DESCRIBE_NONE, RECORDED_LANES, DESIGNER_DESCRIBES, designInboundFromPayload } from "./doc-lib.mjs";
 // R18's link classification, the one home: the template doc's link-tracking
 // reading (R19, TPL-1) leaves system links out with it; doc-lib takes it as an
 // argument because it imports nothing local.
@@ -438,7 +513,7 @@ const { cmd: matched, rest } = makeCommandResolver(catalog).resolveTokens(tokens
 // alone. Everything else is refused; the shared gate's endpoint check still
 // backstops any future write that happens to be named `get`.
 assertReadOnlyCommand({
-  matched, rest, hooksDir: join(here, "..", "hooks"), fail, printable,
+  matched, rest, argv: tokens.slice(1), hooksDir: join(here, "..", "hooks"), fail, printable,
   isRead: isDescribeRead,
   shapeNoun: "a describe-shaped read",
   runsNoun: "read-only describes",
@@ -478,6 +553,14 @@ const spawnBudgetOpt = opt("--spawn-budget");
 if (spawnBudgetOpt !== undefined && docMode !== "designer") fail("--spawn-budget applies only to the designer doc-mode");
 const spawnBudget = Number.parseInt(spawnBudgetOpt ?? "30", 10);
 if (!Number.isFinite(spawnBudget) || spawnBudget < 2) fail("--spawn-budget must be an integer of at least 2 (one template describe plus one drilldown)");
+// How a MERGE (join) task's fields are documented (owner rulings R17 and R24 of
+// the one-process-describe program; header "Merge tasks"): `derived`, the
+// default, asks no per-field call for them; `full` asks each one, as every
+// earlier version did. Designer mode only, like the budget.
+const mergeFieldsOpt = opt("--merge-fields");
+if (mergeFieldsOpt !== undefined && docMode !== "designer") fail("--merge-fields applies only to the designer doc-mode");
+const mergeFields = mergeFieldsOpt ?? "derived";
+if (mergeFields !== "derived" && mergeFields !== "full") fail('--merge-fields must be "derived" (the default: a merge task\'s fields are taken from its source tasks) or "full" (each field asked, as before)');
 // Designer mode appends the drilldown flags to THIS command's argv, so the
 // resolved catalog command must declare both spellings (tenet 6: the catalog
 // decides whether the drilldown is runnable at this pin). The appended pair
@@ -508,7 +591,7 @@ if (docMode === "designer" && designerDescribe && "inbound" in designerDescribe)
   const pathTokens = ib.path.split(" ");
   const res = makeCommandResolver(catalog).resolveTokens(["--json", ...pathTokens, ib.idFlag, "{id}"]);
   assertReadOnlyCommand({
-    matched: res.cmd, rest: res.rest, hooksDir: join(here, "..", "hooks"), fail, printable,
+    matched: res.cmd, rest: res.rest, argv: ["--json", ...pathTokens, ib.idFlag, "{id}"], hooksDir: join(here, "..", "hooks"), fail, printable,
     isRead: isDescribeRead,
     shapeNoun: "a describe-shaped read",
     runsNoun: "read-only describes",
@@ -520,18 +603,95 @@ if (docMode === "designer" && designerDescribe && "inbound" in designerDescribe)
         `${res.cmd?.path !== ib.path ? `resolves that to ${res.cmd?.path ?? "nothing"}` : `declares [${[...declaredIb].join(", ")}] for it`} — ` +
         `the command changed at this CLI pin: re-derive it (MAINTAINERS.md "Designer drilldown grammar") before documenting Data Designs.`
     );
-  // The call goes to the SAME tenant, under the same global flags, as the
-  // describe it accompanies: everything the recorded command carries before
-  // its command path (`--json`, a one-off `--base-url <url>`, …) leads this
-  // argv too (review round: a fresh argv dropped them, so a describe aimed at
-  // one tenant by flag was followed by a check of the saved one). The path
-  // starts at the first non-flag word the resolver read (`rest[0]`).
+  // The call goes under the same global flags as the describe it accompanies:
+  // everything the recorded command carries before its command path leads this
+  // argv too (a flag that changes the tenant, `--base-url`, is refused by the
+  // gate above since bus F-641, so the check always reaches the tenant the
+  // describe did). The path starts at the first non-flag word the resolver
+  // read (`rest[0]`).
   const all = tokens.slice(1);
   const pathStart = rest.length ? all.indexOf(rest[0]) : -1;
   const globals = pathStart > 0 ? all.slice(0, pathStart) : [];
   const lead = globals.includes("--json") ? globals : ["--json", ...globals];
   inboundArgv = (id) => [...lead, ...pathTokens, ib.idFlag, id];
 }
+
+// A rule's schedules (bus F-623; owner ruling R14 of the one-process-describe
+// program: capture each rule's schedule into the knowledge base). The resolved
+// command's row of doc-lib's RULE_SCHEDULE_READS names the sibling read — a
+// DIFFERENT catalog command, so it passes the same read-only gate on its own
+// resolution before any call, and its id flag is verified against the catalog,
+// exactly as the designer's dependency check above. One more call per rule,
+// asked only after the rule's describe in the same run succeeded (a deleted
+// rule answers the schedules read with an empty list, which would read as "no
+// schedule") and never for a Power List (doc-lib POWER_LIST_RULE_TYPE says
+// why). Its answer is fingerprinted BESIDE the content fingerprint (mark
+// --schedule-fingerprint), never inside it (frozen contract C-4): a schedule
+// change re-documents the rule under --if-changed, and adding the read does not
+// move any content fingerprint. Raw doc-mode only (a rule doc is a raw doc).
+/** @type {((id: string) => string[]) | null} */
+let scheduleArgv = null;
+const scheduleRead = docMode === "raw" && typeof matched?.path === "string" && Object.hasOwn(RULE_SCHEDULE_READS, matched.path) ? RULE_SCHEDULE_READS[matched.path] : null;
+if (scheduleRead) {
+  const pathTokens = scheduleRead.path.split(" ");
+  const probe = ["--json", ...pathTokens, scheduleRead.idFlag, "{id}"];
+  const res = makeCommandResolver(catalog).resolveTokens(probe);
+  assertReadOnlyCommand({
+    matched: res.cmd, rest: res.rest, argv: probe, hooksDir: join(here, "..", "hooks"), fail, printable,
+    isRead: isDescribeRead,
+    shapeNoun: "a describe-shaped read",
+    runsNoun: "read-only describes",
+  });
+  const declared = new Set((Array.isArray(res.cmd?.flags) ? res.cmd.flags : []).map((f) => String(f?.flag ?? "").split(/\s+/)[0]));
+  if (res.cmd?.path !== scheduleRead.path || !declared.has(scheduleRead.idFlag))
+    fail(
+      `a rule describe reads the rule's schedules through "${scheduleRead.path} ${scheduleRead.idFlag} <id>", and the catalog ` +
+        `${res.cmd?.path !== scheduleRead.path ? `resolves that to ${res.cmd?.path ?? "nothing"}` : `declares [${[...declared].join(", ")}] for it`} — ` +
+        `the command changed at this CLI pin: re-derive doc-lib's RULE_SCHEDULE_READS before documenting rules.`
+    );
+  // Under the same global flags as the describe it accompanies (the designer
+  // dependency check's rule above, for the same reason).
+  const all = tokens.slice(1);
+  const pathStart = rest.length ? all.indexOf(rest[0]) : -1;
+  const globals = pathStart > 0 ? all.slice(0, pathStart) : [];
+  const lead = globals.includes("--json") ? globals : ["--json", ...globals];
+  scheduleArgv = (id) => [...lead, ...pathTokens, scheduleRead.idFlag, id];
+}
+// A rule in a chain names its chain; the snapshot points at that chain's doc
+// when this knowledge base holds one. Read once, lazily, read-only, from the
+// manifest: the entries of every domain recorded from `re chains describe`.
+/** @type {Map<string, string> | null} */
+let chainDocs = null;
+/** @param {string} name @returns {?string} */
+const chainDocFor = (name) => {
+  if (chainDocs === null) {
+    chainDocs = new Map();
+    try {
+      const m = readJsonFile(resolve(manifestPath));
+      const resolver = makeCommandResolver(catalog);
+      const chainDomains = new Set(
+        Object.entries(m.domains_indexed ?? {})
+          .filter(([, st]) => st && typeof st === "object" && typeof st.describeCommand === "string" && resolver.resolveLine(st.describeCommand)?.path === "rules-engine chains describe")
+          .map(([d]) => d)
+      );
+      for (const e of Object.values(m.inventory ?? {}))
+        if (e && chainDomains.has(e.domain) && typeof e.name === "string" && typeof e.doc_path === "string" && !chainDocs.has(e.name)) chainDocs.set(e.name, e.doc_path);
+    } catch { /* no map: the snapshot says the chain has no doc here */ }
+  }
+  return chainDocs.get(name) ?? null;
+};
+// Whether a describe answer is a rule the schedules read is asked for: parsed,
+// a rule describe (data.ruleDetails), and not a Power List.
+/** @param {import("./doc-lib.mjs").CliTransportResult} r */
+const scheduleWanted = (r) => {
+  if (!scheduleArgv || !r.ok) return false;
+  try {
+    const rd = JSON.parse(r.stdout)?.data?.ruleDetails;
+    return !!rd && typeof rd === "object" && rd.ruleType !== POWER_LIST_RULE_TYPE;
+  } catch {
+    return false;
+  }
+};
 
 // ── Resolve how to run the CLI (no shell — argv is passed verbatim) ─────────
 // The resolution rule (JS-entry via npm root -g; shim refusals F-119/F-150;
@@ -554,7 +714,10 @@ const cli = () => (cliArgv ??= resolveCli());
 // value refuses the run up front. The transport is handed the SAME catalog
 // object the gate above resolved against: it runs only what that gate admitted.
 const cliRoute = resolveCliRoute({ fail });
-const transport = makeCliTransport({ cliArgv: cli, catalog, route: cliRoute });
+// How many calls overlap on the long-lived process (header: "Calls in flight"): read beside the switch, refused
+// up front the same way. On the spawn route the transport runs one CLI start at a time whatever this says.
+const overlap = resolveDescribeOverlap({ fail });
+const transport = makeCliTransport({ cliArgv: cli, catalog, route: cliRoute, concurrency: overlap });
 
 function runManifest(args) {
   const res = spawnSync(process.execPath, [MANIFEST_SCRIPT, ...args, "--manifest", manifestPath], {
@@ -633,7 +796,8 @@ const domainProgress = () => {
     return null;
   }
   if (!by) return null;
-  const total = Object.values(by).reduce((a, b) => a + b, 0);
+  // Entries marked absent (report's "absent" bucket, F-638) are never selected: not part of the work.
+  const total = Object.entries(by).filter(([k]) => k !== "absent").reduce((a, [, b]) => a + b, 0);
   return total > 0 ? { documented: by.documented ?? 0, total } : null;
 };
 const PROGRESS_EVERY = 5;
@@ -645,6 +809,8 @@ const failures = [];
 const unchangedKeys = [];
 const claimBaseName = docNameClaimer(resolve(outDir)); // shared disk-keyed collision rule (F-125/F-156)
 let skippedUnchanged = 0;
+// Rules whose schedules this run read and accepted (F-623).
+let schedulesRead = 0;
 let processed = 0;
 let lastProgress = null; // final tick's snapshot doubles as the summary value — no duplicate report spawn
 // Designer mode's per-invocation accounting (header comment): every CLI spawn
@@ -658,7 +824,8 @@ const drill = {
   // the call for what it is on both rows (bus F-603; it read `template` for a design too). inbound: a Data Design's
   // dependency check, one per design.
   spawns: { describe: 0, task: 0, field: 0, inbound: 0 },
-  thisRun: { tasksOk: 0, tasksFailed: 0, fieldsOk: 0, fieldsFailed: 0, fieldsUnresolvable: 0, fieldsSkippedUnresolvable: 0, inboundOk: 0, inboundFailed: 0, inboundRecheckFailed: 0 },
+  // fieldsDerived (R17, R24): merge-task fields this run recorded as taken from their source tasks, with no call.
+  thisRun: { tasksOk: 0, tasksFailed: 0, fieldsOk: 0, fieldsFailed: 0, fieldsUnresolvable: 0, fieldsSkippedUnresolvable: 0, fieldsDerived: 0, inboundOk: 0, inboundFailed: 0, inboundRecheckFailed: 0 },
   resumedEntries: 0,
   entries: { documented: 0, failed: 0, cutOff: 0 },
 };
@@ -777,10 +944,23 @@ async function runDesignerEntry({ entry, payload, core, fp, base, args, prior })
   // on file): the record stays as it is until a new answer replaces it.
   const recheck = !!inboundArgv && !!resumable && prior.complete && kb.inbound?.status === "ok";
   const target = resolve(outDir, `${base}.md`);
+  // The composite is written in the ORDER a one-at-a-time run writes it — tasks as the design lists them, each task's
+  // fields as its drilldown lists them — whatever order overlapping calls landed in, so the same design documents to
+  // the same bytes at every setting (measured on a sandbox at first light: with calls in flight the records were equal
+  // as data and differed in key order, 4 of 4 designs).
+  /** @template T @param {Record<string, T>} map @param {string[]} order @returns {Record<string, T>} */
+  const inOrder = (map, order) => Object.fromEntries([...order.filter((k) => Object.hasOwn(map, k)), ...Object.keys(map).filter((k) => !order.includes(k))].map((k) => [k, map[k]]));
+  const ordered = () => {
+    const fields = inOrder(kb.fields, taskIds);
+    /** @type {Record<string, *>} */
+    const fieldDetails = {};
+    for (const [tid, m] of Object.entries(inOrder(kb.fieldDetails, taskIds))) fieldDetails[tid] = inOrder(m, Object.keys(fields[tid] ?? {}));
+    return { ...kb, tasks: inOrder(kb.tasks, taskIds), fields, taskDetails: inOrder(kb.taskDetails, taskIds), fieldDetails };
+  };
   const write = () =>
     writeFileAtomicSync(
       target,
-      renderDesignerDoc({ name: entry.name ?? null, key: entry.key, id: String(entry.id), payload, envelope: core !== payload, kb, capturedAt: new Date().toISOString(), noun: DESIGNER_NOUN })
+      renderDesignerDoc({ name: entry.name ?? null, key: entry.key, id: String(entry.id), payload, envelope: core !== payload, kb: ordered(), capturedAt: new Date().toISOString(), noun: DESIGNER_NOUN })
     );
   write(); // the template level is captured even if the budget ends here
   // The token died mid-entry (F-458): set by drillSpawn, read by the loops
@@ -793,12 +973,13 @@ async function runDesignerEntry({ entry, payload, core, fp, base, args, prior })
     budgetLeft--; drill.spawns[level]++;
     const r = await callCli([...args, ...extra]);
     if (!r.ok) {
-      if (isAuthDeath(r)) authDead = printable(r.why, 200);
-      return { value: null, why: printable(r.why, 200), notFound: isFieldNotFound(r) };
+      const authDeath = isAuthDeath(r);
+      if (authDeath) authDead = printable(r.why, 200);
+      return { value: null, why: printable(r.why, 200), notFound: isFieldNotFound(r), authDeath };
     }
     let value = null;
     try { value = pick(unwrapOnce(JSON.parse(r.stdout))); } catch { /* non-JSON: reported below */ }
-    return value === null ? { value: null, why: `${level} output is not the expected JSON shape`, notFound: false } : { value, why: null, notFound: false };
+    return value === null ? { value: null, why: `${level} output is not the expected JSON shape`, notFound: false, authDeath: false } : { value, why: null, notFound: false, authDeath: false };
   };
   let stopped = false;
   // The dependency check first: one call, and every budget-cut doc then
@@ -832,76 +1013,158 @@ async function runDesignerEntry({ entry, payload, core, fp, base, args, prior })
       }
     }
   }
-  for (const tid of taskIds) {
-    if (stopped) break;
-    if (kb.tasks[tid].status !== "ok") {
-      if (budgetLeft <= 0) { stopped = true; break; }
-      const r = await drillSpawn("task", [DESIGNER_FLAGS.task, tid], (d) => (isRecord(d) ? d : null));
-      if (authDead !== null) { stopped = true; break; }
-      if (!r.value) {
-        kb.tasks[tid] = { status: "failed", error: r.why };
-        drill.thisRun.tasksFailed++;
-        write();
+  // ── The task and field drilldowns, several in flight (owner rulings R16, R25) ──
+  // The work is a list of items in the ORDER a one-at-a-time run makes them —
+  // for each task: its drilldown (when not already ok), then its fields — and
+  // up to inFlight() of them run at once, always the first startable item
+  // next. A field item becomes startable when its task's drilldown has landed
+  // (its labels come from that answer), so at one call in flight the calls are
+  // made in exactly the old order. The composite is rewritten as EACH call
+  // lands (an interruption loses only the calls in flight, which the next run
+  // asks again); no new item starts once the budget is spent or the token has
+  // died; the calls already in flight land and are recorded, except one that
+  // met the dead token (it records no outcome, as before).
+  /** @typedef {{key: [number, number], kind: "task", tid: string} | {key: [number, number], kind: "field" | "skip", tid: string, label: string}} DrillItem */
+  /** @type {DrillItem[]} */
+  const queue = [];
+  const before = (/** @type {[number, number]} */ a, /** @type {[number, number]} */ b) => a[0] - b[0] || a[1] - b[1];
+  const enqueue = (/** @type {DrillItem} */ item) => {
+    let i = queue.length;
+    while (i > 0 && before(item.key, queue[i - 1].key) < 0) i--;
+    queue.splice(i, 0, item);
+  };
+  const enqueueFields = (/** @type {string} */ tid, /** @type {number} */ ti) => {
+    let fi = 0;
+    for (const [label, f] of Object.entries(kb.fields[tid] ?? {})) {
+      fi++;
+      if (f.status === "ok") continue;
+      // A merge task's field taken from its source task costs no call; `--merge-fields full` asks it after all.
+      if (f.status === "derived" && mergeFields !== "full") continue;
+      // A permanent gap costs no call; it is counted when the run reaches it, as a one-at-a-time run always did.
+      enqueue({ key: [ti, fi], kind: f.status === "failed" && f.permanent === true ? "skip" : "field", tid, label });
+    }
+  };
+  for (const [ti, tid] of taskIds.entries()) {
+    if (kb.tasks[tid].status !== "ok") enqueue({ key: [ti, 0], kind: "task", tid });
+    else enqueueFields(tid, ti);
+  }
+  const taskIndex = new Map(taskIds.map((t, i) => [t, i]));
+  // Each task's type as the design's own task rows give it (the same row the reader reads: `type` first, then `taskType`).
+  /** @type {Map<string, string>} */
+  const taskTypes = new Map();
+  for (const t of taskRows) if (isRecord(t)) { const id = t.taskId ?? t.id; if (id != null) taskTypes.set(String(id), String(t.type || t.taskType || "")); }
+  // One task drilldown landed: record it and queue its fields.
+  const landTask = (/** @type {string} */ tid, /** @type {*} */ r) => {
+    if (!r.value) {
+      kb.tasks[tid] = { status: "failed", error: r.why };
+      drill.thisRun.tasksFailed++;
+      write();
+      return;
+    }
+    // The drilldown's tables only — `_tasks` is emptied by the CLI and
+    // `_taskCount` is the template's; both stay on the template body.
+    /** @type {Record<string, *>} */
+    const tables = {};
+    for (const [k, v] of Object.entries(r.value)) if (k.startsWith("_task") && k !== "_tasks" && k !== "_taskCount") tables[k] = v;
+    kb.taskDetails[tid] = tables;
+    const { labels, unparsed } = designerTaskFieldLabels(tables);
+    kb.tasks[tid] = { status: "ok", ...(unparsed.length ? { fieldListUnparsed: unparsed.map((u) => u.reason).join("; ") } : {}) };
+    drill.thisRun.tasksOk++;
+    // Field work list, keyed by the suffix-stripped label. A repeated label
+    // (case-insensitive — the CLI's own resolver folds exactly that way) is
+    // one key: `--field` resolves the first match, so one detail can only
+    // ever serve the first row — the count is recorded and the reader keeps
+    // the further rows label-only (never attributes the first field's
+    // system name to a possibly different field).
+    const map = kb.fields[tid] ?? (kb.fields[tid] = {});
+    const byLower = new Map(Object.keys(map).map((k) => [k.toLowerCase(), k]));
+    // A merge (join) task keeps fields of its source tasks and adds none (header "Merge tasks"): by default its
+    // fields are recorded as taken from the source task its `Fields (<id>)` row names, with no call.
+    const merge = taskTypes.get(tid) === "join" && mergeFields === "derived";
+    for (const l of labels) {
+      const existing = byLower.get(l.label.toLowerCase());
+      if (existing) { map[existing].duplicates = (map[existing].duplicates ?? 0) + 1; continue; }
+      map[l.label] = merge && l.source === "join" && l.from
+        ? { status: "derived", source: l.source, from: l.from, ...(l.suffix ? { suffix: l.suffix } : {}) }
+        : { status: "pending", source: l.source, ...(l.suffix ? { suffix: l.suffix } : {}) };
+      if (map[l.label].status === "derived") drill.thisRun.fieldsDerived++;
+      byLower.set(l.label.toLowerCase(), l.label);
+    }
+    write();
+    enqueueFields(tid, /** @type {number} */ (taskIndex.get(tid)));
+  };
+  // One field item: its spellings in order, each a call. Returns false when it stopped without an outcome.
+  const runField = async (/** @type {string} */ tid, /** @type {string} */ label) => {
+    const f = kb.fields[tid][label];
+    // Spellings to try, in order: a vocabulary-known suffix was stripped at
+    // keying time, so the stripped label first and the full one on a
+    // not-found refusal; an unknown trailing group is a label until the
+    // CLI says otherwise, so the full label first and the shape-stripped
+    // base second. Each attempt is a call.
+    const full = f.suffix ? `${label} (${f.suffix})` : label;
+    const shape = splitTrailingGroup(label);
+    const spellings = f.suffix ? [label, full] : shape ? [label, shape.base] : [label];
+    let outcome = null;
+    for (const spelling of spellings) {
+      if (budgetLeft <= 0 || authDead !== null) { stopped = true; return; }
+      const r = await drillSpawn("field", [DESIGNER_FLAGS.task, tid, DESIGNER_FLAGS.field, spelling], (d) => (isRecord(d) && Array.isArray(d._taskFieldDetail) ? d._taskFieldDetail : null));
+      if (r.authDeath) { stopped = true; return; }
+      if (r.value) { outcome = { rows: r.value, spelling }; break; }
+      outcome = { why: r.why, notFound: r.notFound };
+      if (!r.notFound) break; // retryable (timeout/transport): do not spend the alternate spelling
+    }
+    if (outcome && outcome.rows) {
+      (kb.fieldDetails[tid] ?? (kb.fieldDetails[tid] = {}))[label] = outcome.rows;
+      // A merge field asked after all (`--merge-fields full`) is an ordinary asked field: its `from` note goes.
+      f.status = "ok"; delete f.error; delete f.permanent; delete f.from;
+      if (outcome.spelling !== label) f.spelling = outcome.spelling;
+      drill.thisRun.fieldsOk++;
+    } else if (outcome) {
+      f.status = "failed"; f.error = outcome.why;
+      if (outcome.notFound) { f.permanent = true; drill.thisRun.fieldsUnresolvable++; } else { delete f.permanent; drill.thisRun.fieldsFailed++; }
+    }
+    write();
+  };
+  // The scheduler: workers take the first item in the list; one that finds the
+  // list empty waits for an item in flight to land (it may queue fields) and
+  // ends when nothing is queued or in flight.
+  let running = 0;
+  /** @type {Array<() => void>} */
+  let wake = [];
+  const landed = () => { const w = wake; wake = []; for (const f of w) f(); };
+  // A worker that throws (a doc write refused, say) stops the others before the entry fails: every worker has
+  // settled when this function returns or throws, so none outlives its entry (review, 2026-12-19).
+  const worker = async () => {
+    try { await work(); } catch (e) { stopped = true; landed(); throw e; }
+  };
+  const work = async () => {
+    for (;;) {
+      if (stopped) return;
+      const item = queue.shift();
+      if (!item) {
+        if (running === 0) return;
+        await new Promise((r) => { wake.push(() => r(undefined)); });
         continue;
       }
-      // The drilldown's tables only — `_tasks` is emptied by the CLI and
-      // `_taskCount` is the template's; both stay on the template body.
-      /** @type {Record<string, *>} */
-      const tables = {};
-      for (const [k, v] of Object.entries(r.value)) if (k.startsWith("_task") && k !== "_tasks" && k !== "_taskCount") tables[k] = v;
-      kb.taskDetails[tid] = tables;
-      const { labels, unparsed } = designerTaskFieldLabels(tables);
-      kb.tasks[tid] = { status: "ok", ...(unparsed.length ? { fieldListUnparsed: unparsed.map((u) => u.reason).join("; ") } : {}) };
-      drill.thisRun.tasksOk++;
-      // Field work list, keyed by the suffix-stripped label. A repeated label
-      // (case-insensitive — the CLI's own resolver folds exactly that way) is
-      // one key: `--field` resolves the first match, so one detail can only
-      // ever serve the first row — the count is recorded and the reader keeps
-      // the further rows label-only (never attributes the first field's
-      // system name to a possibly different field).
-      const map = kb.fields[tid] ?? (kb.fields[tid] = {});
-      const byLower = new Map(Object.keys(map).map((k) => [k.toLowerCase(), k]));
-      for (const l of labels) {
-        const existing = byLower.get(l.label.toLowerCase());
-        if (existing) { map[existing].duplicates = (map[existing].duplicates ?? 0) + 1; continue; }
-        map[l.label] = { status: "pending", source: l.source, ...(l.suffix ? { suffix: l.suffix } : {}) };
-        byLower.set(l.label.toLowerCase(), l.label);
+      if (item.kind === "skip") { drill.thisRun.fieldsSkippedUnresolvable++; continue; }
+      if (budgetLeft <= 0 || authDead !== null) { stopped = true; return; }
+      running++;
+      try {
+        if (item.kind === "task") {
+          const r = await drillSpawn("task", [DESIGNER_FLAGS.task, item.tid], (d) => (isRecord(d) ? d : null));
+          if (r.authDeath) stopped = true;
+          else landTask(item.tid, r);
+        } else await runField(item.tid, item.label);
+      } finally {
+        running--;
+        landed();
       }
-      write();
     }
-    for (const [label, f] of Object.entries(kb.fields[tid] ?? {})) {
-      if (f.status === "ok") continue;
-      if (f.status === "failed" && f.permanent === true) { drill.thisRun.fieldsSkippedUnresolvable++; continue; }
-      // Spellings to try, in order: a vocabulary-known suffix was stripped at
-      // keying time, so the stripped label first and the full one on a
-      // not-found refusal; an unknown trailing group is a label until the
-      // CLI says otherwise, so the full label first and the shape-stripped
-      // base second. Each attempt is a spawn.
-      const full = f.suffix ? `${label} (${f.suffix})` : label;
-      const shape = splitTrailingGroup(label);
-      const spellings = f.suffix ? [label, full] : shape ? [label, shape.base] : [label];
-      let outcome = null;
-      for (const spelling of spellings) {
-        if (budgetLeft <= 0) { stopped = true; break; }
-        const r = await drillSpawn("field", [DESIGNER_FLAGS.task, tid, DESIGNER_FLAGS.field, spelling], (d) => (isRecord(d) && Array.isArray(d._taskFieldDetail) ? d._taskFieldDetail : null));
-        if (authDead !== null) { stopped = true; break; }
-        if (r.value) { outcome = { rows: r.value, spelling }; break; }
-        outcome = { why: r.why, notFound: r.notFound };
-        if (!r.notFound) break; // retryable (timeout/transport): do not spend the alternate spelling
-      }
-      if (stopped) break;
-      if (outcome && outcome.rows) {
-        (kb.fieldDetails[tid] ?? (kb.fieldDetails[tid] = {}))[label] = outcome.rows;
-        f.status = "ok"; delete f.error; delete f.permanent;
-        if (outcome.spelling !== label) f.spelling = outcome.spelling;
-        drill.thisRun.fieldsOk++;
-      } else if (outcome) {
-        f.status = "failed"; f.error = outcome.why;
-        if (outcome.notFound) { f.permanent = true; drill.thisRun.fieldsUnresolvable++; } else { delete f.permanent; drill.thisRun.fieldsFailed++; }
-      }
-      write();
-    }
-    if (stopped) break;
+  };
+  if (!stopped) {
+    const settled = await Promise.allSettled(Array.from({ length: Math.max(1, inFlight()) }, worker));
+    const thrown = settled.find((s) => s.status === "rejected");
+    if (thrown) throw /** @type {PromiseRejectedResult} */ (thrown).reason;
   }
   const s = designerDrilldownStats(kb);
   if (authDead !== null) return { outcome: "auth", error: authDead, stats: s };
@@ -913,7 +1176,79 @@ async function runDesignerEntry({ entry, payload, core, fp, base, args, prior })
   return { outcome: "failed", stats: s, error: `${n} of ${s.tasksTotal + s.fieldsTotal + (s.inbound === "none" ? 0 : 1)} drilldown(s) failed (retryable); doc kept, re-run to retry` };
 }
 
-for (const entry of batch.entries) {
+// ── Calls in flight (header "Calls in flight"; owner rulings R16, R25) ──────
+// How many CLI calls this run asks for at once: the setting's number once the
+// run is ON the long-lived process; ONE while its route is undecided and
+// whenever it spawns (asked for, or after a fallback): spawns run one CLI start
+// at a time in the transport anyway, and one admitted when the call before it
+// finishes would run before that call's answer is read, so a stop (a dead
+// token) would follow calls already made on it (review, 2026-12-19).
+const inFlight = () => (cliRoute !== "spawn" && transport.report().route === "process" ? transport.concurrency : 1);
+// The entries' describe argv, or null when {name} has nothing to substitute
+// (that entry is marked failed in its turn, below, and asks the CLI nothing).
+/** @param {*} entry @returns {string[] | null} */
+const argsFor = (entry) =>
+  tokens.includes("{name}") && (entry.name == null || entry.name === "")
+    ? null
+    : tokens.slice(1).map((t) => (t === "{id}" ? String(entry.id) : t === "{name}" ? String(entry.name) : t));
+// The top-level describes are asked for AHEAD of the entry being written —
+// several in flight — but every answer is taken, written and marked in BATCH
+// ORDER, one entry at a time, exactly as before: docs on disk and manifest marks
+// always agree, and an interruption leaves at most the calls in flight
+// unanswered (nothing marked for them; the next run asks again). Not in
+// designer mode, whose calls overlap INSIDE an entry instead (runDesignerEntry)
+// under one per-invocation budget. A stop (an abort) asks for nothing more; the
+// answers already asked for are left unread.
+// The window: while entry i is awaited, entries i to i+N-1 are asked for; while
+// it is written, i+1 to i+N-1 — so at N = 1 nothing is ever asked ahead and the
+// run makes exactly the calls a one-at-a-time run makes, stops included.
+/** @type {Map<number, Promise<import("./doc-lib.mjs").CliTransportResult>>} */
+const asked = new Map();
+let askedUpTo = 0;
+/** @param {number} end  ask for every entry before this index not yet asked for */
+// A rule's schedules read (F-623) rides its describe: asked as that describe
+// settles, when scheduleWanted says so, inside the same window, so the two
+// calls of one entry stay in flight together and the entry is still written in
+// batch order. A stop asks for nothing more here either.
+/** @type {Map<number, Promise<import("./doc-lib.mjs").CliTransportResult | null>>} */
+const schedAsked = new Map();
+/** @param {number} index @param {Promise<import("./doc-lib.mjs").CliTransportResult>} describing */
+const askSchedule = (index, describing) => {
+  if (!scheduleArgv) return;
+  const id = String(batch.entries[index].id);
+  const sched = scheduleArgv;
+  schedAsked.set(index, describing.then((r) => (!aborted && scheduleWanted(r) ? callCli(sched(id)) : null)));
+};
+const askUpTo = (end) => {
+  if (docMode === "designer" || aborted) return;
+  for (const stop = Math.min(end, batch.entries.length); askedUpTo < stop; askedUpTo++) {
+    const a = argsFor(batch.entries[askedUpTo]);
+    if (a !== null) {
+      const p = callCli(a);
+      asked.set(askedUpTo, p);
+      askSchedule(askedUpTo, p);
+    }
+  }
+};
+/** @param {number} index @param {string[]} args */
+const describeEntry = async (index, args) => {
+  askedUpTo = Math.max(askedUpTo, index);
+  askUpTo(index + inFlight());
+  const pending = asked.get(index);
+  asked.delete(index);
+  if (pending) return await pending;
+  const p = callCli(args);
+  askSchedule(index, p);
+  return await p;
+};
+/** @param {number} index @returns {Promise<import("./doc-lib.mjs").CliTransportResult | null>} */
+const scheduleOf = async (index) => {
+  const p = schedAsked.get(index);
+  schedAsked.delete(index);
+  return p ? await p : null;
+};
+
+for (const [index, entry] of batch.entries.entries()) {
   // The previous entry's failed mark may have tripped the limit (markFailed
   // below records the abort after writing that mark); stop before spawning.
   if (aborted) break;
@@ -935,13 +1270,13 @@ for (const entry of batch.entries) {
     // aborting entry's own mark is already written when the loop stops.
     if (++consecutiveFailures >= CONSECUTIVE_FAILURE_LIMIT) abort("consecutive-failures", msg);
   };
-  if (tokens.includes("{name}") && (entry.name == null || entry.name === "")) {
+  const args = argsFor(entry);
+  if (args === null) {
     markFailed("no name recorded in manifest — cannot substitute {name}");
     continue;
   }
-  const args = tokens.slice(1).map((t) => (t === "{id}" ? String(entry.id) : t === "{name}" ? String(entry.name) : t));
   if (docMode === "designer") { budgetLeft--; drill.spawns.describe++; }
-  const res = await callCli(args);
+  const res = await describeEntry(index, args);
   if (!res.ok) {
     // F-458: the token died, not the asset — nothing marked, the run stops.
     if (isAuthDeath(res)) { abort("auth", res.why); break; }
@@ -955,6 +1290,32 @@ for (const entry of batch.entries) {
   // Content fingerprint of the PARSED payload (never the rendered doc — see
   // doc-lib.mjs). Raw-mode non-JSON stdout has nothing to fingerprint.
   const fp = payload !== null ? canonicalFingerprint(payload) : null;
+  // The rule's schedules (F-623; header "Rule schedules"): asked beside the
+  // describe when scheduleWanted said so. A failed read fails the ENTRY (its
+  // doc would say "no schedule" on no evidence), a dead token stops the run as
+  // a describe's does, and an answer not in the shape read at the pin fails the
+  // entry naming the reader to re-derive.
+  /** @type {?string} */
+  let schedFp = null;
+  /** @type {ReturnType<typeof ruleSchedulesFromPayload>} */
+  let schedules = null;
+  const sres = await scheduleOf(index);
+  if (sres) {
+    if (!sres.ok) {
+      if (isAuthDeath(sres)) { abort("auth", sres.why); break; }
+      markFailed(`schedules read failed: ${sres.why}`);
+      continue;
+    }
+    let sp = null;
+    try { sp = JSON.parse(sres.stdout); } catch { /* not JSON: refused just below */ }
+    schedules = sp === null ? null : ruleSchedulesFromPayload(sp, String(entry.id));
+    if (!schedules) {
+      markFailed("schedules answer is not the shape read at the 1.0.14 adoption (re r schedules --id): re-derive doc-lib ruleSchedulesFromPayload");
+      continue;
+    }
+    schedFp = canonicalFingerprint(sp);
+    schedulesRead++;
+  }
   // Ids are unique within the single-domain batch (inventory is keyed
   // <domain>/<id>), but distinct ids can still collide as FILENAMES on the
   // case-folding filesystems (Windows/macOS): "Company" and "company" are two
@@ -973,6 +1334,7 @@ for (const entry of batch.entries) {
   const markDocumented = () => {
     const markArgs = ["mark", "--key", entry.key, "--status", "documented", "--depth", "full", "--doc-path", relPath];
     if (fp) markArgs.push("--fingerprint", fp);
+    if (schedFp) markArgs.push("--schedule-fingerprint", schedFp);
     runManifest(markArgs);
     consecutiveFailures = 0;
     docs.push(relPath);
@@ -995,7 +1357,14 @@ for (const entry of batch.entries) {
   if (
     ifChanged && fp && typeof entry.fingerprint === "string" && entry.fingerprint.toLowerCase() === fp &&
     typeof entry.doc_path === "string" && existsSync(resolve(entry.doc_path)) &&
-    (docMode !== "designer" || (prior !== null && prior.complete && prior.kb.templateFingerprint === fp && (!inboundArgv || prior.inbound === "ok")))
+    // A rule whose schedules this run read skips only when the schedules answer
+    // fingerprints as recorded too: a schedule change is an edit (owner ruling
+    // R14), and an entry with none recorded (documented before the read
+    // existed) is documented once to put its schedule on file.
+    (schedFp === null || (typeof entry.schedule_fingerprint === "string" && entry.schedule_fingerprint.toLowerCase() === schedFp)) &&
+    (docMode !== "designer" || (prior !== null && prior.complete && prior.kb.templateFingerprint === fp && (!inboundArgv || prior.inbound === "ok") &&
+      // `--merge-fields full` asks for every merge-task field: a composite that took some from their source tasks is not that
+      (mergeFields !== "full" || prior.fieldsDerived === 0)))
   ) {
     // Unchanged content (only volatile or per-call fields moved): skip
     // the doc write; mark documented with NO --depth and NO --doc-path (mark
@@ -1100,26 +1469,32 @@ for (const entry of batch.entries) {
     markDocumented();
     continue;
   } else {
-    // Describe payloads commonly wrap the asset in a `data` envelope.
+    // Describe payloads commonly wrap the asset in a `data` envelope. A rule or
+    // rule chain gets its run snapshot (F-623; doc-lib renderRunSnapshot), read
+    // at the instant the provenance line names.
+    const capturedAt = new Date().toISOString();
     doc = renderRawDescribeDoc({
       name: entry.name ?? null,
       key: entry.key,
       id: String(entry.id),
       core: unwrapOnce(payload),
       fenceText: payload !== null ? JSON.stringify(payload, null, 2) : res.stdout.trim(),
-      provenance: `> Full describe doc — generated by describe-batch.mjs, captured ${new Date().toISOString()}.`,
+      provenance: `> Full describe doc — generated by describe-batch.mjs, captured ${capturedAt}.`,
+      snapshot: payload !== null ? renderRunSnapshot({ payload, schedules, schedulesRead: schedFp !== null, readAt: capturedAt, chainDocFor }) : null,
     });
   }
   writeFileSync(resolve(outDir, `${base}.md`), doc, "utf8");
   markDocumented();
 }
 
-// The normal end: read what the transport did, then end its long-lived process
-// (close() ends the child's stdin and waits for it to leave). An early exit
-// through fail() or a thrown error does not come this way; the transport's own
-// exit hook, and the child's stdin closing with this process, end it there.
-const routeReport = transport.report();
+// The normal end: end the transport's long-lived process (close() refuses the
+// calls still waiting, lets those in flight land, ends the child's stdin and
+// waits for it to leave), then read what it did, so a call that landed after a
+// stop is counted (review, 2026-12-19). An early exit through fail() or a thrown
+// error does not come this way; the transport's own exit hook, and the child's
+// stdin closing with this process, end it there.
 await transport.close();
+const routeReport = transport.report();
 // Never silent: a run that asked for the long-lived process and did not get it
 // says so as it ends, beside the summary field.
 if (routeReport.fellBack)
@@ -1145,6 +1520,11 @@ console.log(
         fallbackWhy: routeReport.fallbackWhy === null ? null : printable(routeReport.fallbackWhy, 400),
         calls: routeReport.calls,
         processStarts: routeReport.processStarts,
+        // ADDITIVE (owner rulings R16, R25; C-2 allows keys added inside cliRoute): the calls this run let
+        // overlap on the long-lived process (the setting's number), and the calls sent once more after
+        // the process was ended under them (the transport's retry rule).
+        overlap: routeReport.requested === "spawn" || routeReport.route === "spawn" ? 1 : routeReport.overlap,
+        resent: routeReport.resent,
       },
       // ADDITIVE (issue #13, F-458): present only on a run that stopped early
       // — { reason, after, lastError }; see the header's contract.
@@ -1153,10 +1533,14 @@ console.log(
       documented: docs.length,
       skippedUnchanged,
       unchangedKeys,
+      // ADDITIVE (bus F-623): present only on a run whose describe carries the
+      // schedules read (doc-lib RULE_SCHEDULE_READS) — how many rules' schedules
+      // it read and accepted.
+      ...(scheduleArgv ? { schedulesRead } : {}),
       failed: failures.length,
       failures,
       docs,
-      ...(docMode === "designer" ? { drilldowns: { budget: spawnBudget, spawnsUsed: spawnBudget - budgetLeft, budgetExhausted, ...drill } } : {}),
+      ...(docMode === "designer" ? { drilldowns: { budget: spawnBudget, spawnsUsed: spawnBudget - budgetLeft, budgetExhausted, mergeFields, ...drill } } : {}),
       domainProgress: lastProgress ?? domainProgress(),
       moreRemaining: more.count > 0 || budgetExhausted || aborted !== null,
     },

@@ -45,7 +45,7 @@ import {
 } from "../scripts/tenant-deps.mjs";
 import { parseLiveDepsAreas, parseLiveDeps, prepFieldTerm, compileAliasPrefix, addNearMisses } from "../scripts/jo-report-deps.mjs";
 import { parseJourneyDoc } from "../scripts/jo-report.mjs";
-import { renderProgramDoc } from "../scripts/doc-lib.mjs";
+import { renderProgramDoc, designerTaskFieldLabels } from "../scripts/doc-lib.mjs";
 import { RULE_POWER_LIST, JOURNEY_QB_AO, DM_OBJECT_COMPANY } from "./fixtures/reader-payloads.mjs"; // F-487
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "..", "scripts", "tenant-deps.mjs");
@@ -66,7 +66,7 @@ function check(label, cond, detail) {
 // ONE corpus, shared with the reader-shape tracer (test/trace-reader-shapes.mjs):
 // the payload objects live in test/fixtures/reader-payloads.mjs and are imported
 // here — a fixture edited for a suite is the same fixture the tracer measures.
-import { RULE_EXT, RULE_SC_LEVEL, RULE_ALIAS, RULE_INACTIVE, RULE_CALLOUT, EXT_ACTION_DOC, RULE_MIXED, EXT_DOLLAR_DOC, RULE_DOLLAR, REPORT_MDA, REPORT_SFDC, JOB, LEGACY_TASK, DESIGNER_LEGACY, DESIGNER_LIVE_SUMMARY, DESIGNER_HYBRID, HYBRID_DERIVED_TASK, DESIGNER_BODY, DESIGNER, DATASET, CONN_1, CONN_2, CONN_SNOW, SCORECARD, JOURNEY_PAYLOAD, CONN_FLAT_S3, JOB_S3, DEPS_CHECK, T1, DESIGNER_COMPOSITE } from "./fixtures/reader-payloads.mjs";
+import { RULE_EXT, RULE_SC_LEVEL, RULE_ALIAS, RULE_INACTIVE, RULE_CALLOUT, EXT_ACTION_DOC, RULE_MIXED, EXT_DOLLAR_DOC, RULE_DOLLAR, REPORT_MDA, REPORT_SFDC, JOB, LEGACY_TASK, DESIGNER_LEGACY, DESIGNER_LIVE_SUMMARY, DESIGNER_HYBRID, HYBRID_DERIVED_TASK, DESIGNER_BODY, DESIGNER, DATASET, CONN_1, CONN_2, CONN_SNOW, SCORECARD, JOURNEY_PAYLOAD, CONN_FLAT_S3, JOB_S3, DEPS_CHECK, T1, T4, KB_COMPOSITE, DESIGNER_COMPOSITE } from "./fixtures/reader-payloads.mjs";
 
 // ── unit: extractors ─────────────────────────────────────────────────────────
 
@@ -1130,6 +1130,33 @@ const runObj = (term, dir) => {
   }
 }
 
+// ── e2e F-638: an asset the tenant's complete list no longer shows ──────────
+// Owner ruling 2026-12-19: marked absent (manifest.mjs absent), its doc kept,
+// and the reports leave it out with a caveat — a deleted rule must not read as
+// a live dependent. The mark is the manifest's absent_since with the doc_path.
+{
+  const before = runObj("company", "rep-f638-before");
+  const mPath = join(KB, "_manifest.json");
+  const saved = readFileSync(mPath, "utf8");
+  const m = JSON.parse(saved);
+  m.inventory["rules-engine/rule-ext-1"] = { ...m.inventory["rules-engine/rule-ext-1"], doc_path: "acme-prod/rules-engine/rule-ext-1.md", absent_since: "2026-12-19" };
+  writeFileSync(mPath, JSON.stringify(m));
+  try {
+    const after = runObj("company", "rep-f638-after");
+    check("e2e F-638: the rule named before the mark is not named after it, and the doc stays on disk",
+      // (the report escapes the name's pipes in its table cells, so the match is on the words)
+      before.md.includes("CSM to Company") && !after.md.includes("CSM to Company") && after.s.counts.rulesScanned === before.s.counts.rulesScanned - 1 &&
+        existsSync(join(KB, "rules-engine", "rule-ext-1.md")),
+      { lines: after.md.split("\n").filter((l) => l.includes("CSM to Company")), rulesScanned: [before.s.counts.rulesScanned, after.s.counts.rulesScanned] });
+    check("e2e F-638: the caveat says one asset was left out, the date it was marked, and how to remove it on a yes",
+      /1 asset the tenant's lists no longer show \(marked absent, the earliest on 2026-12-19\) is left out/.test(after.md) && /remove --keys-file/.test(after.md),
+      after.md.split("\n").filter((l) => /absent/.test(l)));
+    check("e2e F-638: with nothing marked there is no such caveat", !/lists no longer show/.test(before.md));
+  } finally {
+    writeFileSync(mPath, saved);
+  }
+}
+
 // ── e2e DS-45: a LABEL-ONLY designer source object ───────────────────────────
 // The live-summary doc's pivot task carries `_object: "Sponsor Tracking"` — a
 // label with no system name behind it. A term spelled as the label matches,
@@ -1610,10 +1637,64 @@ check("e2e: blank term → exit 1", emptyTerm.status === 1, emptyTerm.stderr?.sl
     stageConn.length === 1 && stageConn[0].connection?.type === "SFDC" && stageConn[0].connection?.id === null && arr[0].connection === by("source object", (r) => /Companies/.test(r.detail))[0].connection,
     stageConn
   );
+  // ── Merge tasks (owner rulings R17, R24): the same composite with the merge's fields NOT asked ──
+  // `derived` names the source task; the reader rebuilds the row from the source's own detail for that display name,
+  // as the CLI's per-field answer for a merge field reads (Field Name = the source's output name, Source Object =
+  // the source task's name: recorded sandbox designs, CLI 1.0.14). A second merge (t5) keeps t3's ARR: the chain.
+  const T5 = { ...T4, _taskDetailRows: [{ _key: "Task ID", _value: "t5" }, { _key: "Name", _value: "Merge Again" }, { _key: "Type", _value: "join" }, { _key: "Parents", _value: "t3" }, { _key: "Fields (t3)", _value: "Merge: ARR (1)" }] };
+  const { t3: _t3Details, ...detailsNoMerge } = KB_COMPOSITE.fieldDetails;
+  const DESIGNER_DERIVED = {
+    ...DESIGNER_COMPOSITE,
+    data: {
+      ...DESIGNER_COMPOSITE.data,
+      _tasks: [...DESIGNER_COMPOSITE.data._tasks, { taskId: "t5", taskName: "Merge Again", taskType: "join", _parents: "t3", _object: "", _connType: "MDA", _fieldCount: 1, _filterCount: 0, _groupByCount: 0 }],
+      _kb: {
+        ...KB_COMPOSITE,
+        tasks: { ...KB_COMPOSITE.tasks, t5: { status: "ok" } },
+        fields: { ...KB_COMPOSITE.fields,
+          t3: { ARR: { status: "derived", source: "join", from: "t1" }, "Lifecycle Stage": { status: "derived", source: "join", from: "t1" }, Email: { status: "derived", source: "join", from: "t2" } },
+          t5: { ARR: { status: "derived", source: "join", from: "t3" } } },
+        taskDetails: { ...KB_COMPOSITE.taskDetails, t5: T5 },
+        fieldDetails: detailsNoMerge,
+      },
+    },
+  };
+  const der = extractDesignerUsages(DESIGNER_DERIVED);
+  const merged = der.rows.filter((r) => r.usage === "show field" && /task "Merge"/.test(r.detail));
+  const mArr = merged.find((r) => r.fieldLabel === "ARR");
+  check("Merge tasks (reader): a merge field taken from its source task carries the source's OUTPUT name as its field name, the source TASK's name as its object, the source's connection, and says where it came from and what it lacks",
+    !!mArr && mArr.fieldName === "ARR" && mArr.objectName === null && mArr.objectLabel === "Companies" && mArr.connection?.type === "MDA" && mArr.takenFrom === "t1" && !mArr.fieldNamesUnavailable &&
+      /\(join field; taken from task t1, the merge's own output name not captured\)/.test(mArr.detail),
+    mArr);
+  const mMissing = merged.filter((r) => r.fieldLabel === "Lifecycle Stage" || r.fieldLabel === "Email");
+  check("Merge tasks (reader): a merge field whose source task has no detail on file for that display name (a failed field detail; a failed task) is label-only with reason merge-source-missing — never guessed, never a different field's name",
+    mMissing.length === 2 && mMissing.every((r) => r.fieldName === null && r.fieldNamesUnavailable === true && r.fieldNamesReason === "merge-source-missing" && typeof r.takenFrom === "string") &&
+      mMissing.some((r) => r.objectLabel === "Users" && /taken from task t2, where no field with a detail on file carries this display name/.test(r.detail)),
+    mMissing);
+  const chain = der.rows.find((r) => r.usage === "show field" && /task "Merge Again"/.test(r.detail));
+  check("Merge tasks (reader): a merge that keeps another merge's field follows the chain down to a real detail — the name is that source's output name, the object the merge it came from",
+    !!chain && chain.fieldName === "ARR" && chain.objectLabel === "Merge" && chain.takenFrom === "t3", chain);
+  // The source task shows ARR twice: its one detail is the first row's, so which ARR the merge kept is unknown.
+  const dupKb = DESIGNER_DERIVED.data._kb;
+  const DESIGNER_DUP = { ...DESIGNER_DERIVED, data: { ...DESIGNER_DERIVED.data, _kb: { ...dupKb, fields: { ...dupKb.fields, t1: { ...dupKb.fields.t1, ARR: { ...dupKb.fields.t1.ARR, duplicates: 1 } } } } } };
+  const dupArr = extractDesignerUsages(DESIGNER_DUP).rows.find((r) => r.usage === "show field" && /task "Merge"/.test(r.detail) && r.fieldLabel === "ARR");
+  check("Merge tasks (reader): a merge field whose label the source task shows more than once is label-only with reason merge-source-missing — never the first source field's name (review, 2026-12-19)",
+    !!dupArr && dupArr.fieldName === null && dupArr.fieldNamesReason === "merge-source-missing" && dupArr.takenFrom === "t1", dupArr);
+  // The same, when the duplicated label's own detail is not on file but ANOTHER source field's detail carries that
+  // display name: still label-only (the up-front check; the loop's own guard never sees this case).
+  const { ARR: arrRows, ...t1Others } = dupKb.fieldDetails.t1;
+  const DESIGNER_DUP2 = { ...DESIGNER_DERIVED, data: { ...DESIGNER_DERIVED.data, _kb: { ...dupKb,
+    fields: { ...dupKb.fields, t1: { ...dupKb.fields.t1, ARR: { ...dupKb.fields.t1.ARR, status: "failed", error: "exit 1: boom", duplicates: 1 }, "ARR Max": { status: "ok", source: "show" } } },
+    fieldDetails: { ...dupKb.fieldDetails, t1: { ...t1Others, "ARR Max": arrRows } } } } };
+  const dupArr2 = extractDesignerUsages(DESIGNER_DUP2).rows.find((r) => r.usage === "show field" && /task "Merge"/.test(r.detail) && r.fieldLabel === "ARR");
+  check("Merge tasks (reader): a duplicated source label stays label-only even when another source field's detail carries that display name",
+    !!dupArr2 && dupArr2.fieldName === null && dupArr2.fieldNamesReason === "merge-source-missing", dupArr2);
+  check("Merge tasks (reader): the extract task's own rows are unchanged by the shortcut (what the merge does not touch reads exactly as before)",
+    JSON.stringify(der.rows.filter((r) => /task "Companies"/.test(r.detail))) === JSON.stringify(out.rows.filter((r) => /task "Companies"/.test(r.detail))), null);
   check(
     "W9 closure: every blind reason emitted by the composite fixture is a key of DESIGNER_BLIND_REASONS, and EVERY key is exercised by at least one row (each reason has a fixture)",
     (() => {
-      const emitted = new Set([...out.rows, ...extractDesignerUsages(DESIGNER_LIVE_SUMMARY).rows].filter((r) => r.fieldNamesUnavailable).map((r) => r.fieldNamesReason));
+      const emitted = new Set([...out.rows, ...der.rows, ...extractDesignerUsages(DESIGNER_LIVE_SUMMARY).rows].filter((r) => r.fieldNamesUnavailable).map((r) => r.fieldNamesReason));
       const keys = Object.keys(DESIGNER_BLIND_REASONS);
       return [...emitted].every((k) => keys.includes(k)) && keys.every((k) => emitted.has(k)) && keys.every((k) => typeof DESIGNER_BLIND_REASONS[k].caveat === "string" && typeof DESIGNER_BLIND_REASONS[k].note === "function");
     })(),
@@ -1999,6 +2080,75 @@ check("e2e: blank term → exit 1", emptyTerm.status === 1, emptyTerm.stderr?.sl
       "CP-7 e read-by (malformed record): a design doc whose dependency record is not the typedef's shape still yields its drilldown rows (the field matches by SYSTEM name, no summary-shape caveat) and reads NOT CAPTURED — it does not throw and does not fall back to a summary-only doc",
       bad.r.status === 0 && bad.s?.counts?.designsMatched === 1 && !/summary task shape/.test(bad.md) && /NOT CAPTURED — no dependency check on file; re-document the design/.test(bad.md) && bad.s?.counts?.designsInboundNotCaptured === 1,
       { status: bad.r.status, stderr: bad.r.stderr.slice(0, 300), counts: bad.s?.counts }
+    );
+    // The merge-task shortcut (R17, R24): the corpus design with its merge task's three fields NOT asked — the
+    // report's caveat says how many rows were taken from their source task, what such a row can lack, and how to
+    // get the rest, with the count of calls that costs.
+    const KB14 = join(WS, "acme-dsn-derived");
+    const kbD = DESIGN_COMPOSITE.data._kb;
+    const mergeTid = Object.keys(kbD.fields).find((t) => Object.values(kbD.fields[t]).some((f) => f.source === "join"));
+    const labelsD = designerTaskFieldLabels(kbD.taskDetails[mergeTid]).labels;
+    const { [mergeTid]: _md, ...fdNoMerge } = kbD.fieldDetails;
+    const derivedDoc = { result: true, data: { ...DESIGN_COMPOSITE.data, configId: "dsn-derived", name: "Acme Derived",
+      _kb: { ...kbD, fields: { ...kbD.fields, [mergeTid]: Object.fromEntries(labelsD.map((l) => [l.label, { status: "derived", source: "join", from: l.from }])) }, fieldDetails: fdNoMerge } } };
+    doc7(KB14, "zz-dataspaces", "dsn-derived", "Acme Derived", derivedDoc);
+    manifest7(KB14, "acme-dsn-derived", { "zz-dataspaces": stamp("gs-admin --json dd d list") });
+    // GSID: one of the merge task's three rows (taken from task t3) and the extract's own GSID row match.
+    const derivedRun = run7(KB14, "derived", "--field", "GSID");
+    // The owner's wording (L-V, 2026-12-19) and the two commands that re-run exactly those designs in full,
+    // over a work list written beside the report (the domain-wide re-queue would re-ask every design).
+    const listFile = (derivedRun.s?.reportPath ?? "").replace(/\.md$/, "-merge-zz-dataspaces.json");
+    const MERGE_CAVEAT = /.*(?:comes from a merge task|come from merge tasks).*/;
+    const mergeLine = derivedRun.md.match(MERGE_CAVEAT)?.[0] ?? "";
+    check(
+      "Merge tasks (report): the caveat says how many of the report's fields came from merge tasks (R32: the one matched merge row, not the design's three), that the dependencies are still right, what a row can lack, and the two commands (mark the work list stale, then describe-batch over it with --merge-fields full); the work list beside the report holds exactly that design's manifest key",
+      derivedRun.r.status === 0 && labelsD.length === 3 && mergeLine.includes("Data designs: 1 field in this report comes from a merge task.") && mergeLine.includes("re-run this design (about") &&
+        mergeLine.includes("The dependencies are still right.") && mergeLine.includes("What you might not see is the name the merge gives a field") &&
+        // A path shq quotes (one holding a `~`, as a Windows runner's 8.3 temp name RUNNER~1 does) ends in a quote
+        // before the next flag (bus F-650): the regexes take the path in either form.
+        /manifest\.mjs mark --manifest \S+ --keys-file \S+-merge-zz-dataspaces\.json'? --status stale/.test(mergeLine) &&
+        /describe-batch\.mjs --manifest \S+ --domain zz-dataspaces --out-dir \S+ --keys-file \S+-merge-zz-dataspaces\.json'? --limit 2 --merge-fields full/.test(mergeLine) &&
+        existsSync(listFile) && JSON.stringify(JSON.parse(readFileSync(listFile, "utf8"))) === JSON.stringify(["zz-dataspaces/dsn-derived"]),
+      mergeLine.slice(0, 700) || derivedRun.r.stderr.slice(0, 300)
+    );
+    // R32 (owner, L-V 2026-12-19): the caveat's count, work list and re-run cover only the designs the
+    // question MATCHED with a merge row. A second design carries merge rows too, with its GSID field
+    // renamed throughout, so a --field GSID question matches only the first; the domain-wide count
+    // of the shipped caveat (L-V: 2 designs matched, 69 offered) would list both.
+    // Sibling (not in L-V's list): a design the question matches only through rows that are NOT merge
+    // rows gets no merge caveat and no work list: --object usage_history matches the extract task's source
+    // object, while a merge row names the source TASK ("Usage History") as its object.
+    const lastOnly = run7(KB14, "derived-last", "--object", "usage_history");
+    check(
+      "Merge tasks (R32, matched only): a design matched only through rows that are not merge rows gets no merge caveat and no work list (the design still carries three merge rows)",
+      lastOnly.r.status === 0 && lastOnly.s?.counts?.designsMatched === 1 && !MERGE_CAVEAT.test(lastOnly.md) &&
+        !existsSync((lastOnly.s?.reportPath ?? "x.md").replace(/\.md$/, "-merge-zz-dataspaces.json")),
+      { line: lastOnly.md.match(MERGE_CAVEAT)?.[0]?.slice(0, 300), matched: lastOnly.s?.counts?.designsMatched }
+    );
+    const KB15 = join(WS, "acme-dsn-derived-two");
+    doc7(KB15, "zz-dataspaces", "dsn-derived", "Acme Derived", derivedDoc);
+    const otherDoc = JSON.parse(JSON.stringify(derivedDoc).replaceAll("GSID", "OTHER_ID").replaceAll("dsn-derived", "dsn-other").replaceAll("Acme Derived", "Acme Other"));
+    doc7(KB15, "zz-dataspaces", "dsn-other", "Acme Other", otherDoc);
+    manifest7(KB15, "acme-dsn-derived-two", { "zz-dataspaces": stamp("gs-admin --json dd d list") });
+    const listOf = (run) => {
+      const f = (run.s?.reportPath ?? "").replace(/\.md$/, "-merge-zz-dataspaces.json");
+      return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
+    };
+    const one = run7(KB15, "derived-two-one", "--field", "GSID");
+    const oneLine = one.md.match(MERGE_CAVEAT)?.[0] ?? "";
+    check(
+      "Merge tasks (R32, matched only): two designs carry merge rows, the question matches one — the caveat counts that design's one matched merge row and its work list names that design alone",
+      one.r.status === 0 && one.s?.counts?.designsMatched === 1 && oneLine.includes("Data designs: 1 field in this report comes from a merge task.") &&
+        JSON.stringify(listOf(one)) === JSON.stringify(["zz-dataspaces/dsn-derived"]),
+      { counts: one.s?.counts, line: oneLine.slice(0, 400), list: listOf(one) }
+    );
+    const twoRun = run7(KB15, "derived-two-both", "--field", "Name");
+    const twoLine = twoRun.md.match(MERGE_CAVEAT)?.[0] ?? "";
+    check(
+      "Merge tasks (R32, matched only): a question both designs match with a merge row lists both — two matched merge rows in two designs, plural wording, both keys in the work list",
+      twoRun.r.status === 0 && twoLine.includes("Data designs: 2 fields in this report, in 2 design(s), come from merge tasks.") && twoLine.includes("re-run these designs (about") &&
+        JSON.stringify(listOf(twoRun)) === JSON.stringify(["zz-dataspaces/dsn-derived", "zz-dataspaces/dsn-other"]),
+      { counts: twoRun.s?.counts, line: twoLine.slice(0, 400), list: listOf(twoRun) }
     );
   }
   // Done-when: a designs doc that yields NOTHING is a counted, reported caveat.

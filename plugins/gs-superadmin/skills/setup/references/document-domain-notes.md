@@ -150,7 +150,8 @@ domain is named; same as passing `--doc-mode designer`) runs all three levels pe
 template and writes ONE composite doc: the template payload with every drilldown
 kept verbatim under its `_kb` key, so `/gs-superadmin:deps-report` can match
 designer fields by system name and attribute each field to its own source object.
-A template costs 1 + tasks + show-fields calls. Observed on CLI 1.0.8: ~1.5–3 s per
+A template costs 1 + tasks + the fields of its non-merge tasks (every show field with
+`--merge-fields full`; "Merge tasks" below). Observed on CLI 1.0.8, every field asked: ~1.5–3 s per
 call (two tenants), so a 3-task, 8-field template ≈ 12 calls ≈ 30 s. On CLI 1.0.14 and
 later every `--task-id` and `--field` call makes one more request (the task is fetched
 on its own), and the calls run slower: measured on one sandbox, a task call took
@@ -162,6 +163,32 @@ Through the batch script's long-lived process, the default, the same three templ
 that sandbox took 0.8 s per call on 1.0.14 (2026-12-10: 59 calls in 47 s), so the
 12-call template is ≈ 10 s. A drilldown costs the server most of a second on either
 route, so designer domains gain less than the single-call ones.
+
+**Merge tasks — their fields are taken from the tasks they join, by default.** A merge
+(join) task only keeps fields of its source tasks (some or all, possibly renamed); it
+adds none. So by default the doc-mode does NOT ask a merge task's fields one by one: it
+records each as taken from the source task its `Fields (<task>)` row names, and the deps
+report rebuilds that field's row from the source task's own detail (the same object,
+output name and label the per-field answer gives) and says so on the row. Fetch, union,
+transform and pivot tasks are still asked field by field (unions and transforms can add
+fields). What such a row can lack: a NEW output name the merge itself gives a field (a
+later merge that keeps it then shows the earlier name), and a display name the merge
+changed (that row carries the label only, and says why). The report's caveats say how many
+rows were taken this way. **To capture every field in full** — the user asks for it, or a
+decision rests on a merge's own output names — re-queue the domain as under "Data Designs"
+below and run the ordinary loop with `--merge-fields full` added to the describe-batch
+line: a design already documented the short way then costs ONLY its merge fields (one
+call each; its tasks and other fields are reused), plus its describe and, for a design,
+its dependency check. Measured on one sandbox at CLI 1.0.14 (2026-12-19, four designs):
+the short way made 137 calls in 67 s at the default 4 in flight, in full 334 calls in 87 s;
+one at a time a design call costs about a second, so the 197 merge-field calls would add
+about three minutes there. For only the designs where a deps report showed such rows, use the two
+commands its caveat prints instead: they mark the work list it writes beside the report
+(`-merge-<domain>.json`) stale and run the loop over that list alone (`--keys-file`), so
+no other design is re-asked and pending ones are not taken first (measured on production
+at CLI 1.0.14, 2026-12-19: one design, 22 merge fields, 24 calls in 9 s at the default 4
+in flight). Without the flag the default (`--merge-fields derived`) applies, and
+it never discards a merge field that was already asked.
 
 **Budget and resume — the setup loop one level down.** The cost is bounded per
 INVOCATION, not per template: `--spawn-budget N` (default 30 calls: about 27 s at
@@ -203,7 +230,10 @@ data designers, tell the user**: "Designer docs store the template describe plus
 one `--task-id` drilldown per task and one `--field` detail per show field (1 +
 tasks + fields calls per template, resumable across runs); a duplicate field label
 on one task reaches only the first field's detail, and the deps report says so per
-row."
+row. A merge task's fields are not asked one by one: each is taken from the task the
+merge keeps it from, which gives the same detail except a new output name or display
+name the merge gives a field; ask me to document the designs in full if you need those,
+at one more call per merge field."
 
 ## Data Designs (`data-designer-designs`, CLI 1.0.14 and later) — the same three levels, plus the dependency check
 
@@ -226,13 +256,16 @@ below), resume, permanent-gap and `--if-changed` rules, the same composite doc �
   that sandbox 13 of 20 designs were not eligible. A check that fails is retried on the
   next run and keeps the entry failed meanwhile, like a failed task.
 
-A design costs 2 + tasks + show-fields calls. Measured with one CLI start per call
+A design costs 2 + tasks + the fields of its non-merge tasks (every show field with
+`--merge-fields full`). Measured with one CLI start per call, every field asked
 (2026-11-28): 2.4–2.9 s per call overall (80 calls in 194 s; 40 calls in 114 s), the
 dependency check itself 3–5 s when not eligible and 9–13 s when it runs. Through the
-long-lived process (2026-12-10, the same sandbox): 0.9 s per call overall, and a design
-there averaged about 54 calls, so close to a minute each (measured over some thirty
-designs). A domain of a hundred designs is therefore more than one token's hour on its
-own: run it after the other domains, expect to log in again, and let the loop resume. The stored answer is not refreshed by `--if-changed` while the
+long-lived process, one call at a time (2026-12-10, the same sandbox): 0.9 s per call
+overall, a design averaging about 54 calls. At the shipped defaults (4 calls in flight,
+merge fields derived; 2026-12-19, production, CLI 1.0.14): 98 designs in about 23.5
+minutes (2861 calls, 0.49 s a call), and 69 of them re-run with `--merge-fields full`
+in 821 s. A domain of a hundred designs fits in one token's hour; still run it after the
+other domains, so that a re-login, if one comes, falls at the end and the loop resumes. The stored answer is not refreshed by `--if-changed` while the
 design itself is unchanged — a report built on a design last week is not in its doc
 until the design is re-documented. A run that re-enters a design whose doc is already
 complete asks the check again and reuses the drilldowns (one design describe and one
