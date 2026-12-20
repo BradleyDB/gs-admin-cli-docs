@@ -4005,7 +4005,7 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
-## F-645 — FIXED
+## F-645 — VERIFIED
 Reported: 2026-12-19 (builder)
 Severity: polish — wording only: either reading writes a correct doc; the cost is a Power List rule re-queued by a stale mark being rewritten without the content gate
 Source: Noticed (hb-20261212-02) item 3, the E-V verdict report (PR 87 comment); dispositioned in session S's first commit
@@ -4014,6 +4014,7 @@ Repro: Read plugins/gs-superadmin/skills/refresh/SKILL.md: step 3b-3's describe-
 Expected: The skill says which way 3b goes: a stale mark on a Power List means re-capture (no gate, stated), or 3b takes --if-changed like the rest. Owner: session S
 Fix: 2026-12-19 (builder) — Session S, feat/rule-schedules, PR #94. refresh step 3b-3 now says its describe-batch invocation takes no --if-changed on purpose, even under --document: every key there has no readable doc, or was marked stale by an operator to re-capture a Power List, so the point is to write the doc; the --document passage says step 3b's invocation is not one of the gated ones.
 Judge: The tester reads 3b-3 and the --document passage (VALIDATION arm 7): they agree, and neither says 'every invocation' without the exception.
+Verified: 2026-12-20 (tester, feat/rule-schedules @ hb-20261220-01) — Arm 7: refresh step 3b-3 says its invocation takes no --if-changed on purpose (bus F-645), even under --document, because every key there has no readable doc or was marked stale to re-capture a Power List; the --document passage says every invocation of that pass except step 3b's Power List invocation, which says why. They agree; walked live on production: the one missing Power List rule documented without the gate, schedulesRead 0.
 
 ## F-644 — DEFERRED (past 0.63.6)
 Reported: 2026-12-19 (builder)
