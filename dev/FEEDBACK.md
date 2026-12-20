@@ -4007,6 +4007,14 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-648 — OPEN
+Reported: 2026-12-20 (builder)
+Severity: polish — a session reading only the summaries learns less; the snapshot and the manifest carry the facts
+Source: Noticed (hb-20261220-01), S-V verdict comment on PR #94, item 4
+What: schedule-due --doc prints schedules: [] with no reason for a rule with no schedule of its own; schedule-check's summary lists no keys it marked
+Repro: node scripts/schedule-due.mjs --doc <a chain member's or unscheduled rule's doc>: schedules: [] and no note. node scripts/schedule-check.mjs ...: the summary has counts only; which rule changed needs a manifest read.
+Expected: schedule-due names why there is no schedule (runs through its chain, or none on file); schedule-check's summary lists the keys it marked (changed, notOnFile).
+
 ## F-647 — OPEN
 Reported: 2026-12-20 (builder)
 Severity: polish — a Known CLI issues line in the operating model; the absent mark the plugin writes is right
