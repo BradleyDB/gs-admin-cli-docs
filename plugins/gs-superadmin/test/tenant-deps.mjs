@@ -2062,22 +2062,64 @@ check("e2e: blank term → exit 1", emptyTerm.status === 1, emptyTerm.stderr?.sl
     const mergeTid = Object.keys(kbD.fields).find((t) => Object.values(kbD.fields[t]).some((f) => f.source === "join"));
     const labelsD = designerTaskFieldLabels(kbD.taskDetails[mergeTid]).labels;
     const { [mergeTid]: _md, ...fdNoMerge } = kbD.fieldDetails;
-    doc7(KB14, "zz-dataspaces", "dsn-derived", "Acme Derived", { result: true, data: { ...DESIGN_COMPOSITE.data, configId: "dsn-derived", name: "Acme Derived",
-      _kb: { ...kbD, fields: { ...kbD.fields, [mergeTid]: Object.fromEntries(labelsD.map((l) => [l.label, { status: "derived", source: "join", from: l.from }])) }, fieldDetails: fdNoMerge } } });
+    const derivedDoc = { result: true, data: { ...DESIGN_COMPOSITE.data, configId: "dsn-derived", name: "Acme Derived",
+      _kb: { ...kbD, fields: { ...kbD.fields, [mergeTid]: Object.fromEntries(labelsD.map((l) => [l.label, { status: "derived", source: "join", from: l.from }])) }, fieldDetails: fdNoMerge } } };
+    doc7(KB14, "zz-dataspaces", "dsn-derived", "Acme Derived", derivedDoc);
     manifest7(KB14, "acme-dsn-derived", { "zz-dataspaces": stamp("gs-admin --json dd d list") });
-    const derivedRun = run7(KB14, "derived", "--field", "LAST_VISIT");
+    // GSID: one of the merge task's three rows (taken from task t3) and the extract's own GSID row match.
+    const derivedRun = run7(KB14, "derived", "--field", "GSID");
     // The owner's wording (L-V, 2026-12-19) and the two commands that re-run exactly those designs in full,
     // over a work list written beside the report (the domain-wide re-queue would re-ask every design).
     const listFile = (derivedRun.s?.reportPath ?? "").replace(/\.md$/, "-merge-zz-dataspaces.json");
-    const mergeLine = derivedRun.md.match(/.*come from merge tasks.*/)?.[0] ?? "";
+    const MERGE_CAVEAT = /.*(?:comes from a merge task|come from merge tasks).*/;
+    const mergeLine = derivedRun.md.match(MERGE_CAVEAT)?.[0] ?? "";
     check(
-      "Merge tasks (report): the caveat says how many fields in how many designs came from merge tasks, that the dependencies are still right, what a row can lack, and the two commands (mark the work list stale, then describe-batch over it with --merge-fields full); the work list beside the report holds exactly that design's manifest key",
-      derivedRun.r.status === 0 && mergeLine.includes(`Data designs: ${labelsD.length} fields in 1 design(s) come from merge tasks.`) &&
+      "Merge tasks (report): the caveat says how many of the report's fields came from merge tasks (R32: the one matched merge row, not the design's three), that the dependencies are still right, what a row can lack, and the two commands (mark the work list stale, then describe-batch over it with --merge-fields full); the work list beside the report holds exactly that design's manifest key",
+      derivedRun.r.status === 0 && labelsD.length === 3 && mergeLine.includes("Data designs: 1 field in this report comes from a merge task.") && mergeLine.includes("re-run this design (about") &&
         mergeLine.includes("The dependencies are still right.") && mergeLine.includes("What you might not see is the name the merge gives a field") &&
         /manifest\.mjs mark --manifest \S+ --keys-file \S+-merge-zz-dataspaces\.json --status stale/.test(mergeLine) &&
         /describe-batch\.mjs --manifest \S+ --domain zz-dataspaces --out-dir \S+ --keys-file \S+-merge-zz-dataspaces\.json --limit 2 --merge-fields full/.test(mergeLine) &&
         existsSync(listFile) && JSON.stringify(JSON.parse(readFileSync(listFile, "utf8"))) === JSON.stringify(["zz-dataspaces/dsn-derived"]),
       mergeLine.slice(0, 700) || derivedRun.r.stderr.slice(0, 300)
+    );
+    // R32 (owner, L-V 2026-12-19): the caveat's count, work list and re-run cover only the designs the
+    // question MATCHED with a merge row. A second design carries merge rows too, with its GSID field
+    // renamed throughout, so a --field GSID question matches only the first; the domain-wide count
+    // of the shipped caveat (L-V: 2 designs matched, 69 offered) would list both.
+    // Sibling (not in L-V's list): a design the question matches only through rows that are NOT merge
+    // rows gets no merge caveat and no work list: --object usage_history matches the extract task's source
+    // object, while a merge row names the source TASK ("Usage History") as its object.
+    const lastOnly = run7(KB14, "derived-last", "--object", "usage_history");
+    check(
+      "Merge tasks (R32, matched only): a design matched only through rows that are not merge rows gets no merge caveat and no work list (the design still carries three merge rows)",
+      lastOnly.r.status === 0 && lastOnly.s?.counts?.designsMatched === 1 && !MERGE_CAVEAT.test(lastOnly.md) &&
+        !existsSync((lastOnly.s?.reportPath ?? "x.md").replace(/\.md$/, "-merge-zz-dataspaces.json")),
+      { line: lastOnly.md.match(MERGE_CAVEAT)?.[0]?.slice(0, 300), matched: lastOnly.s?.counts?.designsMatched }
+    );
+    const KB15 = join(WS, "acme-dsn-derived-two");
+    doc7(KB15, "zz-dataspaces", "dsn-derived", "Acme Derived", derivedDoc);
+    const otherDoc = JSON.parse(JSON.stringify(derivedDoc).replaceAll("GSID", "OTHER_ID").replaceAll("dsn-derived", "dsn-other").replaceAll("Acme Derived", "Acme Other"));
+    doc7(KB15, "zz-dataspaces", "dsn-other", "Acme Other", otherDoc);
+    manifest7(KB15, "acme-dsn-derived-two", { "zz-dataspaces": stamp("gs-admin --json dd d list") });
+    const listOf = (run) => {
+      const f = (run.s?.reportPath ?? "").replace(/\.md$/, "-merge-zz-dataspaces.json");
+      return existsSync(f) ? JSON.parse(readFileSync(f, "utf8")) : null;
+    };
+    const one = run7(KB15, "derived-two-one", "--field", "GSID");
+    const oneLine = one.md.match(MERGE_CAVEAT)?.[0] ?? "";
+    check(
+      "Merge tasks (R32, matched only): two designs carry merge rows, the question matches one — the caveat counts that design's one matched merge row and its work list names that design alone",
+      one.r.status === 0 && one.s?.counts?.designsMatched === 1 && oneLine.includes("Data designs: 1 field in this report comes from a merge task.") &&
+        JSON.stringify(listOf(one)) === JSON.stringify(["zz-dataspaces/dsn-derived"]),
+      { counts: one.s?.counts, line: oneLine.slice(0, 400), list: listOf(one) }
+    );
+    const twoRun = run7(KB15, "derived-two-both", "--field", "Name");
+    const twoLine = twoRun.md.match(MERGE_CAVEAT)?.[0] ?? "";
+    check(
+      "Merge tasks (R32, matched only): a question both designs match with a merge row lists both — two matched merge rows in two designs, plural wording, both keys in the work list",
+      twoRun.r.status === 0 && twoLine.includes("Data designs: 2 fields in this report, in 2 design(s), come from merge tasks.") && twoLine.includes("re-run these designs (about") &&
+        JSON.stringify(listOf(twoRun)) === JSON.stringify(["zz-dataspaces/dsn-derived", "zz-dataspaces/dsn-other"]),
+      { counts: twoRun.s?.counts, line: twoLine.slice(0, 400), list: listOf(twoRun) }
     );
   }
   // Done-when: a designs doc that yields NOTHING is a counted, reported caveat.

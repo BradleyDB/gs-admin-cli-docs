@@ -1613,8 +1613,8 @@ export async function run(argv) {
     // powerListDocs (F-487): rules-lane docs that are Power List rules — read
     // through the journeys that reference them, never as Rules Engine assets
     // (the list is not a rule a user sees), and not a parse miss.
-    // takenFromRows (R17, R24): merge-task field rows taken from their source task, and the designs that carry them.
-    const stats = { docs: 0, parsed: 0, stubs: 0, powerListDocs: 0, yielding: 0, blindFieldRows: 0, /** @type {Record<string, number>} */ blindByReason: {}, matchedAssets: 0, rows: 0, takenFromRows: 0, /** @type {Set<string>} */ takenFromDesigns: new Set() };
+    // takenFromRows (R17, R24, R32): MATCHED merge-task field rows taken from their source task, and the designs that carry them.
+    const stats = { docs: 0, parsed: 0, stubs: 0, powerListDocs: 0, yielding: 0, blindFieldRows: 0, /** @type {Record<string, number>} */ blindByReason: {}, matchedAssets: 0, rows: 0, takenFromRows: 0, takenFromFieldsToAsk: 0, /** @type {Set<string>} */ takenFromDesigns: new Set() };
     const assets = [];
     for (const path of listDocs(spec.dir)) {
       stats.docs++;
@@ -1698,7 +1698,6 @@ export async function run(argv) {
       }
       if (out.rows.length) stats.yielding++;
       for (const r of out.rows) {
-        if (typeof r.takenFrom === "string") { stats.takenFromRows++; if (out.asset?.id != null) stats.takenFromDesigns.add(String(out.asset.id)); }
         if (r.fieldNamesUnavailable !== true) continue;
         stats.blindFieldRows++;
         const why = r.fieldNamesReason ?? "(unstated)"; // never guessed — an unstated reason lands in the "other" bucket
@@ -1729,6 +1728,17 @@ export async function run(argv) {
         };
         stats.matchedAssets++;
         stats.rows += matched.length;
+        // The merge caveat counts only what this report shows (owner ruling
+        // R32, L-V 2026-12-19): matched rows taken from a merge task, and the
+        // designs they sit in, so its re-run covers the question's designs.
+        // Its price still counts every merge field of those designs: a re-run
+        // in full asks them all, not only the ones this report matched.
+        const mergeMatched = matched.filter((r) => typeof r.takenFrom === "string").length;
+        if (mergeMatched) {
+          stats.takenFromRows += mergeMatched;
+          stats.takenFromFieldsToAsk += out.rows.filter((r) => typeof r.takenFrom === "string").length;
+          if (asset.id != null) stats.takenFromDesigns.add(String(asset.id));
+        }
         assets.push({ asset, rows: matched, scorecardRefs: out.scorecardRefs });
       }
     }
@@ -2103,9 +2113,9 @@ export async function run(argv) {
     );
   }
   // What the merge-task shortcut gives (owner rulings R17 and R24; the wording
-  // is the owner's, L-V 2026-12-19): stated whenever a designer domain carries
-  // such rows, with the two commands that get the rest for exactly those
-  // designs (a work list beside the report: the domain-wide re-queue would
+  // is the owner's, L-V 2026-12-19): stated whenever this report SHOWS such
+  // rows (R32: matched rows only, and the designs they sit in), with the two
+  // commands that get the rest for exactly those designs (a work list beside the report: the domain-wide re-queue would
   // re-ask every design, and the loop would take pending designs first).
   // Priced from L-V's production run: one design in full, 22 merge fields
   // plus its describe and dependency check, 9 s at the default 4 in flight.
@@ -2119,12 +2129,16 @@ export async function run(argv) {
     mergeWorkLists.push({ path: listPath, keys: ids.map((id) => `${dom}/${id}`) });
     const rel = (p) => relative(process.cwd(), p).split("\\").join("/");
     const manifest = rel(join(kbDir, "_manifest.json"));
-    const seconds = Math.max(5, Math.round(designs * 8 + n * 0.1));
+    const seconds = Math.max(5, Math.round(designs * 8 + results[dk].stats.takenFromFieldsToAsk * 0.1));
     caveats.push(
-      `${DOMAIN_TABLE[dk].title}: ${n} fields${designs ? ` in ${designs} design(s)` : ""} come from merge tasks. To save time, they weren't looked up one by one. ` +
-        `Each was copied from the task it came from. The dependencies are still right. ` +
+      (n === 1
+        ? `${DOMAIN_TABLE[dk].title}: 1 field in this report comes from a merge task. To save time, it wasn't looked up on its own. ` +
+          `It was copied from the task it came from. `
+        : `${DOMAIN_TABLE[dk].title}: ${n} fields in this report${designs ? `, in ${designs} design(s),` : ""} come from merge tasks. To save time, they weren't looked up one by one. ` +
+          `Each was copied from the task it came from. `) +
+        `The dependencies are still right. ` +
         `What you might not see is the name the merge gives a field, so those rows show just the label. ` +
-        `For the full detail, re-run these designs (about ${seconds} seconds here): ` +
+        `For the full detail, re-run ${designs === 1 ? "this design" : "these designs"} (about ${seconds} seconds here): ` +
         `\`node .gs-superadmin/plugin/scripts/manifest.mjs mark --manifest ${shq(manifest)} --keys-file ${shq(rel(listPath))} --status stale\`, then ` +
         `\`node .gs-superadmin/plugin/scripts/describe-batch.mjs --manifest ${shq(manifest)} --domain ${shq(dom)} --out-dir ${shq(rel(join(kbDir, dom)))} --keys-file ${shq(rel(listPath))} --limit 2 --merge-fields full\`, ` +
         `run again until its summary reads moreRemaining false.`

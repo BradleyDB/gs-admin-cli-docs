@@ -182,7 +182,7 @@ call each; its tasks and other fields are reused), plus its describe and, for a 
 its dependency check. Measured on one sandbox at CLI 1.0.14 (2026-12-19, four designs):
 the short way made 137 calls in 67 s at the default 4 in flight, in full 334 calls in 87 s;
 one at a time a design call costs about a second, so the 197 merge-field calls would add
-about three minutes there. For only the designs a deps report named, use the two
+about three minutes there. For only the designs where a deps report showed such rows, use the two
 commands its caveat prints instead: they mark the work list it writes beside the report
 (`-merge-<domain>.json`) stale and run the loop over that list alone (`--keys-file`), so
 no other design is re-asked and pending ones are not taken first (measured on production
