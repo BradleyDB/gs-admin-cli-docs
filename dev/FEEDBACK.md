@@ -4007,6 +4007,16 @@ Blind spots: no tenant pull was made with the new families (the two reads were c
      Carried forward (not in this release): F-448 verdict by the other role; the skipped-path arm
        (Blind spots above). -->
 
+## F-650 — FIXED
+Reported: 2026-12-20 (builder)
+Severity: polish — a test's assumption about its environment; the printed commands are quoted correctly
+Source: 0.63.6 release PR #95, 3-OS matrix (builder)
+What: A tenant-deps test asserts the merge caveat's printed commands with regexes that expect an unquoted path before the next flag; on GitHub's windows-latest runner the temp path's 8.3 name (RUNNER~1) holds a ~, shq single-quotes it, and the check FAILED on release PR #95's matrix (validate (windows-latest), run 50677182831), stopping the 0.63.6 cut at the matrix
+Repro: TEMP and TMP set to a folder whose name holds a ~ (e.g. scratchpad/t~1), node plugins/gs-superadmin/test/tenant-deps.mjs: FAIL 'Merge tasks (report): the caveat says how many...'; with the default temp folder the same check passes (no quoting needed)
+Expected: The check accepts the path quoted or bare, since shq decides by the path's characters; test-only, fixed on dev and the release recut (the F-356 and F-568 precedent)
+Fix: 2026-12-20 (builder) — on dev, test-only (no plugin bytes, no bump). Class, in one sentence: a test asserting on printed text in a form its environment decides (shq quotes a path by its characters, and a CI temp path differs from a local one). The two regexes of test/tenant-deps.mjs's 'Merge tasks (report)' check take the work list's path bare or ending in a quote before --status and --limit. Sibling sweep: grep for a \S+ path pattern followed by a flag across plugins/gs-superadmin/test finds these two only; every other suite passed on the same windows-latest job.
+Judge: locally, tenant-deps.mjs with TEMP/TMP on a folder named t~1: FAIL before the change, ALL PASS after, and ALL PASS on the default temp folder; then the recut release PR's 3-OS matrix with validate (windows-latest) green
+
 ## F-649 — DEFERRED (past 0.63.6)
 Reported: 2026-12-20 (builder)
 Severity: polish — process only; the two items are read, not reproduced, and deferred past 0.63.6 on F-624; nothing shipped changes

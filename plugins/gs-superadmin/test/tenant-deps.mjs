@@ -2104,8 +2104,10 @@ check("e2e: blank term → exit 1", emptyTerm.status === 1, emptyTerm.stderr?.sl
       "Merge tasks (report): the caveat says how many of the report's fields came from merge tasks (R32: the one matched merge row, not the design's three), that the dependencies are still right, what a row can lack, and the two commands (mark the work list stale, then describe-batch over it with --merge-fields full); the work list beside the report holds exactly that design's manifest key",
       derivedRun.r.status === 0 && labelsD.length === 3 && mergeLine.includes("Data designs: 1 field in this report comes from a merge task.") && mergeLine.includes("re-run this design (about") &&
         mergeLine.includes("The dependencies are still right.") && mergeLine.includes("What you might not see is the name the merge gives a field") &&
-        /manifest\.mjs mark --manifest \S+ --keys-file \S+-merge-zz-dataspaces\.json --status stale/.test(mergeLine) &&
-        /describe-batch\.mjs --manifest \S+ --domain zz-dataspaces --out-dir \S+ --keys-file \S+-merge-zz-dataspaces\.json --limit 2 --merge-fields full/.test(mergeLine) &&
+        // A path shq quotes (one holding a `~`, as a Windows runner's 8.3 temp name RUNNER~1 does) ends in a quote
+        // before the next flag (bus F-650): the regexes take the path in either form.
+        /manifest\.mjs mark --manifest \S+ --keys-file \S+-merge-zz-dataspaces\.json'? --status stale/.test(mergeLine) &&
+        /describe-batch\.mjs --manifest \S+ --domain zz-dataspaces --out-dir \S+ --keys-file \S+-merge-zz-dataspaces\.json'? --limit 2 --merge-fields full/.test(mergeLine) &&
         existsSync(listFile) && JSON.stringify(JSON.parse(readFileSync(listFile, "utf8"))) === JSON.stringify(["zz-dataspaces/dsn-derived"]),
       mergeLine.slice(0, 700) || derivedRun.r.stderr.slice(0, 300)
     );
