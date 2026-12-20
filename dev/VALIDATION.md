@@ -7512,3 +7512,13 @@ every key fails, re-invoke once … (check the recorded `describeCommand` and id
 anything else)"; both answers seen live on marked rules today.
 State left on the production KB: 146 rules, 97 live + 3 gone reports and 1 program marked absent;
 352 rules stale (the one-time capture); nothing removed.
+
+**Arm 5 — PASS (F-638 removal, R36).** No tenant call. The owner asked "remove the kb entries for
+rules that were deleted in the tenant". The session ran `manifest.mjs absent --manifest
+prod/_manifest.json --domain rules-engine --keys-out .gs-superadmin/tmp/absent-rules-engine.json`
+(absentTotal 146), showed the count, seven names with their last list date and absent_since,
+and asked for an explicit yes (card "Remove 146 rule entries … ?", options yes / no, the 97
+wrongly marked reports named as untouched). Nothing was removed before the answer. Owner: "Yes,
+remove them". `manifest.mjs remove --manifest prod/_manifest.json --keys-file …`: removed 146,
+missing [], docPaths 146 (left on disk), totalInventory 6261; `rules-engine` after: documented
+396, stale 363, pending 1, no absent; report absentEntries still 100 (not touched).
