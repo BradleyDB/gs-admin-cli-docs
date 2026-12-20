@@ -260,10 +260,12 @@ A design costs 2 + tasks + the fields of its non-merge tasks (every show field w
 `--merge-fields full`). Measured with one CLI start per call, every field asked
 (2026-11-28): 2.4–2.9 s per call overall (80 calls in 194 s; 40 calls in 114 s), the
 dependency check itself 3–5 s when not eligible and 9–13 s when it runs. Through the
-long-lived process (2026-12-10, the same sandbox): 0.9 s per call overall, and a design
-there averaged about 54 calls, so close to a minute each (measured over some thirty
-designs). A domain of a hundred designs is therefore more than one token's hour on its
-own: run it after the other domains, expect to log in again, and let the loop resume. The stored answer is not refreshed by `--if-changed` while the
+long-lived process, one call at a time (2026-12-10, the same sandbox): 0.9 s per call
+overall, a design averaging about 54 calls. At the shipped defaults (4 calls in flight,
+merge fields derived; 2026-12-19, production, CLI 1.0.14): 98 designs in about 23.5
+minutes (2861 calls, 0.49 s a call), and 69 of them re-run with `--merge-fields full`
+in 821 s. A domain of a hundred designs fits in one token's hour; still run it after the
+other domains, so that a re-login, if one comes, falls at the end and the loop resumes. The stored answer is not refreshed by `--if-changed` while the
 design itself is unchanged — a report built on a design last week is not in its doc
 until the design is re-documented. A run that re-enters a design whose doc is already
 complete asks the check again and reuses the drilldowns (one design describe and one
