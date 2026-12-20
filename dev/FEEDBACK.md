@@ -4089,7 +4089,7 @@ Repro: cliRoute.ran is null whenever no call settled the route (every describe s
 Expected: One rule, stated once and referenced: tell the user only when fellBack is true; size at 25 when ran is spawn, or when ran is null with spawn calls and no process calls. The one-off pull's and the account timeline's exit-0 text relay fellBack and fallbackWhy. describe-batch's header names the requested-spawn case. Owner: session S (skill wording), else the next round that edits these skills
 Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN polish at release. Reopen: next release ceremony.
 
-## F-632 — FIXED
+## F-632 — VERIFIED
 Reported: 2026-12-13 (builder)
 Severity: polish — the process route gives the answer the flag asks for; the spawn route's reading is a CLI 1.0.14 fault that predates this release, and it needs a program with a local cache left behind
 Source: release-wide code review before the cut (session R, 2026-12-13; range [v]0.62.0...refs/heads/dev at c967b1f; requested medium, ran high as cold finders on opus with batched verifiers); verifier verdict CONFIRMED
@@ -4100,6 +4100,7 @@ Defer: 2026-12-14 (auto, release ceremony) - past 0.63.5. Why not now: OPEN poli
 Reopened: 2026-12-19 (builder, session L, branch feat/describe-overlap) — taken by session L at kickoff, as its prompt names it. Its one automatic deferral is spent (2026-12-14): at the next cut it reads FIXED and VERIFIED, WONTFIX by the owner's ruling, or DEFERRED by hand with a real trigger.
 Fix: 2026-12-19 (builder, session L, on feat/describe-overlap, PR #93; plugin version bumps at landing) — stated where the planner decides (doc-lib, makeCliCallPlanner's boolean branch) and in MAINTAINERS, and pinned by a new offline instrument, build/flag-layer-judge.mjs, which runs the installed CLI's own flag layer over every action: at 1.0.14 every `--no-` flag is dropped on a command line (14 flags, 7 spellings, 6 commands: two reads, the rest writes the CLI cannot set false from a command line); exit 0 while the list is the recorded one, 1 when a CLI release moves it. The upstream report is drafted for the owner (his call to file; he asked for the draft).
 Judge: the instrument run against the installed 1.0.14 package: 28 default-true booleans, 14 DROPPED (the recorded list), exit 0; the projection's drop read in oclif-flags.js (flagNameFor keeps `no-`, oclifProjectInput strips it).
+Verified: 2026-12-19 (tester, feat/describe-overlap @ hb-20261219-01) — Arm 7: node build/flag-layer-judge.mjs exit 0, 14 DROPPED lines, last line: CLI 1.0.14: 28 default-true boolean flag(s), 14 dropped on a command line, the known list (bus F-632).
 
 ## F-631 — VERIFIED
 Reported: 2026-12-13 (builder)
