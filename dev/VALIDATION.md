@@ -7512,6 +7512,14 @@ every key fails, re-invoke once … (check the recorded `describeCommand` and id
 anything else)"; both answers seen live on marked rules today.
 State left on the production KB: 146 rules, 97 live + 3 gone reports and 1 program marked absent;
 352 rules stale (the one-time capture); nothing removed.
+**Arm 4 re-judged PASS on F-638 (2026-12-20, same sitting, before any push).** The owner looked up
+two of the 97 "live" reports in the production Report Builder UI: both are in the TRASH BIN, which
+holds 99 reports (two of them undeletable system reports). A trashed report is deleted for its
+users and `rp list` rightly leaves it out, so all 100 report marks are right (97 trashed, 3 gone).
+What misled the probe: `rp describe` returns a trashed report with `"deleted": false`, and `rp
+run-saved` still runs it (two run, one row each), so a describe cannot tell trashed from live. The
+reopen (commit 642d2df) was reverted (cff2627) and F-638 flipped VERIFIED. The deps report leaving
+a trashed report out is correct.
 
 **Arm 5 — PASS (F-638 removal, R36).** No tenant call. The owner asked "remove the kb entries for
 rules that were deleted in the tenant". The session ran `manifest.mjs absent --manifest
